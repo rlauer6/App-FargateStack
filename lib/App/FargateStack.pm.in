@@ -1780,7 +1780,7 @@ sub main {
     logs                      => [ \&cmd_logs,    'error' ],
     plan                      => \&cmd_plan,
     redeploy                  => \&cmd_redeploy,
-    show                      => [ \&cmd_show,           'error', { skip_init => $TRUE, skip_config => $TRUE } ],
+    show                      => [ \&cmd_show,           'error', { skip_init => $TRUE, skip_config => $FALSE } ],
     state                     => [ \&cmd_state,          'error', { skip_init => $TRUE, skip_config => $TRUE } ],
     status                    => [ \&cmd_service_status, 'error' ],
     tasks                     => [ \&cmd_tasks,          'error', { skip_init => $TRUE, skip_config => $FALSE } ],

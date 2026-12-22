@@ -323,9 +323,8 @@ sub add_events_policy {
   my $account      = $self->get_account;
   my $cluster_name = $self->get_config->{cluster}->{name};
 
-  my $role_arn = $self->get_config->{role}->{arn};
-
   my @policy_statement = (
+
     { Effect    => 'Allow',
       Action    => 'ecs:RunTask',
       Resource  => [ map { sprintf $TASK_DEFINITION_ARN_TEMPLATE, $region, $account, $_ } @events ],
@@ -338,7 +337,7 @@ sub add_events_policy {
     },
     { Effect   => 'Allow',
       Action   => 'iam:PassRole',
-      Resource => [$role_arn],
+      Resource => [ $self->get_config->{role}->{arn}, $self->get_config->{task_role}->{arn}, ],
     },
     { 'Sid'      => 'TagLaunchedTasks',
       'Effect'   => 'Allow',

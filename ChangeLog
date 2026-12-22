@@ -1,3 +1,17 @@
+Tue Dec 22 12:25:32 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-19]: scheduled task smoke test
+
+	[code]:
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(add_events_policy): authorize PassRole for execution and task roles
+	* lib/App/FargateStack.pm.in
+	(main): load configuration for show command
+
+	[tests]:
+	* t/scheduled-task.t: new
+	- verify scoped EventBridge policy and CloudTrail configuration
+
 Tue Dec 22 11:33:47 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-18]: propagate command exit status
