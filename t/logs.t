@@ -17,7 +17,7 @@ my $page = { events => [ { timestamp => 100, message => 'hello' } ], nextForward
 my ( @clients, @calls );
 my $groups = [$similar, $existing];
 my $error;
-my @filter_pages;
+my $filter_response;
 
 {
   no warnings qw(redefine once);
@@ -70,12 +70,10 @@ my @filter_pages;
 
     push @calls, [ FilterLogEvents => { %{$parameters} } ];
 
-    my $response = shift @filter_pages;
+    die $error
+      if $error;
 
-    die $response
-      if !ref $response;
-
-    return $response;
+    return $filter_response;
   };
 
   local *Amazon::API::CloudWatchLogs::PutRetentionPolicy = sub {
@@ -146,7 +144,6 @@ my @filter_pages;
     is_deeply $logs->get_next_log_events('forward-token'), $page, 'continuation response';
     is_deeply $calls[-1], [ GetLogEvents => { %{$parameters}, nextToken => 'forward-token' } ], 'forward token request';
     is scalar @clients, $before, 'page client reused';
-
   };
 
   subtest 'filter event pagination' => sub {
@@ -155,37 +152,33 @@ my @filter_pages;
     my $searched = { logStreamName => $stream, searchedCompletely => JSON::true };
     my $expected = { events => [ @{ $page->{events} }, $event ], searchedLogStreams => [$searched] };
 
-    @filter_pages = (
-      { events => $page->{events}, searchedLogStreams => [$searched], nextToken => 'one' },
-      { events => [], searchedLogStreams => [], nextToken => 'two' },
-      { events => [$event] },
-    );
+    $filter_response = $expected;
+    my $before = scalar @calls;
+    my $client_count = scalar @clients;
 
-    is_deeply $logs->filter_log_events($filter), $expected, 'aggregate pages including empty intermediate page';
-    is_deeply $calls[-3], [ FilterLogEvents => $filter ], 'initial filter request';
-    is_deeply $calls[-2], [ FilterLogEvents => { %{$filter}, nextToken => 'one' } ], 'first continuation';
-    is_deeply $calls[-1], [ FilterLogEvents => { %{$filter}, nextToken => 'two' } ], 'second continuation';
+    is_deeply $logs->filter_log_events($filter), $expected, 'native aggregate response';
+    is_deeply $calls[-1], [ FilterLogEvents => $filter ], 'filter parameters';
+    is scalar @calls, $before + 1, 'pagination delegated to Amazon::API';
     ok !exists $filter->{nextToken}, 'caller parameters unchanged';
-    is $clients[-1]->{use_paginator}, 0, 'legacy paginator bypassed';
+    is $clients[-1]->{use_paginator}, 1, 'automatic pagination enabled';
+    is scalar @clients, $client_count + 1, 'pagination mode changes client';
     is_deeply decode_json( $logs->get_last_result ), $expected, 'aggregate JSON result';
     ok $logs->check_result, 'filter success';
 
-    @filter_pages = ( { events => [], nextToken => 'one' }, "simulated filter failure\n" );
-    ok !defined $logs->filter_log_events($filter), 'continuation failure';
+    $error = "simulated filter failure\n";
+    ok !defined $logs->filter_log_events($filter), 'filter failure';
     like $logs->get_error, qr/simulated filter failure/sm, 'underlying failure retained';
-    is $logs->get_last_result, q{}, 'partial result discarded';
+    is $logs->get_last_result, q{}, 'stale result discarded';
+    is $logs->get_error_code, 1, 'failure recorded';
 
-    @filter_pages = ( { events => [], nextToken => 'one' }, { events => [], nextToken => 'one' } );
-    ok !defined $logs->filter_log_events($filter), 'repeated token rejected';
-    like $logs->get_error, qr/repeated continuation token/sm, 'repeated token diagnostic';
-    is $logs->get_error_code, 1, 'repeated token recorded as error';
-
-    @filter_pages = ({ events => [] });
-    is_deeply $logs->filter_log_events($filter), { events => [] }, 'empty results';
+    $error = undef;
+    $filter_response = { events => [] };
+    is_deeply $logs->filter_log_events($filter), $filter_response, 'empty results';
     ok $logs->check_result, 'subsequent success clears failure';
+    is scalar @clients, $client_count + 1, 'automatic pagination client reused';
 
     $logs->describe_log_groups;
-    is $clients[-1]->{use_paginator}, 1, 'automatic pagination restored for discovery';
+    is $clients[-1]->{use_paginator}, 1, 'automatic pagination retained for discovery';
   };
 
   subtest 'retention and deletion' => sub {

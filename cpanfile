@@ -1,4 +1,4 @@
-requires "Amazon::API::CloudWatchLogs", "0";
+requires "Amazon::API::CloudWatchLogs", "1.43.103";
 requires "Amazon::API::EC2", "1.43.103";
 requires "Amazon::API::ECR", "";
 requires "Amazon::API::ECS", "";

@@ -128,45 +128,7 @@ sub filter_log_events {
 ########################################################################
   my ( $self, $parameters ) = @_;
 
-  # The legacy Amazon::API paginator cannot aggregate multiple result keys.
-  my %request = %{$parameters};
-  my %seen;
-  my $result = { events => [] };
-
-  $seen{ $request{nextToken} } = 1
-    if defined $request{nextToken};
-
-  while (1) {
-    my $page = $self->_request( 'FilterLogEvents', \%request, undef, 0 );
-
-    return
-      if !defined $page;
-
-    foreach my $key (qw(events searchedLogStreams)) {
-      if ( exists $page->{$key} ) {
-        $result->{$key} //= [];
-        push @{ $result->{$key} }, @{ $page->{$key} };
-      }
-    }
-
-    my $token = $page->{nextToken};
-
-    last if !defined $token || !length $token;
-
-    if ( $seen{$token}++ ) {
-      $self->set_last_result(q{});
-      $self->set_error('FilterLogEvents returned a repeated continuation token');
-      $self->set_error_code(1);
-
-      return;
-    }
-
-    $request{nextToken} = $token;
-  }
-
-  $self->set_last_result( JSON->new->utf8->encode($result) );
-
-  return $result;
+  return $self->_request( 'FilterLogEvents', $parameters );
 }
 
 ########################################################################

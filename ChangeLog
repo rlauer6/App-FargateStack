@@ -1,5 +1,14 @@
 Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-7a]: restore native log filtering pagination
+
+	[code]:
+	* requires: Amazon::API::CloudWatchLogs 1.43.103
+	* cpanfile: generated
+	* lib/App/Logs.pm.in
+	(filter_log_events): delegate pagination to Amazon::API
+	* t/logs.t: verify native pagination and error handling
+
 	[1.1.1-7]: native CloudWatch Logs
 
 	[code]:
