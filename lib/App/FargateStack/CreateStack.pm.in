@@ -182,7 +182,7 @@ sub cmd_create_stack {
     DumpFile( $config_name, $config );
   }
 
-  return;
+  return $SUCCESS;
 }
 
 ########################################################################

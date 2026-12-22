@@ -204,7 +204,7 @@ sub build {
 
   $self->update_config;
 
-  return;
+  return $SUCCESS;
 }
 
 # resolves the resource value from the hash of resources

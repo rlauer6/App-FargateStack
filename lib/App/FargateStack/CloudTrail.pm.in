@@ -100,7 +100,7 @@ sub cmd_cloudtrail_events {
 
   print {*STDOUT} $output;
 
-  return;
+  return $SUCCESS;
 }
 
 ########################################################################

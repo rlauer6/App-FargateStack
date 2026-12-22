@@ -1477,8 +1477,14 @@ L</delete-http-service>, depending on the task type.
  run-task task-name
 
 Launches a one-shot Fargate task. By default, the command waits for the
-task to complete and streams the task's logs to STDERR. Use the C<--no-wait>
+task to complete and streams the task's logs to STDOUT. Use the C<--no-wait>
 option to launch the task and return immediately.
+
+The waiting command returns the container exit code. A launch failure,
+wait timeout, or missing container exit code returns a nonzero status.
+A timeout does not stop the running task. An unsuccessful log retrieval
+also returns a nonzero status, preserving a nonzero container exit code.
+Without waiting, a successful launch returns zero.
 
 When you register a task definition, ECS records the image digest of the
 image specified in your configuration file. If you later push a new image

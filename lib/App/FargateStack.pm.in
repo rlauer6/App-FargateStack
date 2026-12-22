@@ -68,7 +68,7 @@ use parent qw(CLI::Simple);
 
 __PACKAGE__->use_log4perl( config => $LOG4PERL_CONF, log_level => 'info' );
 
-caller or __PACKAGE__->main;
+caller or exit __PACKAGE__->main;
 
 ########################################################################
 sub init_logger {
@@ -490,27 +490,30 @@ sub cmd_run_task {
   log_die( $self, "ERROR: could not run task [%s]\n%s\n", $task_name, $self->get_ecs->get_error )
     if !$result;
 
-  my @failures = @{ $result->{failures} };
+  my @failures = @{ $result->{failures} // [] };
 
   log_die( $self, 'ERROR: task failed to launch: %s', Dumper( \@failures ) )
     if @failures;
 
-  ($tasks) = @{ $result->{tasks} };
+  ($tasks) = @{ $result->{tasks} // [] };
 
-  my $task_arn = $tasks->{taskArn};
+  my $task_arn = $tasks && $tasks->{taskArn};
+
+  log_die( $self, 'ERROR: run-task did not return a task ARN' )
+    if !$task_arn;
 
   my $should_wait = $self->get_wait ? '(waiting)' : $EMPTY;
 
   $self->log_warn( 'run-task: task [%s] launched. ARN: [%s]...%s', $task_name, $task_arn, $should_wait );
 
-  my $poll_limit = $self->get_task_timeout / $DEFAULT_ECS_POLL_TIME;
-
   if ($should_wait) {
+    my $poll_limit = $self->get_task_timeout / $DEFAULT_ECS_POLL_TIME;
     my $poll_count = 0;
+    my ( $status, $stopped_reason, $exit_code );
 
     while ( $poll_count++ < $poll_limit ) {
 
-      my ( $status, $stopped_reason, $exit_code ) = $self->get_task_status( $cluster_name, $task_arn );
+      ( $status, $stopped_reason, $exit_code ) = $self->get_task_status( $cluster_name, $task_arn );
 
       $self->log_warn( 'run-task: task [%s] status: [%s], exit code:[%s], reason: [%s]',
         $task_name, map { $_ // q{-} } ( $status, $exit_code, $stopped_reason ) );
@@ -518,6 +521,18 @@ sub cmd_run_task {
       last if $status eq 'STOPPED';
 
       sleep $DEFAULT_ECS_POLL_TIME;
+    }
+
+    if ( ( $status // $EMPTY ) ne 'STOPPED' ) {
+      $self->log_error( 'run-task: timed out waiting for task [%s] to stop', $task_arn );
+
+      return $FAILURE;
+    }
+
+    if ( !defined $exit_code ) {
+      $self->log_error( 'run-task: task [%s] stopped without a container exit code', $task_arn );
+
+      return $FAILURE;
     }
 
     my $log_group = $config->{log_group}->{name};
@@ -535,9 +550,12 @@ sub cmd_run_task {
 
     my $events = $logs->get_log_events();
 
-    log_die( $self, "run-task: unable to get logs from log group: [%s], stream: [%s]\n%s",
-      $log_group, $log_stream, $logs->get_error )
-      if !$events;
+    if ( !$events ) {
+      $self->log_error( "run-task: unable to get logs from log group: [%s], stream: [%s]\n%s",
+        $log_group, $log_stream, $logs->get_error );
+
+      return $exit_code || $FAILURE;
+    }
 
     my $token;
 
@@ -557,8 +575,14 @@ sub cmd_run_task {
 
       $token  = $next_token;
       $events = $logs->get_next_log_events($token);
-      $logs->check_result( message => 'ERROR: could not read next log events for [%s]', $log_stream );
+      if ( !$events ) {
+        $self->log_error( 'ERROR: could not read next log events for [%s]: %s', $log_stream, $logs->get_error );
+
+        return $exit_code || $FAILURE;
+      }
     }
+
+    return $exit_code;
   }
 
   return $SUCCESS;
@@ -664,7 +688,9 @@ sub cmd_deploy_service {
 
   $self->check_latest_image($task_name);
 
-  return $self->build_service( $task_name, $desired_count );
+  $self->build_service( $task_name, $desired_count );
+
+  return $SUCCESS;
 }
 
 ########################################################################
@@ -842,7 +868,7 @@ sub cmd_update_service {
 
 END_OF_NOTE
 
-  return;
+  return $SUCCESS;
 }
 
 ########################################################################
@@ -1193,7 +1219,9 @@ sub cmd_enable_scheduled_task {
 ########################################################################
   my ($self) = @_;
 
-  return $self->update_rule_state($TRUE);
+  $self->update_rule_state($TRUE);
+
+  return $SUCCESS;
 }
 
 ########################################################################
@@ -1201,7 +1229,9 @@ sub cmd_disable_scheduled_task {
 ########################################################################
   my ( $self, @args ) = @_;
 
-  return $self->update_rule_state($FALSE);
+  $self->update_rule_state($FALSE);
+
+  return $SUCCESS;
 }
 
 ########################################################################
@@ -1776,9 +1806,7 @@ sub main {
     },
   );
 
-  $fargate_stack->run();
-
-  return 0;
+  return $fargate_stack->run();
 }
 
 1;

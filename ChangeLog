@@ -1,3 +1,31 @@
+Tue Dec 22 11:33:47 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-18]: propagate command exit status
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	- exit with main return value
+	(main): return dispatcher status
+	(cmd_run_task): return container exit code
+	- fail on timeout or missing exit code
+	- preserve container failure on log retrieval error
+	(cmd_deploy_service, cmd_update_service): explicit success
+	(cmd_enable_scheduled_task, cmd_disable_scheduled_task): likewise
+	* lib/App/FargateStack/Builder.pm.in
+	(build): return success
+	* lib/App/FargateStack/CreateStack.pm.in
+	(cmd_create_stack): likewise
+	* lib/App/FargateStack/CloudTrail.pm.in
+	(cmd_cloudtrail_events): likewise
+
+	[docs]:
+	* README.md.in, README.md, lib/App/FargateStack/Pod.pm.in
+	- document run-task exit status
+
+	[tests]:
+	* t/task-exit-status.t: new
+	- cover success, failure, timeout and asynchronous launch
+
 Tue Dec 22 10:54:35 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-17]: remove AWS CLI infrastructure
