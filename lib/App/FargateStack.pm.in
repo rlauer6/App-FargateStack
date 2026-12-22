@@ -11,7 +11,7 @@ package App::FargateStack;
 use strict;
 use warnings;
 
-use App::FargateStack::Builder::Utils qw(jmespath_mapping dmp confirm);
+use App::FargateStack::Builder::Utils qw(format_ecs_timestamp dmp confirm);
 use App::FargateStack::Constants;
 use App::FargateStack::Pod;
 use Carp;
@@ -239,22 +239,21 @@ sub cmd_service_status {
     $Text::Wrap::columns = 100;
   }
 
-  my @elems = qw(running_count desired_count status pending_count events task_definition);
+  my $ecs = $self->fetch_ecs;
 
-  my $query = jmespath_mapping 'services[0]' => \@elems;
-  my $ecs   = $self->fetch_ecs;
-
-  my $result = $ecs->describe_services(
+  my $services = $ecs->describe_services(
     cluster_name => $cluster_name,
     service_name => $service_name,
-    query        => $query,
+    query        => 'services',
   );
+
+  my ($result) = @{ $services // [] };
 
   log_die( $self, "ERROR: could not describe service [%s]\n%s", $service_name, $self->get_ecs->get_error )
     if !$result;
 
   my ( $running_count, $desired_count, $status, $pending_count, $events, $task_definition_arn )
-    = @{$result}{@elems};
+    = @{$result}{qw(runningCount desiredCount status pendingCount events taskDefinition)};
 
   $pending_count //= q{-};
 
@@ -272,7 +271,7 @@ sub cmd_service_status {
 
   my @events = grep {defined} @{ $result->{events} }[ 0 .. ( $self->get_max_events - 1 ) ];
 
-  my @data = map { { 'Time' => $_->{createdAt}, Event => wrap( q{}, q{}, $_->{message} ) } } @events;
+  my @data = map { { 'Time' => format_ecs_timestamp( $_->{createdAt} ), Event => wrap( q{}, q{}, $_->{message} ) } } @events;
 
   print {*STDOUT} easy_table(
     table_options => { headingText => $title, allowANSI => $TRUE },
@@ -302,21 +301,19 @@ sub display_task_status {
 
   $task_arns = [ map { basename($_) } @{$task_arns} ];
 
-  my $query
-    = sprintf
-    'tasks[?group == `service:%s`].{started_at:startedAt, task_definition_arn:taskDefinitionArn, last_status:lastStatus, image_digest:containers[0].imageDigest}',
-    $service_name;
-
-  my $service_tasks = $ecs->describe_tasks( $cluster_name, $task_arns, $query );
+  my $service_tasks = $ecs->describe_tasks( $cluster_name, $task_arns, 'tasks' );
   $ecs->check_result( message => 'ERROR: Could not describe tasks: [%s]', join q{,}, @{$task_arns} );
 
-  $self->log_debug( sub { return Dumper( [ service_tasks => $service_tasks ] ) } );
+  my $group         = sprintf 'service:%s', $service_name;
+  my @service_tasks = grep { ( $_->{group} // q{} ) eq $group } @{ $service_tasks // [] };
+
+  $self->log_debug( sub { return Dumper( [ service_tasks => \@service_tasks ] ) } );
 
   my @data;
 
-  foreach my $task ( @{$service_tasks} ) {
-    my ( $image_digest, $task_definition_arn, $started_at, $last_status )
-      = @{$task}{qw(image_digest task_definition_arn started_at last_status)};
+  foreach my $task (@service_tasks) {
+    my ( $task_definition_arn, $started_at, $last_status ) = @{$task}{qw(taskDefinitionArn startedAt lastStatus)};
+    my $image_digest = $task->{containers}->[0]->{imageDigest} // q{};
 
     my $short_image_digest        = abbrev( $image_digest, 16 );
     my $short_task_definition_arn = ( split m{/}xsm, $task_definition_arn )[-1];
@@ -355,7 +352,7 @@ sub display_task_status {
 
     push @data,
       {
-      'Started At'             => $started_at,
+      'Started At'             => format_ecs_timestamp($started_at),
       'Status'                 => $last_status,
       'Task Definition'        => $short_task_definition_arn,
       'Task Definition Status' => $task_definition_status,
@@ -587,17 +584,20 @@ sub get_task_status {
 ########################################################################
   my ( $self, $cluster_name, $task_arn ) = @_;
 
-  my @elems = qw(last_status stopped_reason containers);
+  my $ecs = $self->fetch_ecs;
 
-  my $query = jmespath_mapping 'tasks[0]' => \@elems;
-  my $ecs   = $self->fetch_ecs;
-
-  my $result = $ecs->describe_tasks( $cluster_name, $task_arn, $query );
+  my $tasks = $ecs->describe_tasks( $cluster_name, $task_arn, 'tasks' );
   $ecs->check_result( message => 'ERROR: unable to describe task: [%s]', $task_arn );
 
-  my ( $status, $stopped_reason, $containers ) = @{$result}{@elems};
+  my ($task) = @{ $tasks // [] };
 
-  return ( $status, $stopped_reason, $containers->[0]->{exitCode} );
+  return ('UNKNOWN')
+    if !$task;
+
+  my ( $status, $stopped_reason, $containers ) = @{$task}{qw(lastStatus stoppedReason containers)};
+  my ($container) = @{ $containers // [] };
+
+  return ( $status, $stopped_reason, $container ? $container->{exitCode} : undef );
 }
 
 ########################################################################
@@ -748,12 +748,15 @@ sub get_task_image_digests {
 
   my $group = sprintf 'service:%s', $task_name;
 
-  my $query = sprintf 'tasks[?group == `%s`].containers[].{imageDigest:imageDigest}[].imageDigest', $task_name;
+  return []
+    if !@{$task_arns};
 
-  my $image_digests = $ecs->describe_tasks( $cluster_name, $task_arns, $query );
+  my $tasks = $ecs->describe_tasks( $cluster_name, $task_arns, 'tasks' );
   $ecs->check_result( message => 'ERROR: could not describe tasks for task arns: [%s]', join q{,}, @{$task_arns} );
 
-  return $image_digests;
+  my @containers = map { @{ $_->{containers} // [] } } grep { ( $_->{group} // q{} ) eq $group } @{ $tasks // [] };
+
+  return [ map { $_->{imageDigest} } grep { defined $_->{imageDigest} } @containers ];
 }
 
 ########################################################################
@@ -763,23 +766,20 @@ sub get_latest_task_definition {
 
   my $tasks = $self->get_config->{tasks};
 
-  my $task_definition_arn = $tasks->{$task_name};
+  my $family = $tasks->{$task_name}->{family} // $task_name;
 
   my $ecs = $self->fetch_ecs;
 
-  my $task_definitions = $ecs->list_task_definitions( $task_name, 'taskDefinitionArns' );
-  $ecs->check_result( message => 'ERROR: could list task definitions for [%s]', $task_name );
+  my $task_definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns' );
+  $ecs->check_result( message => 'ERROR: could not list task definitions for [%s]', $task_name );
 
   my ($latest_task_definition) = sort {
     my ($num_a) = $a =~ /:(\d+)$/xsm;
     my ($num_b) = $b =~ /:(\d+)$/xsm;
     $num_b <=> $num_a
-  } @{$task_definitions};
+  } grep {m{/\Q$family\E:\d+\z}xsm} @{ $task_definitions // [] };
 
-  my ($latest_task_definition_version) = $latest_task_definition =~ /(:\d+)$/xsm;
-  my ($task_definition_version)        = $task_definition_arn    =~ /(:\d+)$/xsm;
-
-  return $latest_task_definition,;
+  return $latest_task_definition;
 }
 
 ########################################################################
@@ -799,13 +799,11 @@ sub cmd_update_service {
 
   my $task_definition_arn = $self->get_latest_task_definition($service_name);
 
-  my @elems = qw(status running_count desired_count pending_count task_definition);
-
   my $result = $ecs->update_service(
     cluster_name    => $cluster_name,
     service_name    => $service_name,
     task_definition => basename($task_definition_arn),
-    query           => jmespath_mapping( service => \@elems ),
+    query           => 'service',
   );
 
   $ecs->check_result( message => 'ERROR: could not update service: [%s]', $service_name );
@@ -814,16 +812,16 @@ sub cmd_update_service {
 
   my @data = {
     'Status'        => $self->maybe_color( $BRIGHT_WHITE => $result->{status} ),
-    'Running Count' => $self->maybe_color( $GREEN        => $result->{running_count} ),
-    'Desired Count' => $self->maybe_color( $BRIGHT_WHITE => $result->{desired_count} ),
-    'Pending Count' => $self->maybe_color( $YELLOW       => $result->{pending_count} ),
+    'Running Count' => $self->maybe_color( $GREEN        => $result->{runningCount} ),
+    'Desired Count' => $self->maybe_color( $BRIGHT_WHITE => $result->{desiredCount} ),
+    'Pending Count' => $self->maybe_color( $YELLOW       => $result->{pendingCount} ),
   };
 
   print {*STDOUT} easy_table(
     table_options => {
       allowANSI   => $TRUE,
       headingText => sprintf "Service Status\nTask Definition: %s",
-      $result->{task_definition}
+      $result->{taskDefinition}
     },
     data    => \@data,
     columns => [ 'Status', 'Running Count', 'Pending Count', 'Desired Count' ]
@@ -1073,16 +1071,17 @@ sub cmd_stop_task {
   my $ecs = $self->fetch_ecs;
 
   my $task_arns = $ecs->list_tasks( $cluster_name, 'taskArns' );
-  $ecs->check_result( 'ERROR: could not list tasks for cluster: [%s]', $cluster_name );
+  $ecs->check_result( message => 'ERROR: could not list tasks for cluster: [%s]', $cluster_name );
 
   log_die( $self, 'ERROR: no running tasks' )
     if !@{$task_arns};
 
-  my $task_arn
-    = $ecs->describe_tasks( $cluster_name, $task_arns, sprintf 'tasks[?group == `family:%s`].containers|[0]|[0].taskArn',
-    $task_name );
+  my $running = $ecs->describe_tasks( $cluster_name, $task_arns, 'tasks' );
+  $ecs->check_result( message => 'ERROR: could not describe tasks for: [%s]', join q{,}, @{$task_arns} );
 
-  $ecs->check_result( 'ERROR: could not describe tasks for: [%s]', $task_arns );
+  my $group    = sprintf 'family:%s', $task_name;
+  my ($task)   = grep { ( $_->{group} // q{} ) eq $group } @{ $running // [] };
+  my $task_arn = $task ? $task->{taskArn} : undef;
 
   die sprintf "ERROR: no running task for: [%s]\n", $task_name
     if !$task_arn;
@@ -1134,11 +1133,7 @@ sub cmd_list_tasks {
     $Text::Wrap::columns = 100;
   }
 
-  my @elems = qw(status task_definition_arn last_status started_at memory cpu attachments task_arn stopped_reason);
-
-  my $query = jmespath_mapping 'tasks[]' => \@elems;
-
-  $result = $ecs->describe_tasks( $cluster_name, $task_list, $query );
+  $result = $ecs->describe_tasks( $cluster_name, $task_list, 'tasks' );
 
   croak sprintf "ERROR: could not list describe tasks: [%s]\n%s", $cluster_name, $ecs->get_error
     if !$result;
@@ -1149,11 +1144,11 @@ sub cmd_list_tasks {
 
   foreach ( @{$result} ) {
     my ( $status, $last_status, $start_time, $memory, $cpu, $arn, $stopped_reason )
-      = @{$_}{qw(status last_status started_at memory cpu task_arn stopped_reason)};
+      = @{$_}{qw(status lastStatus startedAt memory cpu taskArn stoppedReason)};
 
     $stopped_reason = wrap( q{}, q{}, $stopped_reason // q{} );
 
-    my $task_name = basename( $_->{task_definition_arn} );
+    my $task_name = basename( $_->{taskDefinitionArn} );
     $task_name =~ s/:\d+$//;
 
     $status //= $last_status;
@@ -1161,7 +1156,7 @@ sub cmd_list_tasks {
 
     push @data,
       {
-      'Start Time'     => $start_time,
+      'Start Time'     => format_ecs_timestamp($start_time),
       Status           => $status // $last_status,
       Memory           => $memory,
       CPU              => $cpu,

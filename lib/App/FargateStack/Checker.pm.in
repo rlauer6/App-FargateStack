@@ -355,8 +355,8 @@ sub check_ecs_permissions {
 
   my $ecs = new_client( 'App::ECS', $opt );
 
-  my ( $ok1, $clusters, $err1 ) = try_aws( sub { $ecs->command( 'list-clusters' => [ '--query' => 'clusterArns[]' ] ) } );
-  my ( $ok2, $tds,      $err2 ) = try_aws( sub { $ecs->command( 'list-task-definitions' => [ '--max-results' => '1' ] ) } );
+  my ( $ok1, $clusters, $err1 ) = try_aws( sub { $ecs->list_clusters('clusterArns') } );
+  my ( $ok2, $tds,      $err2 ) = try_aws( sub { $ecs->list_task_definitions( undef, 'taskDefinitionArns' ) } );
 
   if ( !$ok1 || !$ok2 ) {
     return row_fail( 'ECS perms', 'Missing list/describe permissions' );

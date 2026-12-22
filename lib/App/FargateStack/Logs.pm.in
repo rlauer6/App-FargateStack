@@ -130,13 +130,20 @@ sub find_task_log_stream {
 
   my $ecs = $self->get_ecs;
 
-  my $query = 'tasks[].{task_name: overrides.containerOverrides[0].name}[0].task_name';
-
   my $task_list = $ecs->list_tasks( $cluster_name, 'taskArns' );
+  $ecs->check_result( message => 'ERROR: could not list tasks for cluster: [%s]', $cluster_name );
+
   my $stream_name;
 
   foreach my $task_arn ( @{$task_list} ) {
-    my $running_task_name = $ecs->describe_tasks( $cluster_name, $task_arn, $query );
+    my $tasks = $ecs->describe_tasks( $cluster_name, $task_arn, 'tasks' );
+    $ecs->check_result( message => 'ERROR: could not describe task: [%s]', $task_arn );
+
+    my ($task) = @{ $tasks // [] };
+    next if !$task;
+
+    my $running_task_name = $task->{overrides}->{containerOverrides}->[0]->{name} // q{};
+
     if ( $running_task_name eq $task_name ) {
       $stream_name = sprintf '%s/%s/%s', $config->{app}->{name}, $task_name, basename($task_arn);
       last;

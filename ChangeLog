@@ -1,5 +1,43 @@
 Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-3]: native ECS
+
+	[code]:
+	* requires: +Amazon::API::ECS
+	* cpanfile: generated
+	* lib/App/ECS.pm.in
+	(_api): initialize and reuse Amazon::API::ECS client
+	(_request): preserve check_result() and select response fields
+	- replace ECS CLI commands with native API requests
+	(list_clusters): new
+	(wait_tasks_stopped): poll native API
+	(delete_task_definitions): report partial deletion failures
+	(tag_resource): use TagResource
+	* lib/App/FargateStack.pm.in
+	(cmd_service_status, display_task_status, get_task_status,
+	 get_task_image_digests, cmd_update_service, cmd_stop_task,
+	 cmd_list_tasks): use native ECS response fields
+	(get_latest_task_definition): match exact task family
+	* lib/App/FargateStack/Builder.pm.in
+	(_delete_cluster): filter native cluster response
+	(_delete_task_definitions): delete exact task family only
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(register_task_definition): check list result and match exact family
+	(compare_task_definition): describe configured family
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(format_ecs_timestamp): new
+	(elapsed_time): support epoch timestamps
+	(is_service_running): use native service response
+	* lib/App/FargateStack/Checker.pm.in
+	(check_ecs_permissions): use native ECS list methods
+	* lib/App/FargateStack/CloudTrail.pm.in
+	(_decorate_status): use native task response
+	- format ECS timestamps
+	* lib/App/FargateStack/Logs.pm.in
+	(find_task_log_stream): inspect native task response
+	* t/ecs.t: new
+	* t/ecs-timestamps.t: new
+
 	[1.1.1-2]: native STS
 	* build-mirrors: new
 	* requires: +Amazon::API::STS, Amazon::Credentials

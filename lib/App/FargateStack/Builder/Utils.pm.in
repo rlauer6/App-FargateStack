@@ -19,7 +19,7 @@ use JSON;
 use List::Util qw(any none);
 use Scalar::Util qw(blessed reftype refaddr looks_like_number);
 use Term::ANSIColor;
-use Time::Piece;
+use POSIX qw(strftime);
 use Time::HiRes qw(time);
 use Text::Diff;
 
@@ -38,6 +38,7 @@ our @EXPORT = qw(
   display_diffs
   dmp
   elapsed_time
+  format_ecs_timestamp
   jmespath_mapping
   log_die
   normalize_name
@@ -240,37 +241,36 @@ sub jmespath_mapping {
 }
 
 ########################################################################
+sub format_ecs_timestamp {
+########################################################################
+  my ($timestamp) = @_;
+
+  return q{}
+    if !defined $timestamp;
+
+  return $timestamp
+    if !looks_like_number($timestamp);
+
+  my $milliseconds = int( $timestamp * 1000 + 0.5 );
+  my $seconds      = int( $milliseconds / 1000 );
+
+  return sprintf '%s.%03d+00:00', strftime( '%Y-%m-%dT%H:%M:%S', gmtime($seconds) ), $milliseconds % 1000;
+}
+
+########################################################################
 sub elapsed_time {
 ########################################################################
   my ($start_time) = @_;
 
   return q{-}
-    if !$start_time;
+    if !defined $start_time || !length $start_time;
 
-  # Extract timestamp and offset
-  my ( $date, $time, $sign, $h_offset, $m_offset ) = $start_time =~ m{
-    ^(\d{4}-\d{2}-\d{2})         # date
-    T(\d{2}:\d{2}:\d{2})         # time
-    \.\d+                        # fractional seconds
-    ([+-])(\d{2}):(\d{2})$       # offset
-}x;
+  my $epoch = looks_like_number($start_time) ? $start_time : str2time($start_time);
 
-  # Parse local time (as in the string, which is relative to its own offset)
-  my $tp = Time::Piece->strptime( "$date $time", '%Y-%m-%d %H:%M:%S' );
+  return q{-}
+    if !defined $epoch;
 
-  # Calculate total offset in seconds
-  my $offset_sec = ( $h_offset * 3600 + $m_offset * 60 ) * ( $sign eq '+' ? 1 : -1 );
-
-  # Convert to UTC epoch (add offset to local time to get UTC)
-  my $epoch_utc = $tp->epoch - $offset_sec;
-
-  # Get current UTC time
-  my $now = time;
-
-  # Elapsed time in seconds
-  my $elapsed = int( $now - $epoch_utc );
-
-  # Break into minutes and seconds
+  my $elapsed = int( time - $epoch );
   my $minutes = int( $elapsed / 60 );
   my $seconds = $elapsed % 60;
 
@@ -371,11 +371,14 @@ sub is_service_running {
   return
     if none {/\/$task_name/xsm} @{$services};
 
-  my $status = $ecs->describe_services(
+  my $running = $ecs->describe_services(
     cluster_name => $cluster_name,
     service_name => $task_name,
-    query        => 'services[0].runningCount'
+    query        => 'services'
   );
+
+  my ($service) = @{ $running // [] };
+  my $status = $service ? $service->{runningCount} : undef;
 
   croak sprintf "ERROR: could not describe services for: [%s/%s]\n%s", $cluster_name, $task_name, $ecs->get_error
     if !defined $status;

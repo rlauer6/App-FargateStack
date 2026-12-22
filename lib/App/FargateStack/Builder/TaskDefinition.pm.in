@@ -28,9 +28,12 @@ sub register_task_definition {
 
   my $family = $tasks->{$task_name}->{family};
 
+  my $definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns' );
+  $ecs->check_result( message => 'ERROR: could not list task definitions for: [%s]', $family );
+
   my @task_definitions = map { $_->[0] }
     sort { $a->[1] <=> $b->[1] }
-    map { [ $_, /:(\d+)$/ ? $1 : 0 ] } @{ $ecs->list_task_definitions( $family, 'taskDefinitionArns' ) // [] };
+    map { [ $_, /:(\d+)$/ ? $1 : 0 ] } grep {m{/\Q$family\E:\d+\z}xsm} @{ $definitions // [] };
 
   if ( $self->taskdef_has_changed($task_name) || !@task_definitions ) {
     my $taskdef = @task_definitions ? $task_definitions[-1] : "arn:???/$task_name";
@@ -321,7 +324,7 @@ sub compare_task_definition {
   my $task           = $config->{tasks}->{$task_name};
   my $taskdef_status = $self->get_taskdef_status // {};
 
-  my $current_taskdef = $ecs->describe_task_definition( $task_name, 'taskDefinition' );
+  my $current_taskdef = $ecs->describe_task_definition( $task->{family} // $task_name, 'taskDefinition' );
 
   if ( !$current_taskdef ) {
     $taskdef_status->{$task_name} = $FALSE;

@@ -645,11 +645,10 @@ sub _delete_cluster {
   if ($confirmed) {
     my $ecs = $self->fetch_ecs;
 
-    my $query   = sprintf 'clusters[?clusterName == `%s` && status == `ACTIVE`]', $cluster_name;
-    my $cluster = $ecs->describe_clusters( $cluster_name, $query );
+    my $clusters = $ecs->describe_clusters( $cluster_name, 'clusters' );
     $ecs->check_result( message => 'ERROR: could not describe cluster: [%s]', $cluster_name );
 
-    if ( !$cluster || !@{$cluster} ) {
+    if ( !any { $_->{clusterName} eq $cluster_name && $_->{status} eq 'ACTIVE' } @{ $clusters // [] } ) {
       $self->log_warn( 'cluster: [%s] does not exist or is INACTIVE...skipping deletion', $cluster_name );
       return;
     }
@@ -757,10 +756,14 @@ sub _delete_task_definitions {
   if ($confirmed) {
     my $ecs = $self->fetch_ecs;
 
-    my $task_definitions = $ecs->list_task_definitions( $task_name, 'taskDefinitionArns' );
+    my $family = $tasks->{$task_name}->{family} // $task_name;
+
+    my $task_definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns' );
     $ecs->check_result( message => 'ERROR: could not list task definitions for: [%s]', $task_name );
 
-    if ( !$task_definitions || !@{$task_definitions} ) {
+    my @definitions = grep {m{/\Q$family\E:\d+\z}xsm} @{ $task_definitions // [] };
+
+    if ( !@definitions ) {
       $self->log_warn( 'task: no task definitions found for: [%s]...skipping deletion', $task_name );
       return;
     }
@@ -768,18 +771,16 @@ sub _delete_task_definitions {
     $self->log_warn( 'task: definitions for: [%s] will be deleted...%s', $task_name, $dryrun );
 
     if ( !$dryrun ) {
-      if ( $task_definitions && @{$task_definitions} ) {
-        $ecs->delete_task_definitions($task_definitions);
-        $ecs->check_result( message => 'ERROR: could not delete task definitions' );
-      }
+      $ecs->delete_task_definitions( \@definitions );
+      $ecs->check_result( message => 'ERROR: could not delete task definitions' );
 
-      $task_definitions = $ecs->list_task_definitions( $task_name, 'taskDefinitionArns' );
+      $task_definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns' );
       $ecs->check_result( message => 'ERROR: could not list task definitions' );
 
       # this should happen...delete_task_definitions() will croak if a
       # task definition cannot be deregistered and deleted
       croak "ERROR: could not delete all task definitions\n"
-        if @{$task_definitions};
+        if any {m{/\Q$family\E:\d+\z}xsm} @{ $task_definitions // [] };
 
       delete $tasks->{$task_name}->{arn};
     }

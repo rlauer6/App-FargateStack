@@ -1,3 +1,4 @@
+Amazon::API::ECS 
 Amazon::API::STS 1.43.90
 Amazon::Credentials 2.0.1
 CLI::Simple 2.1.0
