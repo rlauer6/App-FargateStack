@@ -22,30 +22,43 @@ sub build_autoscaling {
 
   my ($tasks) = $self->common_args(qw(tasks));
 
-  foreach my $task_name ( keys %{$tasks} ) {
-    # autoscaling only applies to http & daemon tasks
-    next if ( $tasks->{$task_name}->{type} // q{} ) !~ /^(?:https?|daemon)$/xsm;
+  my @task_names = grep { $self->has_task_autoscaling($_) } sort keys %{$tasks};
 
-    next
-      if !exists $tasks->{$task_name}->{autoscaling};
+  return $SUCCESS
+    if !@task_names;
 
-    $self->_build_autoscaling($task_name);
+  my $services = $self->get_deployed_service_names;
+
+  foreach my $task_name (@task_names) {
+    my $autoscaling_config = $self->_autoscaling_config($task_name);
+
+    if (!exists $services->{$task_name}) {
+      $self->log_info( 'autoscaling: [%s] not deployed...will be configured by deploy-service', $task_name );
+      next;
+    }
+
+    $self->_build_autoscaling( $task_name, $autoscaling_config );
   }
 
   return $SUCCESS;
 }
 
 ########################################################################
-sub _build_autoscaling {
+sub has_task_autoscaling {
 ########################################################################
   my ( $self, $task_name ) = @_;
 
-  my $dryrun = $self->get_dryrun;
-
   my $task = $self->get_config->{tasks}->{$task_name};
 
-  my $app_autoscaling = $self->fetch_application_autoscaling;
+  return $task && ( $task->{type} // q{} ) =~ /^(?:https?|daemon)$/xsm && exists $task->{autoscaling};
+}
 
+########################################################################
+sub _autoscaling_config {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my $task = $self->get_config->{tasks}->{$task_name};
   my $policy_name = $self->create_default( 'autoscaling-policy-name', $task_name );
 
   my $autoscaling_config
@@ -53,6 +66,24 @@ sub _build_autoscaling {
 
   log_die( $self, $EVAL_ERROR )
     if !$autoscaling_config || $EVAL_ERROR;
+
+  croak sprintf 'ERROR: daemon [%s] does not support ALB request-based scaling', $task_name
+    if $task->{type} eq 'daemon' && $autoscaling_config->get_requests;
+
+  return $autoscaling_config;
+}
+
+########################################################################
+sub _build_autoscaling {
+########################################################################
+  my ( $self, $task_name, $autoscaling_config ) = @_;
+
+  $autoscaling_config //= $self->_autoscaling_config($task_name);
+
+  my $dryrun = $self->get_dryrun;
+
+  my $app_autoscaling = $self->fetch_application_autoscaling;
+  my $policy_name     = $autoscaling_config->get_policy_name;
 
   my $resource_id = $self->_resource_id($task_name);
 

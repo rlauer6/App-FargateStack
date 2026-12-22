@@ -130,11 +130,9 @@ sub build {
   }
 
   ## -- autoscaling
-  if ( $self->get_http() ) {
-    $self->build_autoscaling();
-    $self->benchmark('autoscaling');
-    $self->section_break;
-  }
+  $self->build_autoscaling();
+  $self->benchmark('autoscaling');
+  $self->section_break;
 
   # -- route53 (create alias)
   if ( $self->get_http ) {

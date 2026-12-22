@@ -1,3 +1,29 @@
+Tue Dec 22 09:27:06 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-13b]: daemon and HTTP autoscaling lifecycle
+	* README.md: generated
+
+	[code]:
+	* lib/App/FargateStack/Builder.pm.in
+	(build): remove HTTP dependency from autoscaling
+	* lib/App/FargateStack/Builder/Autoscaling.pm.in
+	(build_autoscaling): reconcile deployed services only
+	(has_task_autoscaling, _autoscaling_config): new
+	- reject ALB request metrics for daemons
+	(_build_autoscaling): accept parsed configuration
+	* lib/App/FargateStack/Builder/Service.pm.in
+	(get_deployed_service_names): new
+	(build_service): configure autoscaling after deployment
+	- match existing services by name
+	- attach target group to HTTP services only
+
+	[docs]:
+	* README.md.in, README.md: describe autoscaling lifecycle
+
+	[tests]:
+	* t/autoscaling.t: test deferred scaling, daemon and mixed deployments
+	- cover redeployment, dry-run and discovery failures
+
 Tue Dec 22 08:58:02 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-13a]: autoscaling corrections

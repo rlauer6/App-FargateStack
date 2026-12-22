@@ -6,11 +6,30 @@ use warnings;
 use Carp;
 use Data::Dumper;
 use English qw(-no_match_vars);
-use List::Util qw(any);
 
 use App::FargateStack::Constants;
 
 use Role::Tiny;
+
+########################################################################
+sub get_deployed_service_names {
+########################################################################
+  my ($self) = @_;
+
+  my ( $cluster, $dryrun ) = $self->common_args(qw(cluster dryrun));
+
+  my $ecs = $self->fetch_ecs;
+  my $cluster_name = $cluster->{name};
+
+  # A new cluster is not created during plan.
+  return {}
+    if $dryrun && !$ecs->cluster_exists($cluster_name);
+
+  my $services = $ecs->list_services( $cluster_name, 'serviceArns' );
+  $ecs->check_result( message => 'ERROR: could not list services for cluster: [%s]', $cluster_name );
+
+  return { map { ( ( split m{/}xsm, $_ )[-1] => 1 ) } @{ $services // [] } };
+}
 
 ########################################################################
 sub build_service {
@@ -21,12 +40,7 @@ sub build_service {
 
   my $ecs = $self->fetch_ecs;
 
-  my $task = $tasks->{$service_name};
-
-  my @vpc_subnets = $self->get_service_subnets( $task->{type} );
-
-  my @services = @{ $ecs->list_services( $cluster->{name}, 'serviceArns' ) || [] };
-
+  my $services = $self->get_deployed_service_names;
   my @desired_services = $service_name ? ($service_name) : keys %{$tasks};
 
   $self->log_warn( 'service: creating %d service(s) [%s]', scalar(@desired_services), join q{,}, @desired_services );
@@ -34,18 +48,21 @@ sub build_service {
   my $public_ip = $FALSE;
 
   foreach my $task_name (@desired_services) {
-
     my $task = $tasks->{$task_name};
+    my $autoscaling_config = $self->has_task_autoscaling($task_name) ? $self->_autoscaling_config($task_name) : undef;
 
-    if ( any { $_ eq $task_name } @services ) {
-      $self->get_logger->info( sprintf 'service: [%s] already exists...skipping', $task_name );
-      next;
+    if (exists $services->{$task_name}) {
+      $self->get_logger->info( sprintf 'service: [%s] already exists...skipping creation', $task_name );
     }
+    else {
+      my @vpc_subnets = $self->get_service_subnets( $task->{type} );
 
-    $self->get_logger->info( sprintf 'service: creating service: [%s] with [%s] task(s) in subnets: [%s]...%s',
-      $task_name, $desired_count, ( join q{,}, @vpc_subnets ), $dryrun );
+      $self->get_logger->info( sprintf 'service: creating service: [%s] with [%s] task(s) in subnets: [%s]...%s',
+        $task_name, $desired_count, ( join q{,}, @vpc_subnets ), $dryrun );
 
-    if ( !$dryrun ) {
+      next
+        if $dryrun;
+
       my $result = $ecs->create_service(
         service_name    => $task_name,
         container_name  => $task_name,
@@ -55,8 +72,8 @@ sub build_service {
         subnets         => \@vpc_subnets,
         public_ip       => $public_ip,
         security_groups => [ $config->{security_groups}->{fargate}->{group_id} ],
-        $self->get_http         ? ( target_group_arn => $task->{target_group_arn} )   : (),
-        $task->{container_port} ? ( container_port   => 0 + $task->{container_port} ) : (),
+        $task->{type} =~ /^https?$/xsm ? ( target_group_arn => $task->{target_group_arn} ) : (),
+        $task->{container_port} ? ( container_port => 0 + $task->{container_port} ) : (),
       );
 
       $self->log_debug( sub { return Dumper( [ result => $result ] ); } );
@@ -64,6 +81,14 @@ sub build_service {
       $ecs->check_result( { message => 'ERROR: could not create service: [%s], desired count: [%s]' },
         $task_name, $desired_count );
     }
+
+    next
+      if !$autoscaling_config;
+
+    $self->_build_autoscaling( $task_name, $autoscaling_config );
+
+    $self->update_config
+      if !$dryrun;
   }
 
   return;

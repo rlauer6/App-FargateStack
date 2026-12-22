@@ -4,7 +4,9 @@ use strict;
 use warnings;
 
 use App::ApplicationAutoscaling;
+use App::FargateStack::Builder;
 use App::FargateStack::Builder::Autoscaling;
+use App::FargateStack::Builder::Service;
 use App::FargateStack::Autoscaling;
 use English qw(-no_match_vars);
 use JSON;
@@ -57,6 +59,7 @@ sub respond {
 
   use Role::Tiny::With;
   with 'App::FargateStack::Builder::Autoscaling';
+  with 'App::FargateStack::Builder::Service';
   with 'App::FargateStack::Autoscaling';
 
   sub new {
@@ -67,6 +70,7 @@ sub respond {
       config      => { cluster => { name => 'example-cluster' }, tasks => {} },
       args        => [],
       desired_count => 2,
+      deployed => {},
     }, $class;
   }
 
@@ -84,7 +88,14 @@ sub respond {
   sub log_info { return; }
   sub log_debug { return; }
   sub log_error { return; }
-  sub check_result { return; }
+  sub check_result {
+    my ($self) = @_;
+
+    die $self->{ecs_error}
+      if $self->{ecs_error};
+
+    return;
+  }
   sub inc_required_resources { return; }
   sub inc_existing_resources { return; }
   sub display_diffs { return; }
@@ -93,8 +104,53 @@ sub respond {
   sub common_args {
     my ( $self, @names ) = @_;
 
-    return map { $self->{config}->{$_} } @names;
+    return map { $_ eq 'dryrun' ? $self->get_dryrun : $_ eq 'config' ? $self->get_config : $self->{config}->{$_} } @names;
   }
+
+  sub cluster_exists { return shift->{cluster_exists} // 1; }
+
+  sub list_services {
+    my ($self) = @_;
+
+    ++$self->{service_discoveries};
+
+    return [ map { "arn:aws:ecs:us-east-1:123456789012:service/example-cluster/$_" } keys %{ $self->{deployed} } ];
+  }
+
+  sub get_service_subnets { return qw(subnet-one subnet-two); }
+
+  sub create_service {
+    my ( $self, %args ) = @_;
+
+    push @calls, [ CreateService => \%args ];
+    if ($self->{create_error}) {
+      $self->{ecs_error} = $self->{create_error};
+      return;
+    }
+
+    $self->{deployed}->{ $args{service_name} } = 1;
+
+    return { service => { serviceName => $args{service_name}, desiredCount => $args{desired_count} } };
+  }
+
+  sub get_subnets { return {}; }
+  sub benchmark { return 0; }
+  sub section_break { return; }
+  sub dump_benchmarks { return ( elapsed_time => 0 ); }
+  sub get_required_resources { return {}; }
+  sub get_existing_resources { return {}; }
+  sub get_http { return shift->{http}; }
+  sub has_events { return 0; }
+  sub has_https_service { return 0; }
+  sub build_log_group { return; }
+  sub create_taskdef_files { return; }
+  sub build_iam_role { return; }
+  sub build_fargate_cluster { return; }
+  sub build_security_group { return; }
+  sub register_task_definition { return; }
+  sub build_http_service { return; }
+  sub create_alias { return; }
+  sub build_waf { return; }
 
   sub describe_services {
     my ($self) = @_;
@@ -430,12 +486,133 @@ sub respond {
 
   subtest 'eligible task types' => sub {
     my $builder = Local::Builder->new($autoscaling);
-    $builder->{config}->{tasks} = { map { $_ => { type => $_, autoscaling => {} } } qw(task scheduled daemon http https) };
+    $builder->{config}->{tasks} = { map { $_ => { type => $_, autoscaling => { cpu => 60 } } } qw(task scheduled daemon http https) };
+    $builder->{deployed} = { map { $_ => 1 } qw(task scheduled daemon http https) };
     my @tasks;
     no warnings 'redefine';
     local *Local::Builder::_build_autoscaling = sub { push @tasks, $_[1]; };
     is $builder->build_autoscaling, 0, 'build autoscaling';
     is_deeply [sort @tasks], [qw(daemon http https)], 'only service task types';
+  };
+
+  subtest 'daemon provisioning and deployment lifecycle' => sub {
+    my $builder = Local::Builder->new($autoscaling);
+    $builder->{config}->{tasks}->{worker} = {
+      type => 'daemon', autoscaling => { cpu => 60, min_capacity => 1, max_capacity => 3 },
+    };
+    $builder->{config}->{security_groups}->{fargate}->{group_id} = 'sg-123';
+    $builder->{force} = 1;
+    $builder->{dryrun} = 1;
+    $builder->{cluster_exists} = 0;
+    $response{DescribeScalableTargets} = { ScalableTargets => [] };
+    $response{DescribeScalingPolicies} = { ScalingPolicies => [] };
+    @calls = ();
+
+    App::FargateStack::Builder::build($builder);
+    is scalar @calls, 0, 'plan does not register an undeployed service';
+    ok !$builder->{service_discoveries}, 'fresh plan does not list services in nonexistent cluster';
+
+    $builder->{cluster_exists} = 1;
+    $builder->{dryrun} = 0;
+    App::FargateStack::Builder::build($builder);
+    is scalar @calls, 0, 'apply does not register an undeployed service';
+    is $builder->{service_discoveries}, 1, 'daemon-only apply looks for deployed services';
+
+    $builder->{create_error} = 'CreateService failed';
+    my $deployed = eval { $builder->build_service('worker', 2); 1 };
+    ok !$deployed, 'failed ECS service deployment aborts';
+    is_deeply [ map { $_->[0] } @calls ], ['CreateService'], 'no scaling request after failed deployment';
+    delete $builder->{create_error};
+    delete $builder->{ecs_error};
+    @calls = ();
+
+    $builder->build_service('worker', 2);
+    is_deeply [map { $_->[0] } @calls],
+      [qw(CreateService DescribeScalableTargets RegisterScalableTarget DescribeScalingPolicies PutScalingPolicy)],
+      'deploy daemon before configuring autoscaling';
+    ok !exists $calls[0]->[1]->{target_group_arn}, 'daemon does not have a target group';
+    is $calls[-1]->[1]->{ResourceId}, 'service/example-cluster/worker', 'daemon policy targets worker';
+    is $builder->get_config->{tasks}->{worker}->{autoscaling}->{policy_arn}, $policy_arn, 'policy ARN persisted in config';
+
+    $response{DescribeScalableTargets} = { ScalableTargets => [
+      { %{$target}, ResourceId => 'service/example-cluster/worker' },
+    ] };
+    $response{DescribeScalingPolicies} = { ScalingPolicies => [{ PolicyARN => $policy_arn, TargetTrackingScalingPolicyConfiguration => $policy }] };
+    @calls = ();
+    App::FargateStack::Builder::build($builder);
+    is_deeply [ map { $_->[0] } @calls ], [qw(DescribeScalableTargets DescribeScalingPolicies)],
+      'daemon-only reapply reconciles existing policy';
+    @calls = ();
+    $builder->build_service('worker', 2);
+    is_deeply [ map { $_->[0] } @calls ], [qw(DescribeScalableTargets DescribeScalingPolicies)],
+      'repeated deploy reconciles policy without recreating service';
+
+    $builder->{ecs_error} = 'AccessDeniedException';
+    @calls = ();
+    my $ok = eval { $builder->build_autoscaling; 1 };
+    ok !$ok, 'service discovery error not treated as missing service';
+    is scalar @calls, 0, 'no scaling writes after failed discovery';
+  };
+
+  subtest 'mixed HTTP and daemon deployments' => sub {
+    my $builder = Local::Builder->new($autoscaling);
+    $builder->{http} = 'web';
+    $builder->{config}->{security_groups}->{fargate}->{group_id} = 'sg-123';
+    $builder->{config}->{alb}->{arn} = 'arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/example/123';
+    $builder->{config}->{tasks} = {
+      web => {
+        type => 'https', target_group_arn => 'arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/456',
+        autoscaling => { requests => 1000, min_capacity => 1, max_capacity => 3 },
+      },
+      worker => { type => 'daemon', autoscaling => { cpu => 60, min_capacity => 1, max_capacity => 3 } },
+    };
+    $response{DescribeScalableTargets} = { ScalableTargets => [] };
+    $response{DescribeScalingPolicies} = { ScalingPolicies => [] };
+    @calls = ();
+    $builder->build_service('web', 1);
+    is $calls[0]->[1]->{target_group_arn}, $builder->get_config->{tasks}->{web}->{target_group_arn}, 'website receives its target group';
+    is $calls[-1]->[1]->{ResourceId}, 'service/example-cluster/web', 'website scaling only';
+    is $calls[-1]->[1]->{TargetTrackingScalingPolicyConfiguration}->{PredefinedMetricSpecification}->{PredefinedMetricType},
+      'ALBRequestCountPerTarget', 'website uses ALB metric';
+
+    $response{DescribeScalableTargets} = { ScalableTargets => [$target] };
+    $response{DescribeScalingPolicies} = { ScalingPolicies => [{ PolicyARN => $policy_arn, TargetTrackingScalingPolicyConfiguration => $policy }] };
+    @calls = ();
+    $builder->build_autoscaling;
+    is_deeply [map { $_->[1]->{ResourceId} } grep { $_->[0] eq 'DescribeScalingPolicies' } @calls],
+      ['service/example-cluster/web'], 'apply only reconciles deployed website';
+
+    $response{DescribeScalableTargets} = { ScalableTargets => [] };
+    $response{DescribeScalingPolicies} = { ScalingPolicies => [] };
+    @calls = ();
+    $builder->build_service('worker', 2);
+    ok !exists $calls[0]->[1]->{target_group_arn}, 'daemon not attached to ALB even in mixed stack';
+    is $calls[-1]->[1]->{ResourceId}, 'service/example-cluster/worker', 'worker scaling only';
+    is $calls[-1]->[1]->{TargetTrackingScalingPolicyConfiguration}->{PredefinedMetricSpecification}->{PredefinedMetricType},
+      'ECSServiceAverageCPUUtilization', 'worker uses CPU metric';
+
+    $response{DescribeScalableTargets} = { ScalableTargets => [
+      $target, { %{$target}, ResourceId => 'service/example-cluster/worker' },
+    ] };
+    $response{DescribeScalingPolicies} = { ScalingPolicies => [{ PolicyARN => $policy_arn, TargetTrackingScalingPolicyConfiguration => $policy }] };
+    @calls = ();
+    $builder->build_autoscaling;
+    is_deeply [ map { $_->[1]->{ResourceId} } grep { $_->[0] eq 'DescribeScalingPolicies' } @calls ],
+      ['service/example-cluster/web', 'service/example-cluster/worker'], 'mixed apply reconciles both services';
+
+    $builder->{config}->{tasks}->{worker}->{autoscaling} = { requests => 1000 };
+    @calls = ();
+    my $ok = eval { $builder->build_service('worker', 1); 1 };
+    ok !$ok, 'daemon cannot use ALB request-based scaling';
+    like $EVAL_ERROR, qr/does not support ALB request-based scaling/sm, 'clear metric diagnostic';
+    is scalar @calls, 0, 'invalid daemon metric cannot modify scaling';
+
+    $builder->{deployed} = { 'long-worker' => 1 };
+    $builder->{config}->{tasks}->{worker}->{autoscaling} = { cpu => 60 };
+    $builder->{dryrun} = 1;
+    @calls = ();
+    $builder->build_service('worker', 1);
+    is scalar @calls, 0, 'dryrun does not create or scale a similarly named undeployed service';
   };
 
 }

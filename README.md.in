@@ -201,7 +201,8 @@ for daemon and http tasks. Instead, after creating all of the
 necessary resources using `apply`, run `app-FargateStack
 deploy-service task-name`. This will launch your service with a count
 of 1 task. You can optionally specify a different count after the task
-name.
+name. Any configured autoscaling is applied when the service is deployed.
+Subsequent `apply` runs reconcile autoscaling for deployed services.
 - (5) You can tail or display a set of log events from a task's
 log stream:
 
@@ -2735,6 +2736,12 @@ premium features.
     @TOC_BACK@
 
 # AUTOSCALING
+
+Autoscaling requires a deployed ECS service. During `plan` and `apply`,
+autoscaling for undeployed services is deferred. `deploy-service` configures
+autoscaling for the selected service after creation. Subsequent `apply` runs
+reconcile deployed services, including daemon-only stacks. Daemons support
+CPU-based and scheduled scaling, not ALB request-based scaling.
 
 ## Overview
 
