@@ -15,7 +15,7 @@ my $identity = {
   UserId  => 'test-user',
 };
 
-my ( @credentials, @clients );
+my ( @credentials, @clients, @requests );
 my $response = $identity;
 my $error;
 
@@ -39,6 +39,10 @@ my $error;
   };
 
   local *Amazon::API::STS::GetCallerIdentity = sub {
+    my ( $self, @args ) = @_;
+
+    push @requests, \@args;
+
     die $error
       if $error;
 
@@ -53,6 +57,7 @@ my $error;
     my $sts = App::STS->new( profile => 'sandbox', region => 'us-east-1', log_level => 'debug' );
 
     is_deeply $sts->get_caller_identity, $identity, 'full identity';
+    is_deeply $requests[-1], [], 'parameterless STS request';
     is_deeply $credentials[-1], { profile => 'sandbox', region => 'us-east-1' }, 'explicit profile and region';
     is $clients[-1]->{log_level}, 'debug', 'log level passed through';
     is $clients[-1]->{raise_error}, 1, 'API errors raised';
@@ -106,7 +111,9 @@ my $error;
     like $sts->get_error, qr/missing Account/sm, 'missing required field reported';
 
     $response = $identity;
+    my $before = scalar @requests;
     ok !defined $sts->get_caller_identity('{account:Account}'), 'unsupported query rejected';
+    is scalar @requests, $before, 'unsupported query does not reach AWS';
     like $sts->get_error, qr/Unsupported STS identity query/sm, 'query diagnostic';
 
     local *Amazon::Credentials::new = sub { die "credential lookup failed\n"; };

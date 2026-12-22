@@ -1,5 +1,35 @@
 Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-6]: common native API role
+
+	[build-system]: updated by CPAN::Maker::Bootstrapper
+	* .includes/perl.mk
+	* Makefile
+
+	[code]:
+	* deps.mk: generated
+	* cpanfile: generated
+	* lib/App/AWS/Native.pm.in: new
+	(_api): common client initialization and caching
+	(_request): common request execution and result bookkeeping
+	(_validate_query): top-level response member validation
+	- optional service-specific response validation
+	* lib/App/STS.pm.in
+	(_api_class): identify native service class
+	(_validate_query, _validate_response): retain identity validation
+	(get_caller_identity): delegate to native role
+	* lib/App/ECS.pm.in
+	(_api_class): new
+	- compose native role
+	* lib/App/ECR.pm.in: likewise
+	* lib/App/EC2.pm.in: likewise
+	(_validate_response): retain false response check
+
+	[tests]:
+	* tests-require: Role::Tiny::With
+	* t/native-api.t: new
+	* t/sts.t: verify argumentless call and invalid query handling
+
 	[1.1.1-5]: native EC2
 	* README.md: generated
 

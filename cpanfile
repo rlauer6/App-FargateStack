@@ -14,6 +14,7 @@ requires "JSON", "4.12";
 requires "Log::Log4perl", "1.57";
 requires "Readonly", "2.05";
 requires "Role::Tiny", "2.002004";
+requires "Role::Tiny::With", "2.002005";
 requires "Sub::Util", "1.70";
 requires "Text::ASCIITable::EasyTable", "1.006";
 requires "Text::Diff", "";

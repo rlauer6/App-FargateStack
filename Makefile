@@ -391,7 +391,7 @@ buildspec.yml.tmpl:
 buildspec.yml: | buildspec.yml.tmpl
 	$(call gen-vars-file,buildspec.yml.tmpl.vars)
 	$(NO_ECHO)buildspec=$$(mktemp); \
-	trap 'rm -f buildspec.yml.tmpl.vars' EXIT; \
+	trap 'rm -f buildspec.yml.tmpl.vars $$buildspec' EXIT; \
 	specfile="$(PROJECT_NAME)"; \
 	specfile="$${specfile,,}.yml"; \
 	if [[ -e "$$specfile" ]]; then \

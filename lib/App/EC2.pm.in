@@ -5,26 +5,19 @@ use warnings;
 
 use App::FargateStack::Constants;
 use Amazon::API::EC2;
-use Amazon::Credentials;
 use Carp;
 use Data::Dumper;
-use English qw(-no_match_vars);
 use List::Util qw(any none uniq);
-use JSON;
-use Scalar::Util qw(reftype);
+
+use parent qw(App::Command);
 
 use Role::Tiny::With;
 with 'App::AWS';
-
-use parent 'App::Command';
+with 'App::AWS::Native';
 
 __PACKAGE__->follow_best_practice;
 __PACKAGE__->mk_accessors(
   qw(
-    api
-    api_context
-    profile
-    region
     security_group_name
     subnets
     vpc_id
@@ -32,81 +25,18 @@ __PACKAGE__->mk_accessors(
 );
 
 ########################################################################
-sub _api {
+sub _api_class { return 'Amazon::API::EC2'; }
 ########################################################################
-  my ($self) = @_;
-
-  my $region    = $self->region;
-  my $profile   = $self->get_no_profile ? undef : $self->profile;
-  my $log_level = $self->get_log_level // 'info';
-
-  # Reuse the client only while its credential selection remains unchanged.
-  my $context = join qq{\0}, $region, $profile // q{}, $ENV{AWS_PROFILE} // q{}, $log_level;
-
-  my $api = $self->get_api;
-
-  return $api
-    if $api && $context eq ( $self->get_api_context // q{} );
-
-  my %options = ( region => $region );
-  $options{profile} = $profile
-    if defined $profile;
-
-  my $credentials = Amazon::Credentials->new(%options);
-
-  $api = Amazon::API::EC2->new(
-    credentials   => $credentials,
-    region        => $region,
-    log_level     => $log_level,
-    raise_error   => 1,
-    print_error   => 0,
-    use_paginator => 1,
-  );
-
-  $self->set_api($api);
-  $self->set_api_context($context);
-
-  return $api;
-}
 
 ########################################################################
-sub _request {
+sub _validate_response {
 ########################################################################
-  my ( $self, $operation, $parameters, $query ) = @_;
+  my ( $self, $operation, $response ) = @_;
 
-  $self->set_last_command( [$operation] );
-  $self->set_last_result(q{});
-  $self->set_error(q{});
-  $self->set_error_code(0);
+  croak sprintf 'EC2 %s returned false', $operation
+    if exists $response->{Return} && !$response->{Return};
 
-  my $result;
-
-  my $ok = eval {
-    croak sprintf 'Unsupported EC2 query: [%s]', $query
-      if defined $query && length $query && $query !~ /\A[[:alpha:]_][[:alnum:]_]*\z/xsm;
-
-    my $response = $self->_api->$operation($parameters);
-
-    croak sprintf 'Invalid EC2 response for %s', $operation
-      if !ref $response || reftype($response) ne 'HASH';
-
-    croak sprintf 'EC2 %s returned false', $operation
-      if exists $response->{Return} && !$response->{Return};
-
-    $result = defined $query && length $query ? $response->{$query} : $response;
-
-    $self->set_last_result( JSON->new->allow_nonref->utf8->encode($result) );
-
-    return 1;
-  };
-
-  if ( !$ok ) {
-    $self->set_error( $EVAL_ERROR ? "$EVAL_ERROR" : sprintf 'EC2 %s failed', $operation );
-    $self->set_error_code(1);
-    return;
-  }
-
-  return $result;
+  return;
 }
 
 ########################################################################

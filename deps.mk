@@ -25,17 +25,20 @@
 # ./lib/App/EC2.pm.in
 ./lib/App/EC2.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm \
     ./lib/App/FargateStack/Constants.pm
 
 # ./lib/App/ECR.pm.in
 ./lib/App/ECR.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm
 
 # ./lib/App/ECS.pm.in
 ./lib/App/ECS.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm \
     ./lib/App/FargateStack/Constants.pm
 
@@ -236,6 +239,7 @@
 # ./lib/App/STS.pm.in
 ./lib/App/STS.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm
 
 # ./lib/App/SecretsManager.pm.in
