@@ -6,6 +6,7 @@ use warnings;
 use Amazon::API::Route53;
 use Carp;
 use JSON;
+use List::Util qw(any);
 use App::FargateStack::Constants;
 
 use Role::Tiny::With;
@@ -137,7 +138,7 @@ sub validate_hosted_zone {
 ########################################################################
   my ( $self, %args ) = @_;
 
-  my ( $zone_id, $domain, $alb_type ) = @args{qw(zone_id domain alb_type)};
+  my ( $zone_id, $domain, $alb_type, $vpc_id ) = @args{qw(zone_id domain alb_type vpc_id)};
 
   my $zone = $self->list_hosted_zones($zone_id);
   $self->check_result( message => 'ERROR: could not list hosted zones' );
@@ -156,6 +157,16 @@ sub validate_hosted_zone {
 
   die sprintf "your ALB type [%s] is not compatible with the hosted zone %s (%s)\n", $alb_type, $zone_id, $zone_type
     if $zone_type ne $alb_type;
+
+  if ( $zone_type eq 'private' && $vpc_id ) {
+    my $details = $self->get_hosted_zone($zone_id);
+    $self->check_result( message => 'ERROR: could not inspect hosted zone [%s]', $zone_id );
+
+    my $region = $self->region;
+
+    croak sprintf 'Private hosted zone [%s] is not associated with VPC [%s] in [%s]', $zone_id, $vpc_id, $region
+      if !any { ( $_->{VPCId} // q{} ) eq $vpc_id && ( $_->{VPCRegion} // q{} ) eq $region } @{ $details->{VPCs} // [] };
+  }
 
   return $zone;
 }

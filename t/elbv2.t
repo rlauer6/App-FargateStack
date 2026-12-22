@@ -37,10 +37,10 @@ my %response = (
   ModifyListener               => { Listeners => [$listener] },
   SetSecurityGroups            => { SecurityGroupIds => ['sg-alb', 'sg-task'] },
   AddListenerCertificates      => {},
-  RemoveListenerCertificates   => {},
-  DeleteLoadBalancer           => {},
-  DeleteTargetGroup            => {},
-  DeleteRule                   => {},
+  RemoveListenerCertificates   => undef,
+  DeleteLoadBalancer           => undef,
+  DeleteTargetGroup            => undef,
+  DeleteRule                   => undef,
 );
 
 ########################################################################
@@ -53,7 +53,7 @@ sub respond {
   my $result = $response{$operation};
 
   die $result
-    if !ref $result;
+    if defined $result && !ref $result;
 
   if ( $operation eq 'CreateListener' ) {
     return { Listeners => [{ ListenerArn => 'arn:listener-' . $params->{Port}, Port => $params->{Port} }] };
@@ -119,6 +119,9 @@ sub respond {
   local *Amazon::API::ELBv2::SetSecurityGroups = sub { return respond( 'SetSecurityGroups', $_[1] ); };
   local *Amazon::API::ELBv2::AddListenerCertificates = sub { return respond( 'AddListenerCertificates', $_[1] ); };
   local *Amazon::API::ELBv2::RemoveListenerCertificates = sub { return respond( 'RemoveListenerCertificates', $_[1] ); };
+  local *Amazon::API::ELBv2::get_botocore_operations = sub {
+    return; # legacy client has no Botocore metadata
+  };
   local *Amazon::API::ELBv2::DeleteLoadBalancer = sub { return respond( 'DeleteLoadBalancer', $_[1] ); };
   local *Amazon::API::ELBv2::DeleteTargetGroup = sub { return respond( 'DeleteTargetGroup', $_[1] ); };
   local *Amazon::API::ELBv2::DeleteRule = sub { return respond( 'DeleteRule', $_[1] ); };

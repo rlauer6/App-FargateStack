@@ -1065,61 +1065,70 @@ sub _delete_http {
 
   my ( $config, $tasks, $dryrun, $security_groups ) = $self->common_args(qw(config tasks dryrun security_groups));
 
-  my $alb_sg = $security_groups->{alb}->{group_id};
+  my $alb_config = $config->{alb};
+  my $alb_arn    = $alb_config->{arn};
 
-  my $alb_arn = $config->{alb}->{arn};
-
-  if ( !$alb_arn ) {
+  if ( !$alb_arn && !$alb_config->{delete_pending} ) {
     $self->log_warn('elbv2: no ALB in config...skipping ALB teardown');
-    return $FALSE;
-  }
-
-  my $target_group_arn = $tasks->{$task_name}->{target_group_arn};
-
-  if ( !$target_group_arn ) {
-    $self->log_warn('elbv2: no target group in config...skipping ALB teardown');
     return $FALSE;
   }
 
   my $type = $tasks->{$task_name}->{type};
 
+  if ( !$alb_arn || !$self->alb_exists($alb_arn) ) {
+    $self->log_warn( 'elbv2: ALB: [%s] no longer exists', $alb_arn // q{} );
+
+    # Recover older configurations only when creation was explicit and
+    # the recorded security group has the stack's generated name.
+    my $sg    = $security_groups->{alb} // {};
+    my $owned = $alb_config->{delete_pending}
+      || ( $alb_config->{create}
+      && ( $sg->{name} // $sg->{group_name} // q{} ) eq $self->create_default('alb-security-group-name') );
+
+    if ($owned) {
+      my $confirmed = $confirm_all ? confirm('elbv2: remove remaining ALB security group?') : $TRUE;
+
+      return
+        if !$confirmed;
+
+      $self->_delete_alb_security_group($task_name);
+    }
+
+    if ( !$dryrun ) {
+      delete $alb_config->{arn};
+      delete $alb_config->{delete_pending};
+    }
+
+    return;
+  }
+
+  my $target_group_arn = $tasks->{$task_name}->{target_group_arn};
+
+  if ( !$target_group_arn && !$alb_config->{delete_pending} ) {
+    $self->log_warn('elbv2: no target group in config...skipping ALB teardown');
+    return $FALSE;
+  }
+
   my $confirmed = $confirm_all ? confirm( 'elbv2: delete %s service?', $type ) : $TRUE;
 
-  if ( !$confirmed ) {
-    $self->log_warn( 'elbv2: skipping deletion of %s service', $task_name );
-
-    return;
-  }
-
-  ####################################################################
-  # -- remove ALB if it was provisioned by App::FargateStack
-  ####################################################################
-
-  if ( !$self->alb_exists($alb_arn) ) {
-    delete $config->{alb}->{arn};
-    $self->log_warn( 'elbv2: ALB: [%s] does not exists...skipping deletion', $alb_arn );
-
-    return;
-  }
+  return
+    if !$confirmed;
 
   my $port       = $type eq 'https' ? '443' : '80';
-  my $is_our_alb = $self->is_our_alb(
+  my $is_our_alb = $alb_config->{delete_pending} || $self->is_our_alb(
     port             => $port,
     alb_arn          => $alb_arn,
     target_group_arn => $target_group_arn,
   );
 
   if ( !$is_our_alb ) {
-    $self->log_warn('elbv2: ALB was not provisioned by App::FargateStack...only deleting listerner rules.');
+    $self->log_warn('elbv2: ALB was not provisioned by App::FargateStack...only deleting listener rules.');
 
-    my $confirmed = $confirm_all ? confirm( 'elbv2: delete listener rules on ALB: [%s]?', $alb_arn ) : $TRUE;
+    $confirmed = $confirm_all ? confirm( 'elbv2: delete listener rules on ALB: [%s]?', $alb_arn ) : $TRUE;
 
     if ($confirmed) {
       $self->log_warn( 'elbv2: listener rules for ALB: [%s] will be deleted...%s', $alb_arn, $dryrun );
       $self->remove_listener_rules($alb_arn);
-    }
-    else {
-      $self->log_warn('elbv2: skipping deletion of listener rules');
     }
 
     return;
@@ -1127,61 +1136,84 @@ sub _delete_http {
 
   $confirmed = $confirm_all ? confirm( 'elbv2: delete ALB: [%s]?', $alb_arn ) : $TRUE;
 
-  if ($confirmed) {
-    $self->log_warn( 'elbv2: ALB: [%s] and its listener rules will be deleted...%s', $alb_arn, $dryrun );
+  return
+    if !$confirmed;
 
-    if ( !$dryrun ) {
-      my $ec2   = $self->fetch_ec2;
-      my $elbv2 = $self->fetch_elbv2;
+  $self->log_warn( 'elbv2: ALB: [%s] and its listener rules will be deleted...%s', $alb_arn, $dryrun );
 
-      $elbv2->delete_load_balancer($alb_arn);
-      $elbv2->check_result( message => 'could not delete load balancer: [%s]', params => [$alb_arn] );
+  if ( !$dryrun ) {
+    my $elbv2 = $self->fetch_elbv2;
 
-      if ( $self->wait_for_alb_delete() ) {
-        $self->log_warn( 'elbv2: successfully deleted ALB: [%s]', $alb_arn );
+    # Retain ownership and resource identifiers until cleanup completes.
+    $alb_config->{delete_pending} = $TRUE;
 
-        delete $config->{alb}->{arn};
-      }
-      else {
-        log_die( $self, 'elbv2: deletion of ALB: [%s] may have failed or has not completed yet.', $alb_arn );
-      }
+    $elbv2->delete_load_balancer($alb_arn);
+    $elbv2->check_result( message => 'could not delete load balancer: [%s]', params => [$alb_arn] );
 
-      ####################################################################
-      # -- remove security group
-      ####################################################################
-      $self->log_warn( 'elbv2: security group for ALB on task: [%s] will be removed...%s', $task_name, $dryrun );
-      $ec2->revoke_security_group_ingress(
-        group_id     => $config->{security_groups}->{fargate}->{group_id},
-        source_group => $alb_sg,
-        port         => $DEFAULT_PORT,
-        protocol     => 'tcp',
-      );
-      $ec2->check_result(
-        message => 'ERROR: could not revoke ingress from ALB security group: [%s]',
-        params  => [$alb_sg],
-        regexp  => qr/notfound/xsmi,
-      );
+    log_die( $self, 'elbv2: deletion of ALB: [%s] may have failed or has not completed yet.', $alb_arn )
+      if !$self->wait_for_alb_delete();
 
-      my $err = 'dependency';
-
-      while ( $err =~ /dependency/xsmi ) {
-        $ec2->delete_security_group($alb_sg);
-        sleep 2;
-        $err = $ec2->get_error;
-      }
-
-      $ec2->check_result(
-        message => 'ERROR: could not delete security group: [%s]',
-        params  => [$alb_sg],
-        regexp  => qr/notfound/xsmi
-      );
-
-      delete $security_groups->{alb};
-    }
+    $self->log_warn( 'elbv2: successfully deleted ALB: [%s]', $alb_arn );
   }
-  else {
-    $self->log_warn('elbv2: skipping deletion of ALB');
+
+  $self->_delete_alb_security_group($task_name);
+
+  if ( !$dryrun ) {
+    delete $alb_config->{arn};
+    delete $alb_config->{delete_pending};
   }
+
+  return;
+}
+
+########################################################################
+sub _delete_alb_security_group {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my ( $security_groups, $dryrun ) = $self->common_args(qw(security_groups dryrun));
+
+  my $alb_sg = $security_groups->{alb}->{group_id};
+
+  return
+    if !$alb_sg;
+
+  $self->log_warn( 'elbv2: security group for ALB on task: [%s] will be removed...%s', $task_name, $dryrun );
+
+  return
+    if $dryrun;
+
+  my $ec2        = $self->fetch_ec2;
+  my $fargate_sg = $security_groups->{fargate}->{group_id};
+
+  if ($fargate_sg) {
+    $ec2->revoke_security_group_ingress(
+      group_id     => $fargate_sg,
+      source_group => $alb_sg,
+      port         => $DEFAULT_PORT,
+      protocol     => 'tcp',
+    );
+    $ec2->check_result(
+      message => 'ERROR: could not revoke ingress from ALB security group: [%s]',
+      params  => [$alb_sg],
+      regexp  => qr/notfound/xsmi,
+    );
+  }
+
+  while ($TRUE) {
+    $ec2->delete_security_group($alb_sg);
+    $ec2->check_result(
+      message => 'ERROR: could not delete security group: [%s]',
+      params  => [$alb_sg],
+      regexp  => qr/notfound|dependency/xsmi,
+    );
+
+    last if !$ec2->get_error || $ec2->get_error !~ /dependency/xsmi;
+
+    sleep 2;
+  }
+
+  delete $security_groups->{alb};
 
   return;
 }

@@ -33,6 +33,15 @@ sub _api_class { return 'Amazon::API::ELBv2'; }
 ########################################################################
 
 ########################################################################
+sub _legacy_empty_response_allowed {
+########################################################################
+  my ( $self, $operation ) = @_;
+
+  # Amazon::API::ELBv2 is a legacy client without Botocore output metadata.
+  return any { $operation eq $_ } qw(DeleteLoadBalancer DeleteTargetGroup DeleteRule RemoveListenerCertificates);
+}
+
+########################################################################
 sub add_listener_certificate {
 ########################################################################
   my ( $self, $listener_arn, $certificate_arn ) = @_;

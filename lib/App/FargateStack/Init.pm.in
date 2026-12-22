@@ -406,7 +406,8 @@ sub _init_route53 {
   return
     if !$self->get_http && $command =~ /apply|plan|list-zones|destroy/xsm;
 
-  my $alb_type = $config->{alb}->{type};
+  my $alb_type     = $config->{alb}->{type};
+  my $provisioning = $command eq 'apply' || $command eq 'plan';
 
   if ( !$zone_id ) {
     my $zone_type = $self->is_https ? 'public' : 'private';
@@ -428,15 +429,24 @@ sub _init_route53 {
     $route53_config->{zone_id} = $zone_id;
     $route53->set_hosted_zone_id($zone_id);
 
-    return;
+    return
+      if !$provisioning || $alb_type ne 'private';
   }
 
+  # Check private DNS visibility even when the zone was discovered or cached.
   return
-    if $self->get_cache;
+    if $self->get_cache && !( $provisioning && $alb_type eq 'private' );
 
   $self->log_info( 'init-route53: validating hosted zone id: [%s]...', $zone_id );
 
-  my $zone = eval { return $route53->validate_hosted_zone( zone_id => $zone_id, domain => $domain, alb_type => $alb_type, ); };
+  my $zone = eval {
+    return $route53->validate_hosted_zone(
+      zone_id  => $zone_id,
+      domain   => $domain,
+      alb_type => $alb_type,
+      $provisioning ? ( vpc_id => $config->{vpc_id} ) : (),
+    );
+  };
 
   my $err = $EVAL_ERROR;
 

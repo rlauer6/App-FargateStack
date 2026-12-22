@@ -1,3 +1,32 @@
+Tue Dec 22 13:30:00 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-20]: private HTTP smoke test remediation
+
+	[code]:
+	* lib/App/AWS/Native.pm.in
+	(_empty_response_allowed): inspect modeled output
+	(_request): normalize successful empty responses
+	* lib/App/ElbV2.pm.in
+	(_legacy_empty_response_allowed): declare void operations for legacy ELBv2
+	* lib/App/Route53.pm.in
+	(validate_hosted_zone): verify private hosted zone VPC association
+	* lib/App/FargateStack/Init.pm.in
+	(_init_route53): validate private zones during plan and apply
+	- include discovered and cached zones
+	- do not require association for teardown
+	* lib/App/FargateStack/Builder.pm.in
+	(_delete_http): retain ALB ownership until cleanup completes
+	- resume interrupted ALB teardown
+	(_delete_alb_security_group): extract security group cleanup
+
+	[tests]:
+	* t/native-api.t, t/elbv2.t
+	- cover empty responses and API failures
+	* t/route53-safety.t
+	- cover private zone association and cached discovery
+	* t/http-teardown.t: new
+	- cover teardown recovery, dryrun and shared ALBs
+
 Tue Dec 22 12:25:32 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-19]: scheduled task smoke test

@@ -71,6 +71,7 @@ sub respond {
       dryrun => 0,
       config => {
         domain => 'app.dev.example.com',
+        vpc_id => 'vpc-sandbox',
         alb => { type => 'public', arn => 'arn:alb' },
         route53 => {},
       },
@@ -84,7 +85,8 @@ sub respond {
   sub fetch_route53 { return shift->{route53}; }
   sub get_http { return 'web'; }
   sub is_https { return 1; }
-  sub command { return 'plan'; }
+  sub command { return shift->{command} // 'plan'; }
+  sub get_cache { return shift->{cache}; }
   sub get_route53_profile { return 'dns'; }
   sub log_warn { return; }
   sub log_info { return; }
@@ -143,6 +145,17 @@ sub respond {
 
     eval { $route53->validate_hosted_zone( zone_id => 'ZMISSING', domain => $domain, alb_type => 'public' ); };
     like $EVAL_ERROR, qr/invalid zone_id/sm, 'unknown zone rejected';
+
+    $response{GetHostedZone} = { HostedZone => $private, VPCs => [{ VPCId => 'vpc-prod', VPCRegion => 'us-east-1' }] };
+    eval { $route53->validate_hosted_zone( zone_id => 'ZPRIVATE', domain => $domain, alb_type => 'private', vpc_id => 'vpc-sandbox' ); };
+    like $EVAL_ERROR, qr/not associated with VPC.*vpc-sandbox/sm, 'wrong VPC rejected';
+
+    push @{ $response{GetHostedZone}->{VPCs} }, { VPCId => 'vpc-sandbox', VPCRegion => 'us-west-2' };
+    eval { $route53->validate_hosted_zone( zone_id => 'ZPRIVATE', domain => $domain, alb_type => 'private', vpc_id => 'vpc-sandbox' ); };
+    like $EVAL_ERROR, qr/not associated/sm, 'wrong region rejected';
+
+    push @{ $response{GetHostedZone}->{VPCs} }, { VPCId => 'vpc-sandbox', VPCRegion => 'us-east-1' };
+    is_deeply $route53->validate_hosted_zone( zone_id => 'ZPRIVATE', domain => $domain, alb_type => 'private', vpc_id => 'vpc-sandbox' ), $private, 'associated VPC accepted';
   };
 
   subtest 'zone listing and discovery initialization' => sub {
@@ -167,6 +180,29 @@ sub respond {
 
     is $builder->{config}->{route53}->{zone_id}, 'ZCHILD', 'discovered most specific zone stored';
     is $route53->get_hosted_zone_id, 'ZCHILD', 'adapter synchronized';
+
+    $builder->{config}->{alb}->{type} = 'private';
+    $builder->{config}->{route53}->{zone_id} = undef;
+    $builder->{cache} = 1;
+    local *Local::Builder::is_https = sub { return 0; };
+    @calls = ();
+    App::FargateStack::Init::_init_route53($builder);
+    is $builder->{config}->{route53}->{zone_id}, 'ZPRIVATE', 'private zone discovered';
+    ok scalar(grep { $_->[0] eq 'GetHostedZone' } @calls), 'discovered private zone association checked despite cache';
+
+    @calls = ();
+    App::FargateStack::Init::_init_route53($builder);
+    ok scalar(grep { $_->[0] eq 'GetHostedZone' } @calls), 'cached private zone association checked';
+
+    $builder->{command} = 'destroy';
+    @calls = ();
+    App::FargateStack::Init::_init_route53($builder);
+    ok !scalar(grep { $_->[0] eq 'GetHostedZone' } @calls), 'teardown does not require DNS visibility';
+    $builder->{command} = 'plan';
+    $builder->{cache} = 0;
+    $builder->{config}->{alb}->{type} = 'public';
+    $builder->{config}->{route53}->{zone_id} = 'ZCHILD';
+    $route53->set_hosted_zone_id('ZCHILD');
   };
 
   subtest 'alias deletion selects the configured ALB' => sub {

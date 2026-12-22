@@ -22,6 +22,25 @@ my $error;
     return bless {}, $class;
   }
 
+  sub get_botocore_operations {
+    return {
+      GetValue => { output => { shape => 'Value' } },
+      DeleteValue => {},
+      DeleteEmpty => { output => { shape => 'Empty' } },
+    };
+  }
+
+  sub get_botocore_shapes {
+    return {
+      Value => { type => 'structure', members => { Value => {} } },
+      Empty => { type => 'structure' },
+    };
+  }
+
+  sub DeleteValue { return shift->GetValue(@_); }
+
+  sub DeleteEmpty { return shift->GetValue(@_); }
+
   sub GetValue {
     my ( $self, @args ) = @_;
 
@@ -42,6 +61,10 @@ my $error;
   with 'App::AWS::Native';
 
   sub _api_class { return 'Local::NativeAPI'; }
+
+  sub delete_value { return shift->_request('DeleteValue'); }
+
+  sub delete_empty { return shift->_request('DeleteEmpty'); }
 
   sub get_value {
     my ( $self, $query ) = @_;
@@ -132,6 +155,22 @@ my $error;
     is_deeply $adapter->get_value, $response, 'successful retry';
     is $adapter->get_error_code, 0, 'failure code cleared';
     is $adapter->get_error, q{}, 'error cleared';
+
+    $response = undef;
+    ok !defined $adapter->get_value, 'missing modeled output rejected';
+    is $adapter->get_error_code, 1, 'missing data remains a failure';
+
+    is_deeply $adapter->delete_value, {}, 'void operation succeeds';
+    is_deeply $adapter->delete_empty, {}, 'empty structure succeeds';
+    $response = q{};
+    is_deeply $adapter->delete_empty, {}, 'empty body succeeds';
+    is $adapter->get_last_result, '{}', 'empty response normalized';
+    ok $adapter->check_result, 'empty response is successful';
+
+    $error = "native delete failure\n";
+    ok !defined $adapter->delete_empty, 'void operation still propagates errors';
+    like $adapter->get_error, qr/native delete failure/sm, 'underlying failure retained';
+    $error = undef;
 
     $response = [];
     ok !defined $adapter->get_value, 'invalid response rejected';

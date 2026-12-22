@@ -93,6 +93,26 @@ sub _validate_query {
 }
 
 ########################################################################
+sub _empty_response_allowed {
+########################################################################
+  my ( $self, $api, $operation ) = @_;
+
+  my $operations = $api->can('get_botocore_operations') ? $api->get_botocore_operations // {} : {};
+  my $action     = $operations->{$operation};
+
+  if ( !$action ) {
+    return $self->can('_legacy_empty_response_allowed') && $self->_legacy_empty_response_allowed($operation);
+  }
+
+  return 1
+    if !$action->{output};
+
+  my $shape = $api->get_botocore_shapes->{ $action->{output}->{shape} };
+
+  return $shape && $shape->{type} eq 'structure' && !keys %{ $shape->{members} // {} };
+}
+
+########################################################################
 sub _request {
 ########################################################################
   my ( $self, $operation, $parameters, $query, $paginate ) = @_;
@@ -111,6 +131,11 @@ sub _request {
 
     my $api      = $self->_api($paginate);
     my $response = defined $parameters ? $api->$operation($parameters) : $api->$operation();
+
+    # A successful operation with no modeled output may return undef.
+    if ( !ref $response && !length( $response // q{} ) && $self->_empty_response_allowed( $api, $operation ) ) {
+      $response = {};
+    }
 
     croak sprintf 'Invalid %s response for %s', $service, $operation
       if !ref $response || reftype($response) ne 'HASH';
