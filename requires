@@ -1,3 +1,4 @@
+Amazon::API::CloudWatchLogs 0
 Amazon::API::EC2 1.43.103
 Amazon::API::ECR 
 Amazon::API::ECS 

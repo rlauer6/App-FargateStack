@@ -42,14 +42,16 @@ sub _api_service {
 ########################################################################
 sub _api {
 ########################################################################
-  my ($self) = @_;
+  my ( $self, $paginate ) = @_;
+
+  $paginate //= 1;
 
   my $region    = $self->region;
   my $profile   = $self->get_no_profile ? undef : $self->profile;
   my $log_level = $self->get_log_level // 'info';
 
   # Reuse the client only while its credential selection remains unchanged.
-  my $context = join qq{\0}, $region, $profile // q{}, $ENV{AWS_PROFILE} // q{}, $log_level;
+  my $context = join qq{\0}, $region, $profile // q{}, $ENV{AWS_PROFILE} // q{}, $log_level, $paginate;
 
   my $api = $self->get_api;
 
@@ -70,7 +72,7 @@ sub _api {
     log_level     => $log_level,
     raise_error   => 1,
     print_error   => 0,
-    use_paginator => 1,
+    use_paginator => $paginate,
   );
 
   $self->set_api($api);
@@ -93,7 +95,7 @@ sub _validate_query {
 ########################################################################
 sub _request {
 ########################################################################
-  my ( $self, $operation, $parameters, $query ) = @_;
+  my ( $self, $operation, $parameters, $query, $paginate ) = @_;
 
   # Preserve App::AWS::check_result() without invoking the AWS CLI.
   $self->set_last_command( [$operation] );
@@ -107,7 +109,7 @@ sub _request {
   my $ok = eval {
     $self->_validate_query($query);
 
-    my $api      = $self->_api;
+    my $api      = $self->_api($paginate);
     my $response = defined $parameters ? $api->$operation($parameters) : $api->$operation();
 
     croak sprintf 'Invalid %s response for %s', $service, $operation
@@ -169,7 +171,8 @@ context and records the result or error for C<check_result()>.
 
 C<_request()> accepts an operation, a request hash (or undef for a
 parameterless operation), and an optional top-level response member.
-It does not interpret JMESPath expressions.
+It does not interpret JMESPath expressions. An optional fourth argument
+controls automatic pagination (enabled by default).
 
 An adapter may override C<_validate_query()> to constrain the accepted
 response members, or implement C<_validate_response($operation,

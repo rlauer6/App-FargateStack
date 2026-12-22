@@ -539,7 +539,9 @@ sub cmd_run_task {
       $log_group, $log_stream, $logs->get_error )
       if !$events;
 
-    while ( $events && @{ $events->{events} } ) {
+    my $token;
+
+    while ($events) {
 
       foreach my $e ( @{ $events->{events} } ) {
 
@@ -549,7 +551,13 @@ sub cmd_run_task {
         print {*STDOUT} sprintf "%s - %s\n", $timestamp, $message;
       }
 
-      $events = $logs->get_next_log_events( $events->{nextForwardToken} );
+      my $next_token = $events->{nextForwardToken};
+
+      last if !$next_token || ( defined $token && $token eq $next_token );
+
+      $token  = $next_token;
+      $events = $logs->get_next_log_events($token);
+      $logs->check_result( message => 'ERROR: could not read next log events for [%s]', $log_stream );
     }
   }
 

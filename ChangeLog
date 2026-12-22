@@ -1,5 +1,35 @@
 Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-7]: native CloudWatch Logs
+
+	[code]:
+	* requires: +Amazon::API::CloudWatchLogs
+	* cpanfile: generated
+	* deps.mk: likewise
+	* lib/App/AWS/Native.pm.in
+	(_api, _request): optional pagination mode
+	* lib/App/Logs.pm.in
+	(_api_class): new
+	- compose native role
+	- replace CLI operations with native requests
+	(log_group_exists): select exact group name
+	(create_log_group): distinguish discovery failure from absence
+	(get_log_events, get_next_log_events): explicit forward pagination
+	(filter_log_events): new
+	- aggregate pages explicitly for legacy paginator compatibility
+	* lib/App/FargateStack/Logs.pm.in
+	(cmd_logs): native log filtering and numeric timestamp ordering
+	* lib/App/FargateStack.pm.in
+	(cmd_run_task): continue through empty pages
+	- stop on repeated forward token
+	- check continuation errors
+	* lib/App/FargateStack/Checker.pm.in
+	(check_logs_permissions): native log group discovery
+	* lib/App/FargateStack/Builder/LogGroup.pm.in
+	(build_log_group): check discovery and retention errors
+	- handle alternate ARN and missing retention period
+	* t/logs.t: new
+
 	[1.1.1-6]: common native API role
 
 	[build-system]: updated by CPAN::Maker::Bootstrapper

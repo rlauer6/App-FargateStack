@@ -216,6 +216,7 @@
 # ./lib/App/Logs.pm.in
 ./lib/App/Logs.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm \
     ./lib/App/FargateStack/Constants.pm
 

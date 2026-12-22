@@ -391,7 +391,7 @@ sub check_logs_permissions {
 
   my $logs = new_client( 'App::Logs', $opt );
 
-  my ( $ok, $lgs, $err ) = try_aws( sub { $logs->command( 'describe-log-groups' => [ '--limit' => '1' ] ) } );
+  my ( $ok, $lgs, $err ) = try_aws( sub { $logs->describe_log_groups } );
 
   if ( !$ok ) {
     return row_fail( 'CloudWatch Logs perms', 'Cannot describe log groups' );
