@@ -1,5 +1,28 @@
 Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-9]: native EFS and Secrets Manager
+
+	[code]:
+	* requires: +Amazon::API::EFS 1.43.103, Amazon::API::SecretsManager 1.43.103
+	* cpanfile: generated
+	* deps.mk: likewise
+	* lib/App/EFS.pm.in
+	(_api_class): new
+	(describe_file_systems, describe_mount_targets): native API requests
+	* lib/App/SecretsManager.pm.in
+	(_api_class): new
+	(find_secret_arn): native lookup and exact name selection
+	* lib/App/FargateStack/Builder.pm.in
+	(get_efs_sgs): project ENI IDs from native mount targets
+	* lib/App/FargateStack/Builder/EFS.pm.in
+	(add_volumes): check discovery errors and reject missing ARN
+	* lib/App/FargateStack/Builder/Secrets.pm.in
+	(add_secrets): reuse adapter and report discovery errors
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(fetch_secrets): correct service class
+	* t/ec2-builder.t: native EFS mount target responses
+	* t/efs-secrets.t: new
+
 	[1.1.1-8]: native IAM
 
 	[code]:

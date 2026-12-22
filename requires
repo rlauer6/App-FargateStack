@@ -2,8 +2,10 @@ Amazon::API::CloudWatchLogs 1.43.103
 Amazon::API::EC2 1.43.103
 Amazon::API::ECR 
 Amazon::API::ECS 
+Amazon::API::EFS 1.43.103
 Amazon::API::IAM 1.43.103
 Amazon::API::STS 1.43.90
+Amazon::API::SecretsManager 1.43.103
 Amazon::Credentials 2.0.1
 CLI::Simple 2.1.0
 Carp::Always 0.16

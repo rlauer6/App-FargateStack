@@ -43,7 +43,13 @@ use Test::More;
 
   package Local::EFS;
 
-  sub describe_mount_targets { return [qw(eni-a eni-b)]; }
+  sub describe_mount_targets {
+    my ( $self, $id, $query ) = @_;
+
+    $self->{query} = $query;
+
+    return [ { NetworkInterfaceId => 'eni-a' }, {}, { NetworkInterfaceId => 'eni-b' } ];
+  }
   sub check_result { return 1; }
 
   package Local::Builder;
@@ -108,6 +114,7 @@ subtest 'EFS group discovery and revocation' => sub {
   my $config = { id => 'fs-test' };
 
   is_deeply $builder->get_efs_sgs($config), [qw(sg-efs-a sg-efs-b)], 'unique EFS security groups';
+  is $builder->fetch_efs->{query}, 'MountTargets', 'native mount target collection';
   is_deeply $ec2->{eni_ids}, [qw(eni-a eni-b)], 'mount target ENIs selected';
   my $rule = {
     GroupId => 'sg-efs-a',

@@ -9,6 +9,7 @@ use English qw(-no_match_vars);
 use JSON;
 
 use App::FargateStack::Constants;
+use App::FargateStack::Builder::Utils qw(log_die);
 
 use Role::Tiny;
 
@@ -43,8 +44,13 @@ sub add_volumes {
 
     my $file_system = $efs->describe_file_systems( $id, 'FileSystems' );
 
+    $efs->check_result( message => 'ERROR: could not describe EFS file system [%s]', $id );
+
     log_die( $self, "ERROR: no such EFS file system (%s) found\n", $id )
-      if !$file_system;
+      if !@{ $file_system // [] };
+
+    log_die( $self, 'ERROR: no ARN returned for EFS file system [%s]', $id )
+      if !$file_system->[0]->{FileSystemArn};
 
     $arn = $efs_config->{arn} = $file_system->[0]->{FileSystemArn};
 

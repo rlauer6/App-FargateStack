@@ -1349,14 +1349,16 @@ sub get_efs_sgs {
   my $efs    = $self->fetch_efs();
   my $efs_id = $efs_config->{id};
 
-  my $eni_list = $efs->describe_mount_targets( $efs_id, 'MountTargets[].NetworkInterfaceId' );
+  my $targets = $efs->describe_mount_targets( $efs_id, 'MountTargets' );
   $efs->check_result( message => 'ERROR: could not describe mount targets for: [%s]', $efs_id );
+
+  my @eni_list = grep { defined $_ && length $_ } map { $_->{NetworkInterfaceId} } @{ $targets // [] };
 
   my @sgs;
 
-  if ( @{ $eni_list // [] } ) {
-    my $interfaces = $ec2->describe_network_interfaces( $eni_list, 'NetworkInterfaces' );
-    $ec2->check_result( message => 'ERROR: could not describe network interfaces for: [%s]', join q{,}, @{$eni_list} );
+  if (@eni_list) {
+    my $interfaces = $ec2->describe_network_interfaces( \@eni_list, 'NetworkInterfaces' );
+    $ec2->check_result( message => 'ERROR: could not describe network interfaces for: [%s]', join q{,}, @eni_list );
 
     my @groups = map { @{ $_->{Groups} // [] } } @{ $interfaces // [] };
     @sgs = map { $_->{GroupId} } @groups;

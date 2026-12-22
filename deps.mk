@@ -45,6 +45,7 @@
 # ./lib/App/EFS.pm.in
 ./lib/App/EFS.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm
 
 # ./lib/App/ElbV2.pm.in
@@ -120,6 +121,7 @@
 
 # ./lib/App/FargateStack/Builder/EFS.pm.in
 ./lib/App/FargateStack/Builder/EFS.pm: \
+    ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Constants.pm
 
 # ./lib/App/FargateStack/Builder/Events.pm.in
@@ -155,8 +157,7 @@
 # ./lib/App/FargateStack/Builder/Secrets.pm.in
 ./lib/App/FargateStack/Builder/Secrets.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
-    ./lib/App/FargateStack/Constants.pm \
-    ./lib/App/SecretsManager.pm
+    ./lib/App/FargateStack/Constants.pm
 
 # ./lib/App/FargateStack/Builder/SecurityGroup.pm.in
 ./lib/App/FargateStack/Builder/SecurityGroup.pm: \
@@ -247,6 +248,7 @@
 # ./lib/App/SecretsManager.pm.in
 ./lib/App/SecretsManager.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm
 
 # ./lib/App/WafV2.pm.in
