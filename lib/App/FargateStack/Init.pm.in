@@ -16,7 +16,7 @@ use YAML qw(LoadFile);
 
 use Role::Tiny;
 
-our $VERSION = '1.0.55';
+our $VERSION = '@PACKAGE_VERSION@';
 
 ########################################################################
 sub init {
@@ -91,16 +91,13 @@ sub init {
 
   $self->show_config;
 
-  # only install die handler for apply - this makes sure we record any
-  # provisioned resources
-  if ( $self->command =~ /^(?:apply|destroy|delete-)$/xsmi ) {
+  # record provisioned resources when a mutating command fails
+  if ( !$dryrun && $self->command =~ /^(?:apply|destroy|delete-.*)$/xsmi ) {
     $SIG{__DIE__} = sub {
       my $msg = shift;
 
-      if ($EXCEPTIONS_BEING_CAUGHT) {  # eval
-        warn $msg;
-        return;
-      }
+      return
+        if !defined $EXCEPTIONS_BEING_CAUGHT || $EXCEPTIONS_BEING_CAUGHT;
 
       # if config exists...we have removed last_updated and id
       if ( $config && $config->{config_name} ) {
@@ -407,7 +404,7 @@ sub _init_route53 {
   );
 
   return
-    if !$self->get_http && $command =~ /apply|plan|list-zones/xsm;
+    if !$self->get_http && $command =~ /apply|plan|list-zones|destroy/xsm;
 
   my $alb_type = $config->{alb}->{type};
 

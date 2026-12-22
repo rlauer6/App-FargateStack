@@ -279,7 +279,7 @@ sub resolve_image_name {
   return $image_name
     if !$images || !@{$images};
 
-  return sprintf '%s.dkr.ecr.%s.amazonaws.com/%s:%s', $self->get_account, $self->get_region, $image_name, $tag;
+  return sprintf '%s.dkr.ecr.%s.amazonaws.com/%s:%s', $self->get_account, $self->get_region, $repo, $tag;
 }
 
 1;

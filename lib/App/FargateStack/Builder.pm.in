@@ -415,10 +415,6 @@ sub delete_task_resources {
 
   $self->log_info( '%s: number of tasks: %s active tasks: %s', $self->command, $num_tasks, scalar @active_tasks );
 
-  $config->{cluster} //= {};
-
-  $cluster->{name} //= $self->create_default('cluster-name');
-
   # check to see if service is running before removing resources
   my $type = $tasks->{$task_name}->{type};
 
@@ -639,6 +635,11 @@ sub _delete_cluster {
 
   my $cluster_name = $cluster->{name};
 
+  if ( !$cluster_name ) {
+    $self->log_warn('cluster: no cluster defined in configuration...skipping deletion');
+    return;
+  }
+
   my $confirmed = $confirm_all ? confirm( 'cluster: delete cluster: [%s]', $cluster_name ) : $TRUE;
 
   if ($confirmed) {
@@ -759,7 +760,7 @@ sub _delete_task_definitions {
     my $task_definitions = $ecs->list_task_definitions( $task_name, 'taskDefinitionArns' );
     $ecs->check_result( message => 'ERROR: could not list task definitions for: [%s]', $task_name );
 
-    if ( $task_definitions || !@{$task_definitions} ) {
+    if ( !$task_definitions || !@{$task_definitions} ) {
       $self->log_warn( 'task: no task definitions found for: [%s]...skipping deletion', $task_name );
       return;
     }
@@ -846,7 +847,7 @@ sub _delete_roles {
   my ( $self, $confirm_all ) = @_;
 
   my ( $config, $dryrun ) = $self->common_args(qw(config dryrun));
-  my $cluster_name = $config->{cluster}->{name};
+  my $cluster_name = $config->{cluster}->{name} // $self->create_default('cluster-name');
 
   my $confirmed = $confirm_all ? confirm( 'iam: delete roles & policies for cluster: [%s]?', $cluster_name ) : $TRUE;
 

@@ -1,3 +1,29 @@
+Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-1]: shakedown
+
+	[code]:
+	* requires:
+	* cpanfile: generated
+	* suggests: likewise
+	* recommends: likewise
+	* lib/App/FargateStack.pm.in
+	(main): set default log level
+	- correct option defaults and task timeout specification
+	(cmd_destroy): remove extraneous sprintf arguments
+	* lib/App/FargateStack/Constants.pm.in
+	- correct default task timeout (5 minutes)
+	* lib/App/FargateStack/Init.pm.in
+	(init): correct die handler guards
+	(_init_route53): skip hosted zone discovery for standalone task destruction
+	* lib/App/FargateStack/CreateStack.pm.in
+	(resolve_image_name): fix duplicate image tag
+	* lib/App/FargateStack/Builder.pm.in
+	(delete_task_resources): remove detached cluster initialization
+	(_delete_cluster): skip deletion if cluster not configured
+	(_delete_task_definitions): correct empty list check
+	(_delete_roles): supply cluster name for confirmation after teardown
+
 Sun Dec 20 09:41:29 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1]: update by CPAN::Maker::Bootstrapper

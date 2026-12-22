@@ -66,7 +66,7 @@ our $VERSION = '@PACKAGE_VERSION@';
 
 use parent qw(CLI::Simple);
 
-__PACKAGE__->use_log4perl( config => $LOG4PERL_CONF );
+__PACKAGE__->use_log4perl( config => $LOG4PERL_CONF, log_level => 'info' );
 
 caller or __PACKAGE__->main;
 
@@ -1246,9 +1246,7 @@ sub cmd_destroy {
 +-------------------------------------------------------+
 END_OF_WARNING
 
-    my $cluster_name = $config->{cluster}->{name} // $self->create_default('cluster-name');
-
-    print {*STDOUT} $self->maybe_color( $BRIGHT_RED, sprintf( $warning, $cluster_name, scalar %tasks ), $BRIGHT_RED );
+    print {*STDOUT} $self->maybe_color( $BRIGHT_RED, $warning );
 
     log_die( $self, 'Aborting...' )
       if !confirm( sprintf 'Are you sure you want to delete the entire stack?' );
@@ -1701,7 +1699,7 @@ sub main {
     route53-profile|R=s
     skip-register|s
     subnet-id=s
-    task-timeout|t
+    task-timeout|t=i
     update|u!
     unlink|U!
     cache!
@@ -1710,18 +1708,18 @@ sub main {
   );
 
   my %default_options = (
-    wait            => $TRUE,
-    unlink          => $TRUE,
-    color           => $TRUE,
-    cache           => $TRUE,
-    'log-time'      => $TRUE,
-    'log-wait'      => $TRUE,
-    'log-poll-time' => $DEFAULT_LOG_POLL_TIME,
-    'task-timeout'  => $DEFAULT_ECS_POLL_LIMIT,
-    history         => $TRUE,
-    update          => $TRUE,
-    'max-events'    => $DEFAULT_MAX_EVENTS,
-    output          => 'text',
+    wait          => $TRUE,
+    unlink        => $TRUE,
+    color         => $TRUE,
+    cache         => $TRUE,
+    log_time      => $TRUE,
+    log_wait      => $TRUE,
+    log_poll_time => $DEFAULT_LOG_POLL_TIME,
+    task_timeout  => $DEFAULT_ECS_POLL_LIMIT,
+    history       => $TRUE,
+    update        => $TRUE,
+    max_events    => $DEFAULT_MAX_EVENTS,
+    output        => 'text',
   );
 
   my %commands = (
