@@ -1,3 +1,57 @@
+Tue Dec 22 10:07:52 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-14a]: declarative WAF configuration
+
+	[code]:
+	* lib/App/FargateStack/Builder/WafV2.pm.in
+	(build_waf): derive rules from YAML
+	- support planning before ALB creation
+	- check association to selected ALB
+	(check_web_acl_state): compare desired and live rules
+	- require force to replace unverified rules
+	(calculate_md5): checksum normalized rules
+	(save_web_acl): synchronize snapshot and lock token
+	(create_web_acl, update_web_acl): synchronize after AWS writes
+	(associate_web_acl): retry only when unavailable
+	(check_rules, fetch_web_acl, web_acl_diffs): remove
+	* lib/App/WafV2.pm.in
+	(update_web_acl): preserve unmanaged ACL settings
+
+	[docs]:
+	* README.md.in, README.md: describe YAML-driven WAF and drift protection
+
+	[tests]:
+	* t/wafv2.t: update native ACL tests
+	* t/waf-state.t: new
+	- cover rule reconciliation, migration, associations and stale reads
+
+Tue Dec 22 09:36:49 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-14]: native WAFV2
+
+	[code]:
+	* requires: +Amazon::API::WAFV2 1.43.103
+	* cpanfile: generated
+	* deps.mk: likewise
+	* lib/App/WafV2.pm.in
+	(_api_class, _list): new
+	- retain native pagination with remaining marker fallback
+	(list_web_acls, list_regex_pattern_sets, get_regex_pattern_set): native requests
+	(update_regex_pattern_set): likewise
+	(check_rules): read JSON or accept array reference
+	(_default_action, _visibility_config, _web_acl_parameters): new
+	(create_web_acl, update_web_acl, get_web_acl): native requests
+	(associate_web_acl, list_resources_for_web_acl): likewise
+	* lib/App/FargateStack/Builder/WafV2.pm.in
+	(build_waf): select ACL by name from native response
+	(update_web_acl): pass native structures
+
+	[docs]:
+	* README.md.in, README.md: update WAF API references
+
+	[tests]:
+	* t/wafv2.t: new
+
 Tue Dec 22 09:27:06 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-13b]: daemon and HTTP autoscaling lifecycle

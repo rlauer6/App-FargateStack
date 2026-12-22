@@ -258,5 +258,6 @@
 # ./lib/App/WafV2.pm.in
 ./lib/App/WafV2.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm
 

@@ -12,6 +12,7 @@ requires "Amazon::API::Route53", "1.43.103";
 requires "Amazon::API::SQS", "1.43.103";
 requires "Amazon::API::STS", "1.43.90";
 requires "Amazon::API::SecretsManager", "1.43.103";
+requires "Amazon::API::WAFV2", "1.43.103";
 requires "Amazon::Credentials", "2.0.1";
 requires "CLI::Simple", "2.1.0";
 requires "Carp::Always", "0.16";

@@ -2607,9 +2607,9 @@ to provide an essential layer of security. This protects your
 application from common web exploits and bots that could affect
 availability or compromise security.
 
-The framework follows a "Hybrid Management Model" for WAF, designed to
-provide a secure, sensible baseline out-of-the-box while giving you
-full control over fine-grained rule customization.
+The YAML `managed_rules` configuration is authoritative for the Web ACL's
+rules. The generated `web-acl.json` file is a snapshot of the synchronized
+AWS resource, not an input configuration file.
 
 ### Enabling WAF Protection
 
@@ -2661,50 +2661,35 @@ bundle.
 - **windows-app**: Includes `default` and `windows`.
 - **all**: Includes all standard, non-premium rule sets. **Warning:** This will likely exceed the default WCU quota and may incur additional costs.
 
-### The Bootstrap Process (First Run)
+### Managed Rule Lifecycle
 
-On the first `apply` run with WAF enabled, the framework will perform
-a one-time bootstrap:
+During `plan`, the framework reports the ACL and ALB association it
+will create or update, including when a new ALB has not yet been created.
 
-1. It generates a default `web-acl.json` file in your project
-directory. This file contains the complete definition of your Web ACL,
-including the rules generated from your `managed_rules` keywords.
-2. It calls `aws wafv2 create-web-acl` to create a new Web ACL.
-3. It calls `aws wafv2 associate-web-acl` to link the new Web ACL to
-your Application Load Balancer.
-4. It updates your configuration file with the state of the new
-WAF resources, including its Name, ID, ARN, LockToken, and a checksum
-of the `web-acl.json` file.
-5. The `waf` block in your `fargate-stack.yml` is updated to reflect
-the bootstrapped state. If the `managed_rules` key was not present,
-it will be added with the default value of `[default]`.
+During `apply`, it generates the rules from the YAML configuration,
+creates or updates the Web ACL, and associates it with the configured ALB.
+Existing associations to other ALBs are retained.
 
-### Ongoing Management (Subsequent Runs)
-
-After the initial creation, you take full control of the rules. To
-add, remove, or modify rules, you simply edit the `web-acl.json` file
-directly.
-
-On subsequent runs of `apply`, `App::FargateStack` will:
-
-- Calculate a checksum of your `web-acl.json` file.
-- If the checksum has changed, it will safely update the remote Web ACL
-with your new rule set.
-- If the checksum has not changed, it will skip the update to avoid
-unnecessary API calls.
-
-This model gives you the best of both worlds: the "minimal
-configuration, maximum results" of a secure default, and the full
-"transparent box" control to customize your security posture as your
-application's needs evolve.
+After a successful synchronization, the framework writes the remote ACL
+to `web-acl.json` and records its ID, ARN, lock token and rule checksum in
+the YAML configuration. Do not edit `web-acl.json`; it is regenerated.
+Back up any previously hand-edited rules before running `plan` or
+`apply`, because both may refresh the snapshot. On upgrade, if the live
+rules differ from `managed_rules`, the old checksum is not sufficient
+to authorize replacement; review the differences and use `--force`
+if appropriate.
 
 ### Conflict and Drift Management
 
-The framework includes robust safety checks to prevent accidental data
-loss. If it detects that the Web ACL has been modified in the AWS
-Console _and_ you have also modified your local `web-acl.json` file,
-it will detect the state conflict, refuse to make any changes, and
-provide a clear error message with instructions on how to resolve it.
+If the live rules already match YAML, no AWS update is needed. The local
+snapshot and synchronization metadata are refreshed.
+
+If the YAML rules change and the live ACL still matches its last
+synchronized state, `apply` updates the ACL. If the live rules diverge and
+the baseline cannot be verified, `plan` reports drift and `apply` requires
+`--force` before replacing the rules with the YAML definition. Other live
+ACL settings not managed by `managed_rules` are preserved during rule
+updates.
 
 ### Estimated Cost
 
