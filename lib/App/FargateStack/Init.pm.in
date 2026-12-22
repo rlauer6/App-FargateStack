@@ -417,6 +417,7 @@ sub _init_route53 {
     $self->log_warn( 'init-route53: ...attempting to find a [%s] hosted zone', $zone_type );
 
     my $hosted_zone = $route53->find_hosted_zone( $domain, $zone_type );
+    $route53->check_result( message => 'ERROR: could not list hosted zones' );
     $self->benchmark('route53');
 
     log_die( $self, 'init-route53: ERROR: no hosted zone of type [%s] found in this account for domain: [%s]',
@@ -425,6 +426,7 @@ sub _init_route53 {
 
     $zone_id = basename( $hosted_zone->[0]->{Id} );
     $route53_config->{zone_id} = $zone_id;
+    $route53->set_hosted_zone_id($zone_id);
 
     return;
   }

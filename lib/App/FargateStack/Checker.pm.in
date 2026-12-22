@@ -414,7 +414,7 @@ sub check_route53 {
 
   my $r53 = new_client( 'App::Route53' => %options );
 
-  my ( $ok, $hzs, $err ) = try_aws( sub { $r53->command( 'list-hosted-zones' => [ '--query' => 'HostedZones[].Id' ] ) } );
+  my ( $ok, $hzs, $err ) = try_aws( sub { $r53->list_hosted_zones } );
 
   if ( !$ok ) {
     return row_fail( 'Route 53', 'Cannot list hosted zones' );
@@ -431,7 +431,7 @@ sub check_acm {
   my $acm = new_client( 'App::ACM', $opt );
 
   my ( $ok, $certs, $err )
-    = try_aws( sub { $acm->command( 'list-certificates' => [ '--query' => 'CertificateSummaryList[].CertificateArn' ] ) } );
+    = try_aws( sub { $acm->list_certificates } );
 
   if ( !$ok ) {
     return row_fail( 'ACM', 'Cannot list certificates in region' );

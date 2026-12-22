@@ -1304,17 +1304,38 @@ sub remove_alias_record {
 
   my $zone_id = $config->{route53}->{zone_id};
 
-  my $query = sprintf 'ResourceRecordSets[?Name == `%s.`]', $domain;
+  if ( !$alb_arn ) {
+    $self->log_warn( 'route53: no ALB ARN for [%s]...skipping alias deletion', $domain );
+    return;
+  }
 
-  my $resource_record_set = $route53->list_resource_record_sets( $zone_id, $query );
-  $route53->check_result(
-    message => 'ERROR: could not list resource record sets in zone: [%s]',
-    params  => [$zone_id],
-    regexp  =>
+  my $alb = $elb->describe_load_balancer($alb_arn);
+  $elb->check_result(
+    message => 'ERROR: could not describe load balancer [%s]',
+    params  => [$alb_arn],
+    regexp  => qr/\bLoadBalancerNotFound(?:Exception)?\b/xsm,
   );
 
-  if ( !@{$resource_record_set} ) {
-    $self->log_warn( 'route53: alias record for: [%s] not found...skipping deletion', $domain );
+  if ( !$alb || !$alb->{DNSName} ) {
+    $self->log_warn( 'route53: no ALB DNS name for [%s]...skipping alias deletion', $domain );
+    return;
+  }
+
+  my $records = $route53->find_alias_record(
+    zone_id     => $zone_id,
+    dns_name    => $alb->{DNSName},
+    domain_name => $domain,
+  );
+
+  $route53->check_result( message => 'ERROR: could not find alias record for [%s]', $domain );
+
+  if ( !$records || !@{$records} ) {
+    $self->log_warn( 'route53: matching alias record for [%s] not found...skipping deletion', $domain );
+    return;
+  }
+
+  if ( @{$records} > 1 ) {
+    $self->log_warn( 'route53: multiple matching alias records for [%s]...skipping deletion', $domain );
     return;
   }
 
@@ -1327,7 +1348,7 @@ sub remove_alias_record {
     ChangeBatch => {
       Changes => [
         { Action            => 'DELETE',
-          ResourceRecordSet => $resource_record_set->[0],
+          ResourceRecordSet => $records->[0],
         }
       ]
     }

@@ -1,3 +1,4 @@
+Amazon::API::ACM 1.43.103
 Amazon::API::CloudWatchLogs 1.43.103
 Amazon::API::EC2 1.43.103
 Amazon::API::ECR 
@@ -6,6 +7,7 @@ Amazon::API::EFS 1.43.103
 Amazon::API::ELBv2 1.43.103
 Amazon::API::EventBridge 1.43.103
 Amazon::API::IAM 1.43.103
+Amazon::API::Route53 1.43.103
 Amazon::API::SQS 1.43.103
 Amazon::API::STS 1.43.90
 Amazon::API::SecretsManager 1.43.103

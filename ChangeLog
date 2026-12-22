@@ -1,3 +1,58 @@
+Tue Dec 22 08:22:51 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-12a]: Route53 discovery and deletion corrections
+
+	[code]:
+	* lib/App/Route53.pm.in
+	(_normalize_dns_name, domain_matches_zone): new
+	(get_hosted_zone): honor explicit zone ID
+	(find_hosted_zone): select longest matching zone
+	- reject ambiguous hosted zones
+	(validate_hosted_zone): validate DNS label boundaries and missing zones
+	(find_alias_record): normalize domain and target DNS names
+	* lib/App/FargateStack/Builder.pm.in
+	(remove_alias_record): delete only matching A alias to configured ALB
+	- skip missing ALB or ambiguous records
+	* lib/App/FargateStack/Init.pm.in
+	(_init_route53): set discovered zone ID on adapter
+	* lib/App/FargateStack/Route53.pm.in
+	(display_hosted_zones): use domain_matches_zone()
+
+	[tests]:
+	* t/route53-safety.t: new
+
+Tue Dec 22 08:00:05 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-12]: native ACM and Route53
+
+	[code]:
+	* requires: +Amazon::API::ACM 1.43.103, Amazon::API::Route53 1.43.103
+	* cpanfile: generated
+	* deps.mk: likewise
+	* lib/App/ACM.pm.in
+	(_api_class): new
+	(delete_certificate, list_certificates, describe_certificate, request_certificate): native requests
+	* lib/App/Route53.pm.in
+	(_api_class): new
+	(get_hosted_zone, change_resource_record_sets, list_hosted_zones, list_resource_record_sets): native requests
+	- eliminate temporary DNS change batch files
+	(find_hosted_zone, find_alias_record): native response selection
+	(validate_hosted_zone): check discovery errors
+	* lib/App/FargateStack/Builder/Certificate.pm.in
+	(build_certificate): select DNS validation record from native response
+	(certificate_exists): check certificate discovery errors
+	* lib/App/FargateStack/Builder.pm.in
+	(remove_alias_record): native record selection
+	* lib/App/FargateStack/Init.pm.in
+	(_init_route53): check hosted zone discovery errors
+	* lib/App/FargateStack/Route53.pm.in
+	(display_hosted_zones): check discovery errors
+	* lib/App/FargateStack/Checker.pm.in
+	(check_route53, check_acm): native discovery
+
+	[tests]:
+	* t/acm-route53.t: new
+
 Tue Dec 22 07:39:40 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-11]: native ELBv2

@@ -55,7 +55,11 @@ sub build_certificate {
 
   sleep $ACM_REQUEST_SLEEP_TIME;
 
-  my $dns_record = $acm->describe_certificate( $arn, 'Certificate.DomainValidationOptions[0].ResourceRecord' );
+  my $certificate = $acm->describe_certificate( $arn, 'Certificate' );
+  $acm->check_result( message => 'ERROR: could not describe certificate [%s]', $arn );
+
+  my ($validation) = @{ $certificate->{DomainValidationOptions} // [] };
+  my $dns_record = $validation ? $validation->{ResourceRecord} : undef;
 
   log_die( $self, 'ERROR: no DNS record found yet for %s', $arn )
     if !$dns_record;
@@ -101,7 +105,10 @@ sub certificate_exists {
   $tasks  //= $self->get_config->{tasks};
   $domain //= $self->get_config->{domain} // $tasks->{$task_name}->{domain};
 
-  my @all_certs = @{ $acm->list_certificates };
+  my $certificates = $acm->list_certificates;
+  $acm->check_result( message => 'ERROR: could not list certificates' );
+
+  my @all_certs = @{ $certificates // [] };
 
   my ($cert) = grep { $domain eq $_->{DomainName} } @all_certs;
 

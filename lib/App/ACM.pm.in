@@ -3,18 +3,21 @@ package App::ACM;
 use strict;
 use warnings;
 
+use Amazon::API::ACM;
 use Carp;
-use Data::Dumper;
-use File::Temp qw(tempfile);
-use JSON;
 
 use Role::Tiny::With;
 with 'App::AWS';
+with 'App::AWS::Native';
 
 use parent 'App::Command';
 
 __PACKAGE__->follow_best_practice();
-__PACKAGE__->mk_accessors(qw(domain validation_method profile region));
+__PACKAGE__->mk_accessors(qw(domain validation_method));
+
+########################################################################
+sub _api_class { return 'Amazon::API::ACM'; }
+########################################################################
 
 ########################################################################
 sub delete_certificate {
@@ -24,7 +27,7 @@ sub delete_certificate {
   croak "usage: delete_certificate(certificate-arn)\n"
     if !$cert_arn;
 
-  return $self->command( 'delete-certificate' => [ '--certificate-arn' => $cert_arn ] );
+  return $self->_request( 'DeleteCertificate', { CertificateArn => $cert_arn } );
 }
 
 ########################################################################
@@ -32,7 +35,7 @@ sub list_certificates {
 ########################################################################
   my ($self) = @_;
 
-  return $self->command( 'list-certificates' => [ '--query' => 'CertificateSummaryList', ] );
+  return $self->_request( 'ListCertificates', {}, 'CertificateSummaryList' );
 }
 
 ########################################################################
@@ -43,12 +46,7 @@ sub describe_certificate {
   croak "usage: descrirbe_certificate(certificate-arn, [query])\n"
     if !$cert_arn;
 
-  return $self->command(
-    'describe-certificate' => [
-      '--certificate-arn' => $cert_arn,
-      $query ? ( '--query' => $query ) : (),
-    ]
-  );
+  return $self->_request( 'DescribeCertificate', { CertificateArn => $cert_arn }, $query );
 }
 
 ########################################################################
@@ -65,14 +63,7 @@ sub request_certificate {
 
   my $method = $validation_method // $self->get_validation_method // 'DNS';
 
-  return $self->command(
-    'request-certificate' => [
-      '--domain-name'       => $domain,
-      '--validation-method' => $method,
-      '--output'            => 'text',
-      '--query'             => 'CertificateArn',
-    ]
-  );
+  return $self->_request( 'RequestCertificate', { DomainName => $domain, ValidationMethod => $method }, 'CertificateArn' );
 }
 
 1;

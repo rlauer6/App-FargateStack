@@ -1,6 +1,7 @@
 # ./lib/App/ACM.pm.in
 ./lib/App/ACM.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm
 
 # ./lib/App/AWS.pm.in
@@ -226,6 +227,7 @@
 # ./lib/App/Route53.pm.in
 ./lib/App/Route53.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm \
     ./lib/App/FargateStack/Constants.pm
 
