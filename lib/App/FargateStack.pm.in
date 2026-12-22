@@ -963,6 +963,7 @@ sub cmd_register_task_definition {
   ## - events -
   if ( $tasks->{$task_name}->{type} eq 'task' && $tasks->{$task_name}->{schedule} ) {
     my $event = $self->fetch_events;
+    $event->set_event_bus_name( $tasks->{$task_name}->{event_bus_name} // 'default' );
 
     my $rule_name = sprintf '%s-schedule', $task_name;
 

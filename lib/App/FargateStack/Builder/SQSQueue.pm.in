@@ -63,7 +63,7 @@ sub build_queue {
 
   my $want_dlq = exists $queue->{max_receive_count};
 
-  my $dlq_url = $want_dlq && $self->queue_exists( sqs => $sqs, %{$dlq} );
+  my $dlq_url;
 
   $dlq = $want_dlq && !$dlq ? {} : $dlq;
 
@@ -73,6 +73,8 @@ sub build_queue {
     $config->{dlq} //= $dlq;  # make sure dlq: key is set in config
 
     $dlq->{name} //= $default_dlq_name;
+
+    $dlq_url = $self->queue_exists( sqs => $sqs, %{$dlq} );
 
     if ($dlq_url) {
       $dlq->{url} = $dlq_url;
@@ -151,16 +153,7 @@ sub build_queue {
 
   $queue->{url} = $result->{QueueUrl};
 
-  my $arn = $sqs->get_queue_attributes(
-    queue_url       => $queue->{url},
-    attribute_names => ['QueueArn'],
-    query           => 'Attributes.QueueArn'
-  );
-
-  croak sprintf "could not get queue attributes for queue: [%s]\n%s", $queue->{name}, $sqs->get_error
-    if !$arn;
-
-  $queue->{arn} = $arn;
+  $queue->{arn} = $sqs->get_queue_arn( $queue->{url} );
 
   $self->log_warn( 'queue: successfully created queue: [%s]', $queue->{name} );
 

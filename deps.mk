@@ -57,6 +57,7 @@
 # ./lib/App/Events.pm.in
 ./lib/App/Events.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm \
     ./lib/App/FargateStack/Constants.pm
 
@@ -236,6 +237,7 @@
 # ./lib/App/SQS.pm.in
 ./lib/App/SQS.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm \
     ./lib/App/FargateStack/Constants.pm
 

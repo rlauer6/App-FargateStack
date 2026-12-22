@@ -807,6 +807,7 @@ sub _delete_scheduled_task {
   if ($confirmed) {
     # -- delete target event
     my $events = $self->fetch_events;
+    $events->set_event_bus_name( $tasks->{$task_name}->{event_bus_name} // 'default' );
 
     my $rule_name = $self->create_default( 'rule-name', $task_name );
     my $rule_id   = $self->create_default( 'rule-id',   $task_name );
@@ -822,7 +823,7 @@ sub _delete_scheduled_task {
       $events->check_result(
         message => 'ERROR: could not remove target for rule: [%s], id: [%s]',
         params  => [ $rule_name, $rule_id ],
-        regexp  => qr/notfound/xsmi
+        regexp  => qr/\bResourceNotFoundException\b/xsm
       );
 
       ####################################################################

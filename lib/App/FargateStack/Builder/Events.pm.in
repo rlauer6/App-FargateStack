@@ -42,6 +42,7 @@ sub build_events {
     my $event_bus_name = $task->{event_bus_name};
 
     my $event = $self->fetch_events;
+    $event->set_event_bus_name( $event_bus_name // 'default' );
 
     my $schedule = $task->{schedule};
 
@@ -80,19 +81,6 @@ sub build_events {
 
     $self->$level( 'events: rule [%s] %sexists and schedule [%s] has %schanged',
       $rule_name, $rule_exists, $schedule, $schedule_changed );
-
-    if ( $exists == -1 || $self->taskdef_has_changed($task_name) ) {
-      if ( !$dryrun ) {
-        $self->log_error( 'events: attempting to delete rule in case target does not exist [%s]...%s', $rule_name, $dryrun );
-
-        my $result = $event->delete_rule($rule_name);
-        $event->check_result(
-          message => 'could not delete rule: [%s]',
-          params  => [$rule_name],
-          regexp  => qr/has\stargets/xmsi
-        );
-      }
-    }
 
     my $action = !$exists ? 'created' : 'replaced';
 
@@ -171,45 +159,19 @@ sub create_event_target {
   my $rule_name = $self->create_default( 'rule-name', $task_name );
 
   my $event = $self->fetch_events;
+  $event->set_event_bus_name( $task->{event_bus_name} // 'default' );
 
-  my $current_target = $event->target_exists($rule_name);
+  my $current_target = $event->target_exists( $rule_name, $target->[0]->{Id} );
 
-  my $replace_target = $current_target ? $TRUE : $FALSE;
-
-  # compare $target vs $current_target
-  if ( $current_target && !Compare( $target->[0], $current_target ) ) {
-
-    $self->display_diffs( $current_target, $target->[0], { style => 'Table', title => 'rule target differs' } );
-    $replace_target = $TRUE;
-  }
-
-  $self->log_trace(
-    sub {
-      return Dumper(
-        [ current_target      => $current_target,
-          target              => $target,
-          task_definition_arn => $task_definition_arn,
-          replace_target      => $replace_target,
-        ]
-      );
-    }
-  );
-
-  my $ecs_parameters = $current_target->{EcsParameters} // {};
-
-  my $current_task_definition_arn = $ecs_parameters->{TaskDefinitionArn} // $EMPTY;
-
-  if ( !$replace_target && $current_task_definition_arn && $current_task_definition_arn eq $task_definition_arn ) {
+  if ( $current_target && Compare( $target->[0], $current_target ) ) {
     $self->log_info( sprintf 'events: [%s] target exists...skipping', $task_name );
     $self->inc_existing_resources( 'events:target' => [$task_name] );
 
     return;
   }
-  elsif ( $current_task_definition_arn && $current_task_definition_arn eq $task_definition_arn ) {
-    $replace_target = -1;
 
-    $self->log_warn( sprintf 'events: [%s] task ARNs differ [%s] <=> [%s]',
-      $task_name, $current_task_definition_arn, $task_definition_arn );
+  if ($current_target) {
+    $self->display_diffs( $current_target, $target->[0], { style => 'Table', title => 'rule target differs' } );
   }
 
   my $action = $current_target ? 'replaced' : 'created';
@@ -220,11 +182,6 @@ sub create_event_target {
 
   return
     if $dryrun;
-
-  if ($current_target) {
-    $self->log_warn( 'events: deleting target for rule [%s]...', $rule_name );
-    $event->remove_targets( $rule_name, $self->create_default( 'rule-id', $task_name ) );
-  }
 
   $self->log_warn( 'events: creating target for rule [%s]...', $rule_name );
 
@@ -329,16 +286,16 @@ sub update_rule_state {
 
   my $rule_name = sprintf '%s-schedule', $task_name;
 
-  require App::Events;
+  my $event = $self->fetch_events;
+  $event->set_event_bus_name( $tasks->{$task_name}->{event_bus_name} // 'default' );
 
-  my $event  = App::Events->new( $self->get_global_options );
-  my $result = $event->describe_rule( $rule_name, '{state: State, schedule: ScheduleExpression}' );
+  my $result = $event->describe_rule($rule_name);
 
   log_die( $self, "could not describe rule: [%s]\n%s", $rule_name, $event->get_error )
     if !$result;
 
   $self->log_warn( 'events: current state: [%s] for rule [%s]...will be updated do [%s]...%s',
-    $result->{state}, $rule_name, ( $state ? 'ENABLED' : 'DISABLED' ), $dryrun );
+    $result->{State}, $rule_name, ( $state ? 'ENABLED' : 'DISABLED' ), $dryrun );
 
   return
     if $dryrun;

@@ -1,3 +1,38 @@
+Tue Dec 22 07:30:00 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-10]: native SQS and EventBridge
+
+	[code]:
+	* requires: +Amazon::API::SQS 1.43.103, Amazon::API::EventBridge 1.43.103
+	* cpanfile: generated
+	* deps.mk: likewise
+	* lib/App/SQS.pm.in
+	(_api_class): new
+	(set_attributes, get_queue_attributes, get_queue_url): native requests
+	(get_queue_arn): select ARN from attributes
+	(queue_exists): distinguish missing queues from API errors
+	(create_queue): honor configured attributes and reuse existing queues
+	* lib/App/Events.pm.in
+	(_api_class, _validate_response, list_event_buses): new
+	- replace CLI operations and temporary target files with native requests
+	- check partial target failures
+	(rule_exists, target_exists): exact name and ID selection
+	(put_rule): support disabled state
+	* lib/App/FargateStack/Builder/SQSQueue.pm.in
+	(build_queue): determine DLQ name before lookup
+	- use get_queue_arn()
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(build_events, create_event_target): update rules and targets in place
+	- select configured event bus
+	(update_rule_state): native response keys and configured bus
+	* lib/App/FargateStack/Builder.pm.in
+	(_delete_scheduled_task): use configured event bus
+	* lib/App/FargateStack.pm.in
+	(cmd_register_task_definition): use configured event bus
+	* lib/App/FargateStack/Checker.pm.in
+	(check_events_permissions): native event bus discovery
+	* t/sqs-events.t: new
+
 Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-9]: native EFS and Secrets Manager

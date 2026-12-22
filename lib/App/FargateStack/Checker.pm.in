@@ -175,13 +175,13 @@ sub check_events_permissions {
   # Read-only probe; no mutation. Either of these is fine:
   # list-event-buses  => broad, minimal perms
   # list-rules        => stricter, proves rule visibility
-  my ( $ok, $buses, $err ) = try_aws( sub { $events->command( 'list-event-buses' => [ '--query' => 'EventBuses[].Name' ] ) } );
+  my ( $ok, $buses, $err ) = try_aws( sub { $events->list_event_buses } );
 
   if ( !$ok ) {
     return row_fail( 'Events perms', 'Cannot list event buses' );
   }
 
-  return row_ok( 'Events perms', 'Describe OK' );
+  return row_ok( 'Events perms', 'ListEventBuses OK' );
 }
 
 ########################################################################
