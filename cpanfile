@@ -1,3 +1,5 @@
+requires "Amazon::API::STS", "1.43.90";
+requires "Amazon::Credentials", "2.0.1";
 requires "CLI::Simple", "2.1.0";
 requires "Carp::Always", "0.16";
 requires "Class::Accessor::Fast", "0.51";
@@ -5,6 +7,7 @@ requires "Data::Compare", "";
 requires "Date::Parse", "2.33";
 requires "IPC::Run", "20250809.0";
 requires "JSON", "4.10";
+requires "JSON", "4.12";
 requires "Log::Log4perl", "1.57";
 requires "Readonly", "2.05";
 requires "Role::Tiny", "2.002004";

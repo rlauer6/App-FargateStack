@@ -1,5 +1,18 @@
 Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-2]: native STS
+	* build-mirrors: new
+	* requires: +Amazon::API::STS, Amazon::Credentials
+	* test-requires: +JSON
+	* cpanfile: generated
+	* lib/App/FargateStack.pm.in
+	(init_logger): just set color option
+	* lib/App/STS.pm.in
+	(_api): initialize and reuse Amazon::API::STS client
+	(get_caller_identity): use native STS API
+	- preserve identity field selection and check_result()
+	* t/sts.t: new
+
 	[1.1.1-1]: shakedown
 
 	[code]:

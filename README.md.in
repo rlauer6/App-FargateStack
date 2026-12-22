@@ -55,13 +55,13 @@ CloudFormation, or the AWS Console.
 
 ## Current Status of App::FargateStack
 
-_This is a work in progress._ Versions prior to 1.1.0 are considered usable
+_This is a work in progress._ Versions prior to B<1.1.0> are considered usable
 but may still contain issues related to edge cases or uncommon configuration
 combinations.
 
-This documentation corresponds to version 1.0.55.
+This documentation corresponds to version @PACKAGE_VERSION@.
 
-The release of version _1.1.0_ will mark the first production-ready release.
+The release of version B<1.1.0> will mark the first production-ready release.
 Until then, you're encouraged to try it out and provide feedback. Issues or
 feature requests can be submitted via
 [GitHub](https://github.com/rlauer6/App-FargateStack/issues).

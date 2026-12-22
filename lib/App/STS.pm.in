@@ -3,8 +3,12 @@ package App::STS;
 use strict;
 use warnings;
 
-use Data::Dumper;
-use English qw(no_match_vars);
+use Amazon::API::STS;
+use Amazon::Credentials;
+use Carp;
+use English qw(-no_match_vars);
+use JSON;
+use Scalar::Util qw(reftype);
 
 use Role::Tiny::With;
 with 'App::AWS';
@@ -12,14 +16,89 @@ with 'App::AWS';
 use parent qw(App::Command);
 
 __PACKAGE__->follow_best_practice;
-__PACKAGE__->mk_accessors(qw(profile region));
+__PACKAGE__->mk_accessors(qw(profile region api api_context));
+
+########################################################################
+sub _api {
+########################################################################
+  my ($self) = @_;
+
+  my $region    = $self->region;
+  my $profile   = $self->get_no_profile ? undef : $self->profile;
+  my $log_level = $self->get_log_level // 'info';
+
+  # Reuse the client only while its credential selection remains unchanged.
+  my $context = join qq{\0}, $region, $profile // q{}, $ENV{AWS_PROFILE} // q{}, $log_level;
+
+  my $api = $self->get_api;
+
+  return $api
+    if $api && $context eq ( $self->get_api_context // q{} );
+
+  my %options = ( region => $region );
+  $options{profile} = $profile
+    if defined $profile;
+
+  my $credentials = Amazon::Credentials->new(%options);
+
+  $api = Amazon::API::STS->new(
+    credentials => $credentials,
+    region      => $region,
+    log_level   => $log_level,
+    raise_error => 1,
+    print_error => 0,
+  );
+
+  $self->set_api($api);
+  $self->set_api_context($context);
+
+  return $api;
+}
 
 ########################################################################
 sub get_caller_identity {
 ########################################################################
   my ( $self, $query ) = @_;
 
-  return $self->command( 'get-caller-identity', [ $query ? ( '--query' => $query ) : () ] );
+  # Preserve the App::AWS::check_result contract without invoking aws.
+  $self->set_last_command( ['GetCallerIdentity'] );
+  $self->set_last_result(q{});
+  $self->set_error(q{});
+  $self->set_error_code(0);
+
+  my $result;
+
+  my $ok = eval {
+    $result = $self->_api->GetCallerIdentity;
+
+    croak 'Invalid STS identity response'
+      if !ref $result || reftype($result) ne 'HASH';
+
+    foreach my $field (qw(Account Arn UserId)) {
+      croak sprintf 'STS identity response missing %s', $field
+        if !defined $result->{$field} || ref $result->{$field} || !length $result->{$field};
+    }
+
+    # Existing callers only need the identity hash or a single field.
+    if ( defined $query && length $query ) {
+      croak sprintf 'Unsupported STS identity query: [%s]', $query
+        if $query !~ /\A(?:Account|Arn|UserId)\z/xsm;
+
+      $result = $result->{$query};
+    }
+
+    $self->set_last_result( JSON->new->allow_nonref->utf8->encode($result) );
+
+    return 1;
+  };
+
+  if ( !$ok ) {
+    $self->set_error( $EVAL_ERROR ? "$EVAL_ERROR" : 'STS GetCallerIdentity failed' );
+    $self->set_error_code(1);
+    return;
+  }
+
+  return $result;
 }
 
 1;

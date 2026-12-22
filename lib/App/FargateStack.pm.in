@@ -75,17 +75,8 @@ sub init_logger {
 ########################################################################
   my ($self) = @_;
 
-  my $log4perl_conf = $self->get_log4perl_conf;
-
-  if ( !$self->get_color ) {
-    $log4perl_conf =~ s/ColoredLevels//xsm;
-
-    if ( $self->get_log_level && $self->get_log_level =~ /debug|trace/xsm ) {
-      $log4perl_conf =~ s/ConversionPattern(.*?)$/ConversionPattern = [%d] (%M:%L) %m%n/xsm;
-    }
-  }
-
-  $self->set_log4perl_conf($log4perl_conf);
+  my $color = $self->get_color // $TRUE;
+  $self->set_color($color);
 
   return $self->SUPER::init_logger;
 }
