@@ -44,14 +44,15 @@ sub cmd_cloudtrail_events {
 
   my $ct = $self->fetch_cloudtrail;
 
-  ($start_time) = normalize_time_range($start_time);
+  ( $start_time, $end_time ) = normalize_time_range( $start_time, $end_time );
 
   die sprintf "ERROR: invalid start-time: %s\n",
     if !$start_time;
 
   # get CloudTrail events, filter on role
   my $events = $ct->lookup_events(
-    start_time => int $start_time / 1000,
+    start_time => int( $start_time / 1000 ),
+    end_time   => defined $end_time ? int( $end_time / 1000 ) : undef,
     attributes => { EventName => 'RunTask' }
   );
 

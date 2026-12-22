@@ -174,7 +174,7 @@ The `lib/App` directory contains Perl modules that interface
 with the AWS API and the module that is essentially the
 `app-FargateStack` script.
 
-* These modules wrap AWS CLI calls.
+* These modules use native Amazon::API service classes via App::AWS::Native.
   ```
   lib/App/ACM.pm.in
   lib/App/ApplicationAutoscaling.pm.in
@@ -188,11 +188,14 @@ with the AWS API and the module that is essentially the
   lib/App/IAM.pm.in
   lib/App/Logs.pm.in
   lib/App/Route53.pm.in
-  lib/App/S3Api.pm.in
   lib/App/SecretsManager.pm.in
   lib/App/SQS.pm.in
   lib/App/STS.pm.in
   lib/App/WafV2.pm.in
+  ```
+* The S3 adapter still wraps AWS CLI calls.
+  ```
+  lib/App/S3Api.pm.in
   ```
 * The main driver script is implemented in this module:
   ```

@@ -1,5 +1,6 @@
 Amazon::API::ACM 1.43.103
 Amazon::API::ApplicationAutoScaling 1.43.103
+Amazon::API::CloudTrail 1.43.103
 Amazon::API::CloudWatchLogs 1.43.103
 Amazon::API::EC2 1.43.103
 Amazon::API::ECR 

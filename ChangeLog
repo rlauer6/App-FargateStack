@@ -1,3 +1,34 @@
+Tue Dec 22 10:25:25 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-15a]: CloudTrail time range
+
+	[code]:
+	* lib/App/FargateStack/CloudTrail.pm.in
+	(cmd_cloudtrail_events): honor optional end time
+
+	[tests]:
+	* t/cloudtrail.t: cover command time bounds
+
+Tue Dec 22 10:17:23 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-15]: native CloudTrail
+
+	[code]:
+	* requires: +Amazon::API::CloudTrail 1.43.103
+	* cpanfile: generated
+	* deps.mk: likewise
+	* lib/App/CloudTrail.pm.in
+	(_api_class): new
+	(lookup_events): native request with pagination
+	- retain decoded event payload
+	(format_attributes): return native lookup attributes
+
+	[docs]:
+	* README-HACKING.md.in, README-HACKING.md: identify native adapters
+
+	[tests]:
+	* t/cloudtrail.t: new
+
 Tue Dec 22 10:07:52 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-14a]: declarative WAF configuration

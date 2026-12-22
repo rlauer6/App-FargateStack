@@ -17,6 +17,7 @@
 # ./lib/App/CloudTrail.pm.in
 ./lib/App/CloudTrail.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm
 
 # ./lib/App/Command.pm.in
