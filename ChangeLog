@@ -1,5 +1,48 @@
 Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-5]: native EC2
+	* README.md: generated
+
+	[build system]: updated by CPAN::Maker::Bootstrapper
+	* Makefile
+
+	[code]:
+	* requries: +Amazon::API::EC2
+	* cpanfile: generated
+	* lib/App/EC2.pm.in
+	(_api): initialize and reuse Amazon::API::EC2 client
+	(_request): preserve check_result() and select response fields
+	- report false mutation responses
+	(new): allow regional checks without deployment VPC discovery
+	(find_eligible_vpcs, describe_vpc_nat_gateways,
+	 list_route_table_associations): project native responses
+	(describe_vpcs, describe_vpc_endpoints): new
+	(describe_security_group): select exact name in configured VPC
+	(is_sg_authorized): optional TCP port check
+	(_security_group_ingress): construct native IP permissions
+	- replace remaining EC2 CLI commands with native API requests
+	(validate_subnets): report discovery errors
+	* lib/App/FargateStack/Checker.pm.in
+	(new_client): skip deployment VPC selection for EC2 preflight
+	(check_vpc_and_subnets, check_egress, check_secrets_hint):
+	- use native EC2 discovery
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(build_http_service): skip existing ingress
+	(create_alb): inspect native security group rules
+	(create_alb_security_group): retain existing group ID
+	- check ingress authorization results
+	* lib/App/FargateStack/Builder/Service.pm.in
+	(get_task_subnets): use native subnet fields
+	* lib/App/FargateStack/Builder.pm.in
+	(_delete_security_group): narrow ignored deletion errors
+	(_delete_http): revoke the authorized backend port
+	(get_efs_sgs): inspect native ENI groups
+	(is_efs_ingress_authorized): check each group
+	(authorize_efs_ingress): continue after duplicate rule
+	(revoke_efs_ingress): correct config and adapter arguments
+	* t/ec2.t: new
+	* t/ec2-builder.t: new
+
 	[1.1.1-4]: native ECR
 
 	[code]:

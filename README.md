@@ -59,7 +59,7 @@ _This is a work in progress._ Versions prior to B<1.1.0> are considered usable
 but may still contain issues related to edge cases or uncommon configuration
 combinations.
 
-This documentation corresponds to version @PACKAGE_VERSION@.
+This documentation corresponds to version 1.1.1.
 
 The release of version B<1.1.0> will mark the first production-ready release.
 Until then, you're encouraged to try it out and provide feedback. Issues or

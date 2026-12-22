@@ -257,12 +257,15 @@ README.md: $(MODULE_PATH)
 else
 # Generate README.md from a Markdown template
 README.md: README.md.in
-	$(NO_ECHO)if [[ -z "$(MD_UTILS)" ]]; then \
+	$(NO_ECHO)readme="$$(mktemp)"; trap 'rm -f $$readme' EXIT; \
+	if [[ -z "$(MD_UTILS)" ]]; then \
 	  echo "WARNING: install Markdown::Render to generate .md files"; \
-	  cp $< $@; \
+	  cp $< $$readme; \
 	else \
-	  $(MD_UTILS) $< > $@; \
-	fi
+	  $(MD_UTILS) $< > $$readme; \
+	fi; \
+	version="$(VERSION)"; \
+	sed -e "s/[@]PACKAGE_VERSION[@]/$$version/g" $$readme > $@
 endif
 
 ifneq ($(scan_on),)

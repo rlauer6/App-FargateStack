@@ -29,7 +29,7 @@ sub build_http_service {
 
   my $ec2 = $self->fetch_ec2;
 
-  if ( $fargate_sg && $alb_sg && $ec2->is_sg_authorized( $fargate_sg, $alb_sg ) ) {
+  if ( $fargate_sg && $alb_sg && $ec2->is_sg_authorized( $fargate_sg, $alb_sg, $DEFAULT_PORT ) ) {
     $self->log_info( q{http-service: security-group-ingress: ALB's security group: [%s] already authorized...skipping},
       $alb_sg );
   }
@@ -40,10 +40,14 @@ sub build_http_service {
       $alb_sg // '???',
       $fargate_sg // '???', $dryrun
     );
-  }
-
-  if ( !$dryrun ) {
-    $ec2->authorize_security_group_ingress( group_id => $fargate_sg, source_group => $alb_sg );
+    if ( !$dryrun ) {
+      $ec2->authorize_security_group_ingress( group_id => $fargate_sg, source_group => $alb_sg, port => $DEFAULT_PORT );
+      $ec2->check_result(
+        message => 'ERROR: could not authorize ingress from ALB security group: [%s]',
+        params  => [$alb_sg],
+        regexp  => qr/InvalidPermission\.Duplicate|already\sexists/xsmi,
+      );
+    }
   }
 
   $self->create_target_group();
@@ -411,14 +415,16 @@ sub create_alb {
 
       # find the security group that allows 443 ingress
 
-      my $query = 'SecurityGroupRules[?IsEgress == `false` && ToPort == `443`]';
-
       foreach my $group_id ( @{$alb_security_groups} ) {
-        my $sg = $ec2->describe_security_group_rules( group_id => $group_id, $query );
+        my $rules = $ec2->describe_security_group_rules( group_id => $group_id, query => 'SecurityGroupRules' );
+        $ec2->check_result( message => 'ERROR: could not describe security group rules for: [%s]', $group_id );
 
-        next if !@{$sg};
+        my ($rule)
+          = grep { defined $_->{IsEgress} && !$_->{IsEgress} && defined $_->{ToPort} && $_->{ToPort} == 443 } @{ $rules // [] };
 
-        $alb_sg = $sg->[0]->{GroupId};  # or $group_id
+        next if !$rule;
+
+        $alb_sg = $rule->{GroupId};
         last;
       }
 
@@ -588,8 +594,7 @@ sub create_alb_security_group {
 
   my $sg_name = $self->create_default('alb-security-group-name');
 
-  my $query  = sprintf 'SecurityGroups[?GroupName == `%s`].{group_id: GroupId}', $sg_name;
-  my $result = $ec2->describe_security_group( $sg_name, $query );
+  my $result = $ec2->describe_security_group($sg_name);
   $ec2->check_result( message => 'ERROR: could not describe security group: [%s]', $sg_name );
 
   $self->log_debug( [ result => $result, error => $ec2->get_error ] );
@@ -602,7 +607,7 @@ sub create_alb_security_group {
     $self->log_info( 'http-service: ALB security group [%s] exists...skipping', $sg_name );
   }
 
-  my $sg = $result->{group_id};
+  my $sg = $result ? $result->{GroupId} : undef;
 
   my @allow_ports = ( $config->{alb}->{port}, $config->{alb}->{redirect_80} ? 80 : () );
 
@@ -612,11 +617,15 @@ sub create_alb_security_group {
     $sg = $ec2->create_security_group( $sg_name, $sg_description );
     $ec2->check_result( message => 'ERROR: could not create security group: [%s]', $sg_name );
 
+    log_die( $self, 'ERROR: no ALB security group ID returned for: [%s]', $sg_name )
+      if !$sg;
+  }
+
+  $sg //= 'sg-????';
+
+  if ( !$dryrun ) {
     $security_groups->{alb}->{group_id} = $sg;
     $security_groups->{alb}->{name}     = $sg_name;
-  }
-  else {
-    $sg = 'sg-????';
   }
 
   $self->log_info( 'http-service: authorizing ingress for [%s] on port(s): [%s]...%s',
@@ -628,6 +637,11 @@ sub create_alb_security_group {
         group_id => $sg,
         port     => $port,
         cidr     => '0.0.0.0/0',
+      );
+      $ec2->check_result(
+        message => 'ERROR: could not authorize ALB security group: [%s]',
+        params  => [$sg],
+        regexp  => qr/InvalidPermission\.Duplicate|already\sexists/xsmi,
       );
     }
   }

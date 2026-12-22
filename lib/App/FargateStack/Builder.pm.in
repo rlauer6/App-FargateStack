@@ -977,7 +977,7 @@ sub _delete_security_group {
       $self->log_warn( q{ec2: fargate task's ingress to EFS will be revoked...%s}, $dryrun );
 
       if ( !$dryrun ) {
-        $self->revoke_efs_ingress( $sg_id, $efs_config->{id} );
+        $self->revoke_efs_ingress( $sg_id, $efs_config );
       }
     }
 
@@ -991,7 +991,7 @@ sub _delete_security_group {
         $ec2->check_result(
           message => 'ERROR: could not delete security_group: %s',
           params  => [$sg_id],
-          regexp  => qr/notfound|invalid|dependency/xsmi
+          regexp  => qr/notfound|dependency/xsmi
         );
 
         last if !$ec2->get_error || $ec2->get_error !~ /dependency/xsmi;
@@ -1143,8 +1143,13 @@ sub _delete_http {
       $ec2->revoke_security_group_ingress(
         group_id     => $config->{security_groups}->{fargate}->{group_id},
         source_group => $alb_sg,
-        port         => $config->{alb}->{port},
+        port         => $DEFAULT_PORT,
         protocol     => 'tcp',
+      );
+      $ec2->check_result(
+        message => 'ERROR: could not revoke ingress from ALB security group: [%s]',
+        params  => [$alb_sg],
+        regexp  => qr/notfound/xsmi,
       );
 
       my $err = 'dependency';
@@ -1345,10 +1350,17 @@ sub get_efs_sgs {
   my $eni_list = $efs->describe_mount_targets( $efs_id, 'MountTargets[].NetworkInterfaceId' );
   $efs->check_result( message => 'ERROR: could not describe mount targets for: [%s]', $efs_id );
 
-  my $sgs = $ec2->describe_network_interfaces( $eni_list, 'NetworkInterfaces[].Groups[].GroupId' );
-  $ec2->check_result( message => 'ERROR: could not describe network interfaces for: [%s]', join q{,}, @{$eni_list} );
+  my @sgs;
 
-  $efs_config->{security_groups} = [ uniq @{$sgs} ];
+  if ( @{ $eni_list // [] } ) {
+    my $interfaces = $ec2->describe_network_interfaces( $eni_list, 'NetworkInterfaces' );
+    $ec2->check_result( message => 'ERROR: could not describe network interfaces for: [%s]', join q{,}, @{$eni_list} );
+
+    my @groups = map { @{ $_->{Groups} // [] } } @{ $interfaces // [] };
+    @sgs = map { $_->{GroupId} } @groups;
+  }
+
+  $efs_config->{security_groups} = [ uniq @sgs ];
 
   return $efs_config->{security_groups};
 }
@@ -1363,20 +1375,28 @@ sub is_efs_ingress_authorized {
 
   my $ec2 = $self->fetch_ec2;
 
-  my $filters = sprintf 'Name=group-id,Values=%s', join q{,}, @{$efs_sgs};
-  my $query = sprintf 'SecurityGroupRules[?IsEgress == `false` && ReferencedGroupInfo.GroupId == `%s`]|[0]', $fargate_sg;
+  return
+    if !$fargate_sg || !$efs_sgs || !@{$efs_sgs};
 
-  my $ingress_rules = $ec2->describe_security_group_rules(
-    filters => $filters,
-    query   => $query
+  my $rules = $ec2->describe_security_group_rules(
+    filters => [ { Name => 'group-id', Values => $efs_sgs } ],
+    query   => 'SecurityGroupRules',
   );
 
-  $ec2->check_result( message => 'ERROR: could not describe security group rules', join q{,}, @{$efs_sgs} );
+  $ec2->check_result( message => 'ERROR: could not describe security group rules for: [%s]', join q{,}, @{$efs_sgs} );
 
-  return
-    if !$ingress_rules;
+  my %authorized = map { $_->{GroupId} => 1 } grep {
+         defined $_->{IsEgress}
+      && !$_->{IsEgress}
+      && ( $_->{ReferencedGroupInfo}->{GroupId} // q{} ) eq $fargate_sg
+      && ( $_->{IpProtocol} // q{} ) eq 'tcp'
+      && defined $_->{FromPort}
+      && $_->{FromPort} == $DEFAULT_EFS_PORT
+      && defined $_->{ToPort}
+      && $_->{ToPort} == $DEFAULT_EFS_PORT
+  } @{ $rules // [] };
 
-  return $ingress_rules->{FromPort} == $DEFAULT_EFS_PORT && $ingress_rules->{ToPort} == $DEFAULT_EFS_PORT;
+  return !( any { !$authorized{$_} } @{$efs_sgs} );
 }
 
 ########################################################################
@@ -1403,13 +1423,11 @@ sub authorize_efs_ingress {
       'source_group' => $task_sg,
     );
 
-    last
-      if !$ec2->check_result(
-      { message => 'ERROR: could not authorize ingress for: [%s] to EFS: [%s]',
-        params  => [ $task_sg, $efs_sg ],
-        regexp  => qr/already\sexists/xsmi
-      }
-      );  # assume if one ingress rule exists on the sg, all exist?
+    $ec2->check_result(
+      message => 'ERROR: could not authorize ingress for: [%s] to EFS: [%s]',
+      params  => [ $task_sg, $efs_sg ],
+      regexp  => qr/InvalidPermission\.Duplicate|already\sexists/xsmi,
+    );
   }
 
   return;
@@ -1418,18 +1436,18 @@ sub authorize_efs_ingress {
 ########################################################################
 sub revoke_efs_ingress {
 ########################################################################
-  my ( $self, $task_sg, $efs_id ) = @_;
+  my ( $self, $task_sg, $efs_config ) = @_;
 
-  my @efs_sgs = $self->get_efs_sgs($efs_id);
+  my $efs_sgs = $self->get_efs_sgs($efs_config);
 
   my $ec2 = $self->get_ec2;
 
-  foreach my $efs_sg (@efs_sgs) {
+  foreach my $efs_sg ( @{$efs_sgs} ) {
     my $result = $ec2->revoke_security_group_ingress(
-      '--group-id'     => $efs_sg,
-      '--protocol'     => 'tcp',
-      '--port'         => $DEFAULT_EFS_PORT,
-      '--source-group' => $task_sg,
+      group_id     => $efs_sg,
+      protocol     => 'tcp',
+      port         => $DEFAULT_EFS_PORT,
+      source_group => $task_sg,
     );
 
     next if $result || $ec2->get_error =~ /notfound/xsmi;

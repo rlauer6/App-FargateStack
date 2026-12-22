@@ -111,6 +111,9 @@ sub new_client {
 
   require "$class_path.pm";
 
+  $options->{skip_discovery} = 1
+    if $class eq "App::EC2";
+
   return $clients{$class} = $class->new($options);
 }
 
@@ -263,7 +266,7 @@ sub check_vpc_and_subnets {
 
   my ( $ok_vpc, $vpcs, $err_vpc ) = try_aws(
     sub {
-      $ec2->command( 'describe-vpcs' => [ '--query' => 'Vpcs[].VpcId' ] );
+      $ec2->describe_vpcs('Vpcs');
     }
   );
 
@@ -273,7 +276,7 @@ sub check_vpc_and_subnets {
 
   my ( $ok_sub, $subs, $err_sub ) = try_aws(
     sub {
-      $ec2->command( 'describe-subnets' => [ '--query' => 'Subnets[].AvailabilityZone' ] );
+      $ec2->describe_subnets( undef, 'Subnets' );
     }
   );
 
@@ -281,7 +284,7 @@ sub check_vpc_and_subnets {
     return row_fail( 'VPC/Subnets', 'No subnets found' );
   }
 
-  my %az       = map { $_ => 1 } @{$subs};
+  my %az       = map { $_->{AvailabilityZone} => 1 } @{$subs};
   my $az_count = scalar keys %az;
 
   if ( $az_count < 2 ) {
@@ -300,14 +303,13 @@ sub check_egress {
 
   my ( $ok_nat, $nat, $err_nat ) = try_aws(
     sub {
-      $ec2->command(
-        'describe-nat-gateways' => [ '--filter', 'Name=state,Values=available', '--query', 'NatGateways[].NatGatewayId' ] );
+      $ec2->describe_nat_gateways( state => 'available', query => 'NatGateways' );
     }
   );
 
   my ( $ok_ep, $eps, $err_ep ) = try_aws(
     sub {
-      $ec2->command( 'describe-vpc-endpoints' => [ '--query', 'VpcEndpoints[].ServiceName' ] );
+      $ec2->describe_vpc_endpoints('VpcEndpoints');
     }
   );
 
@@ -329,7 +331,7 @@ sub check_egress {
   }
 
   if ($has_eps) {
-    my %have = map { $_ => 1 } @{$eps};
+    my %have = map { $_->{ServiceName} => 1 } @{$eps};
     my @missing;
     foreach my $tmpl ( keys %need ) {
       my $svc = sprintf $tmpl, ( $opt->{region} || 'us-east-1' );
@@ -465,7 +467,7 @@ sub check_secrets_hint {
 
   my ( $ok_ep, $eps, $err_ep ) = try_aws(
     sub {
-      $ec2->command( 'describe-vpc-endpoints' => [ '--query', 'VpcEndpoints[].ServiceName' ] );
+      $ec2->describe_vpc_endpoints('VpcEndpoints');
     }
   );
 
@@ -473,7 +475,7 @@ sub check_secrets_hint {
     return row_warn( 'Secrets Manager', 'Could not confirm VPC endpoints for Secrets Manager' );
   }
 
-  my %have = map { $_ => 1 } @{ $eps || [] };
+  my %have = map { $_->{ServiceName} => 1 } @{ $eps || [] };
   my $svc  = sprintf 'com.amazonaws.%s.secretsmanager', ( $opt->{region} || 'us-east-1' );
 
   if ( !$have{$svc} ) {
