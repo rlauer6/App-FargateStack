@@ -19,6 +19,7 @@ my $validation = { Name => "_token.$domain.", Type => 'CNAME', Value => '_token.
 my $certificate = {
   CertificateArn => $arn,
   DomainName => $domain,
+  Status => 'PENDING_VALIDATION',
   DomainValidationOptions => [{ DomainName => $domain, ResourceRecord => $validation }],
 };
 my $public = { Id => "/hostedzone/$zone_id", Name => 'example.com.', Config => { PrivateZone => JSON::false } };
@@ -29,7 +30,7 @@ my $alias = {
   AliasTarget => { DNSName => "$dns_name.", HostedZoneId => 'ZELB', EvaluateTargetHealth => JSON::false },
 };
 
-my ( @calls, @clients, @credentials );
+my ( @calls, @clients, @credentials, @descriptions );
 my %response = (
   ListCertificates         => { CertificateSummaryList => [{ CertificateArn => $arn, DomainName => $domain }] },
   DescribeCertificate      => { Certificate => $certificate },
@@ -51,7 +52,7 @@ sub respond {
 
   push @calls, [ $operation, $params ];
 
-  my $result = $response{$operation};
+  my $result = $operation eq 'DescribeCertificate' && @descriptions ? shift @descriptions : $response{$operation};
 
   die $result
     if !ref $result;
@@ -79,6 +80,10 @@ sub respond {
     return map { $self->{$_} } @keys;
   }
 
+  sub get_config { return shift->{config}; }
+  sub update_config { my ($self) = @_; push @{ $self->{saved} }, $self->{tasks}->{web}->{certificate_arn}; return; }
+  sub _wait_for_certificate { return App::FargateStack::Builder::Certificate::_wait_for_certificate(@_); }
+  sub _submit_certificate_validation { return App::FargateStack::Builder::Certificate::_submit_certificate_validation(@_); }
   sub fetch_acm { return shift->{acm}; }
   sub fetch_route53 { return shift->{route53}; }
   sub certificate_exists { return App::FargateStack::Builder::Certificate::certificate_exists(@_); }
@@ -200,6 +205,8 @@ sub respond {
     ok !exists $batch->{HostedZoneId}, 'original batch not modified';
   };
 
+  local *App::FargateStack::Builder::Certificate::sleep = sub { return; };
+
   subtest 'certificate builder DNS validation' => sub {
     my $builder = Local::Builder->new( $acm, $route53 );
 
@@ -210,14 +217,25 @@ sub respond {
     App::FargateStack::Builder::Certificate::build_certificate( $builder, 'web' );
     is_deeply \@calls, [[ ListCertificates => {} ]], 'plan does not request certificate';
 
-    # Preserve the production wait; mock tests only need the already available record.
+    my $issued = { %{$certificate}, Status => 'ISSUED' };
+    my $pending = { %{$certificate}, DomainValidationOptions => [] };
+
+    @descriptions = (
+      "ResourceNotFoundException\n",
+      { Certificate => $pending },
+      { Certificate => $certificate },
+      { Certificate => $certificate },
+      { Certificate => $issued },
+    );
+
     @calls = ();
     $builder->{dryrun} = 0;
     App::FargateStack::Builder::Certificate::build_certificate( $builder, 'web' );
 
     is_deeply [ map { $_->[0] } @calls ],
-      [qw(ListCertificates RequestCertificate DescribeCertificate ChangeResourceRecordSets)], 'certificate validation flow';
-    is_deeply $calls[-1], [ ChangeResourceRecordSets => {
+      [qw(ListCertificates RequestCertificate DescribeCertificate DescribeCertificate DescribeCertificate ChangeResourceRecordSets DescribeCertificate DescribeCertificate)], 'certificate validation flow waits for issuance';
+    my ($dns_call) = grep { $_->[0] eq 'ChangeResourceRecordSets' } @calls;
+    is_deeply $dns_call, [ ChangeResourceRecordSets => {
       HostedZoneId => $zone_id,
       ChangeBatch => { Changes => [{
         Action => 'UPSERT',
@@ -228,6 +246,43 @@ sub respond {
       }] },
     } ], 'native certificate DNS record';
     is $builder->{tasks}->{web}->{certificate_arn}, $arn, 'certificate ARN stored';
+    is_deeply $builder->{saved}, [$arn], 'certificate ARN persisted';
+
+    $response{ListCertificates} = { CertificateSummaryList => [{ CertificateArn => $arn, DomainName => $domain, Status => 'PENDING_VALIDATION' }] };
+
+    $builder = Local::Builder->new( $acm, $route53 );
+    $builder->{dryrun} = 1;
+    @calls = ();
+    App::FargateStack::Builder::Certificate::build_certificate( $builder, 'web' );
+    is_deeply [ map { $_->[0] } @calls ], ['ListCertificates'], 'plan does not resume validation';
+
+    $builder = Local::Builder->new( $acm, $route53 );
+    @descriptions = ({ Certificate => $certificate }, { Certificate => $issued });
+    @calls = ();
+    App::FargateStack::Builder::Certificate::build_certificate( $builder, 'web' );
+    is_deeply [ map { $_->[0] } @calls ], [qw(ListCertificates DescribeCertificate ChangeResourceRecordSets DescribeCertificate)], 'resume pending certificate without requesting another';
+    is_deeply $builder->{saved}, [$arn], 'recovered ARN persisted';
+
+    $response{ListCertificates}->{CertificateSummaryList}->[0]->{Status} = 'ISSUED';
+    @descriptions = ({ Certificate => $issued });
+    @calls = ();
+    App::FargateStack::Builder::Certificate::build_certificate( $builder, 'web' );
+    is_deeply [ map { $_->[0] } @calls ], [qw(ListCertificates DescribeCertificate)], 'issued certificate reused without DNS writes';
+
+    @descriptions = ({ Certificate => { %{$certificate}, Status => 'FAILED', FailureReason => 'CAA_ERROR' } });
+    @calls = ();
+    eval { App::FargateStack::Builder::Certificate::build_certificate( $builder, 'web' ); };
+    like $EVAL_ERROR, qr/FAILED.*CAA_ERROR/sm, 'terminal failure reported';
+    is_deeply [ map { $_->[0] } @calls ], [qw(ListCertificates DescribeCertificate)], 'no write on terminal failure';
+
+    $response{ListCertificates} = { CertificateSummaryList => [] };
+    $response{DescribeCertificate} = { Certificate => $pending };
+    @calls = ();
+    eval { App::FargateStack::Builder::Certificate::build_certificate( $builder, 'web' ); };
+    like $EVAL_ERROR, qr/timed out.*rerun apply/sm, 'bounded validation timeout';
+    is scalar(grep { $_->[0] eq 'DescribeCertificate' } @calls), $ACM_POLL_MAX_TRIES, 'poll attempts bounded';
+    is scalar(grep { $_->[0] eq 'RequestCertificate' } @calls), 0, 'known ARN not visible in list does not request duplicate';
+    is $builder->{tasks}->{web}->{certificate_arn}, $arn, 'timeout preserves ARN';
 
     $response{ListCertificates} = "AccessDenied\n";
     @calls = ();

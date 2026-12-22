@@ -95,7 +95,7 @@ sub attach_certificate {
 
   $self->log_trace( sub { return Dumper( [ certificates => $certificates ] ); } );
 
-  my $certificate_arn = $config->{certificate_arn};
+  my $certificate_arn = $config->{tasks}->{ $self->get_http }->{certificate_arn} // $config->{certificate_arn};
 
   if ($certificate_arn) {
     if ( any { $_ eq $certificate_arn } @{$certificates} ) {
@@ -158,6 +158,7 @@ sub create_listeners {
   my $service = $config->{tasks}->{ $self->get_http };
 
   my $target_group_arn = $service->{target_group_arn};
+  my $certificate_arn  = $service->{certificate_arn} // $config->{certificate_arn};
 
   my %listeners_by_port = $self->fetch_listeners_by_port($alb_arn);
 
@@ -179,6 +180,9 @@ sub create_listeners {
   my @ports  = keys %default_actions;
 
   my $needs_cert = $self->has_https_service;
+
+  log_die( $self, 'ERROR: no certificate ARN for HTTPS listener' )
+    if $needs_cert && !$dryrun && !$certificate_arn;
 
   foreach my $port (@ports) {
     my $https = $needs_cert && $port == $alb_port;
@@ -208,7 +212,7 @@ sub create_listeners {
           port            => $port,
           default_actions => $default_actions{$port},
           protocol        => $https ? 'HTTPS' : 'HTTP',
-          $https ? ( certificate_arn => $config->{certificate_arn} ) : (),
+          $https ? ( certificate_arn => $certificate_arn ) : (),
         );
 
         $elb->check_result( message => 'ERROR: could not create listener for port: [%s]', $port );
@@ -218,11 +222,7 @@ sub create_listeners {
       $self->log_info( 'http-service: listener for port [%s] exists...skipping', $port );
       $self->inc_existing_resources( listeners => [ $listeners_by_port{$port}->{ListenerArn} ] );
 
-      # add certificate...https
-      if ( $https && !$dryrun ) {
-        $elb->add_listener_certificate( $listeners_by_port{$port}->{ListenerArn}, $config->{certificate_arn} );
-        $elb->check_result( message => 'ERROR: could not add certificate to listener on port [%s]', $port );
-      }
+      # attach_certificate checks existing listener certificates after rule creation.
     }
   }
 

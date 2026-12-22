@@ -86,6 +86,7 @@ sub respond {
   }
 
   sub get_elbv2 { return shift->{elb}; }
+  sub fetch_elbv2 { return shift->{elb}; }
   sub get_http { return 'web'; }
   sub is_https { return 1; }
   sub has_https_service { return 1; }
@@ -210,6 +211,8 @@ sub respond {
     $response{DescribeRules} = { Rules => [] };
 
     my $builder = Local::Builder->new($elb);
+    $builder->{config}->{tasks}->{web}->{certificate_arn} = 'arn:cert';
+    $builder->{config}->{certificate_arn} = 'arn:old';
 
     @calls = ();
     $builder->{dryrun} = 1;
@@ -225,7 +228,7 @@ sub respond {
       LoadBalancerArn => 'arn:alb', Port => 443, Protocol => 'HTTPS',
       DefaultActions => [{ Type => 'forward', TargetGroupArn => 'arn:target' }],
       Certificates => [{ CertificateArn => 'arn:cert' }],
-    }, 'HTTPS listener';
+    }, 'HTTPS listener uses task certificate ARN';
     is_deeply $listeners{80}, {
       LoadBalancerArn => 'arn:alb', Port => 80, Protocol => 'HTTP',
       DefaultActions => [{ Type => 'redirect', RedirectConfig => { Protocol => 'HTTPS', Port => '443', StatusCode => 'HTTP_301' } }],
@@ -234,6 +237,18 @@ sub respond {
     my @rules = grep { $_->[0] eq 'CreateRule' } @calls;
     is scalar @rules, 2, 'rules for both ports';
     is_deeply $rules[0]->[1]->{Conditions}, [{ Field => 'host-header', Values => ['example.com'] }], 'native rule conditions';
+
+    $builder->{alb} = $builder->{config}->{alb};
+    $response{DescribeListeners} = { Listeners => [$listener] };
+    $response{DescribeRules} = { Rules => [$rule] };
+    @calls = ();
+    App::FargateStack::Builder::HTTPService::attach_certificate($builder);
+    ok !scalar(grep { $_->[0] eq 'AddListenerCertificates' } @calls), 'attached certificate not added again';
+
+    $response{DescribeListenerCertificates} = { Certificates => [{ CertificateArn => 'arn:other' }] };
+    @calls = ();
+    App::FargateStack::Builder::HTTPService::attach_certificate($builder);
+    is_deeply $calls[-1]->[1]->{Certificates}, [{ CertificateArn => 'arn:cert' }], 'attach uses task certificate ARN';
   };
 }
 

@@ -62,6 +62,7 @@ Readonly::Hash our %ECS_TASK_PROFILE_TYPES => (
 Readonly::Scalar our $DEFAULT_ECS_POLL_TIME       => 5;
 Readonly::Scalar our $DEFAULT_ECS_POLL_LIMIT      => 5 * 60;  # 5m
 Readonly::Scalar our $ACM_REQUEST_SLEEP_TIME      => 5;
+Readonly::Scalar our $ACM_POLL_MAX_TRIES          => 120;
 Readonly::Scalar our $DEFAULT_ALB_MAX_TRIES       => 120;
 Readonly::Scalar our $DEFAULT_ALB_POLL_SLEEP_TIME => 5;
 
@@ -562,6 +563,7 @@ our @EXPORT = (
   ######################################################################
   qw(
     $ACM_REQUEST_SLEEP_TIME
+    $ACM_POLL_MAX_TRIES
     $DEFAULT_ALB_MAX_TRIES
     $DEFAULT_ALB_POLL_SLEEP_TIME
     $DEFAULT_ECS_POLL_LIMIT

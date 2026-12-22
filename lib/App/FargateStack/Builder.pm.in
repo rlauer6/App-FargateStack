@@ -562,6 +562,11 @@ sub _delete_certificate {
     return;
   }
 
+  if ( ( $cert->{DomainName} // q{} ) ne $domain ) {
+    $self->log_warn( 'acm: configured certificate does not belong to domain [%s]...skipping deletion', $domain );
+    return;
+  }
+
   $self->log_warn( 'acm: found a certificate for %s...will be deleted...%s', $domain, $dryrun );
 
   $self->remove_certificate( $cert->{CertificateArn} );
@@ -583,7 +588,7 @@ sub _delete_certificate {
 
   $self->log_warn( 'acm: certificate for %s...has been deleted', $domain );
 
-  delete $config->{certficate_arn};
+  delete $config->{certificate_arn};
   delete $config->{tasks}->{$task_name}->{certificate_arn};
 
   return;

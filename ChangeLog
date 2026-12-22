@@ -1,3 +1,35 @@
+Tue Dec 22 14:30:00 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-21]: HTTPS certificate provisioning and recovery
+
+	[code]:
+	* lib/App/FargateStack/Builder/Certificate.pm.in
+	(build_certificate): persist ARN before waiting for validation
+	- resume existing certificate requests
+	(_wait_for_certificate): poll for DNS record and issuance
+	- report terminal errors and timeouts
+	(_submit_certificate_validation): submit DNS validation record
+	(certificate_exists): prefer configured ARN
+	- reject ambiguous certificate discovery
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(create_listeners, attach_certificate): use task certificate ARN
+	- retain legacy root certificate ARN support
+	- avoid redundant certificate attachment
+	* lib/App/FargateStack/Builder.pm.in
+	(_delete_certificate): retain domain check for deletion
+	- correct certificate_arn cleanup
+	* lib/App/FargateStack/Constants.pm.in: +ACM_POLL_MAX_TRIES
+
+	[docs]:
+	* README.md.in, README.md, lib/App/FargateStack/Pod.pm.in
+	- document resumable certificate validation
+
+	[tests]:
+	* t/acm-route53.t
+	- cover delayed record, issuance, timeout and recovery
+	* t/elbv2.t
+	- cover task certificate ARN and idempotent attachment
+
 Tue Dec 22 13:30:00 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-20]: private HTTP smoke test remediation

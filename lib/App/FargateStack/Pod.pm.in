@@ -2850,8 +2850,11 @@ subnets and an internal ALB.
 If the task type is "https" and no ACM certificate currently exists
 for your domain, the framework will automatically provision one. The
 certificate will be created in the same region as the ALB and issued
-via AWS Certificate Manager. If the certificate is validated  via DNS
-and subsequently attached to the listener on port 443.
+via AWS Certificate Manager. The certificate ARN is saved before
+waiting for DNS validation and issuance. If validation does not complete
+within the polling window, run apply again to resume the existing
+certificate request. An issued certificate is required before creating
+the HTTPS listener on port 443.
 
 =head2 Port and Listener Rules
 
