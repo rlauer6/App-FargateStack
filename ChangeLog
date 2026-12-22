@@ -1,3 +1,30 @@
+Tue Dec 22 10:39:10 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-16]: native S3
+
+	[code]:
+	* requires: +Amazon::S3::Lite 1.3.3
+	* lib/App/S3Api.pm.in
+	(_s3_client): new
+	- reuse credential and region context
+	(bucket_exists): bounded object listing
+	(create_bucket): use S3::Lite
+	(put_bucket_policy, policy_exists): remove
+	* lib/App/FargateStack/Builder/S3Bucket.pm.in
+	(build_bucket): remove bucket policy provisioning
+	* lib/App/FargateStack/Builder.pm.in
+	(build): reject obsolete bucket.policy configuration
+	* fargate-template.yml: remove bucket.policy
+
+	[docs]:
+	* README.md.in, README.md, lib/App/FargateStack/Pod.pm.in
+	- document removal of bucket.policy
+	* README-HACKING.md.in, README-HACKING.md: describe native S3 adapter
+
+	[tests]:
+	* t/s3.t: new
+	- cover discovery, creation, credentials, dry-run and failures
+
 Tue Dec 22 10:25:25 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-15a]: CloudTrail time range

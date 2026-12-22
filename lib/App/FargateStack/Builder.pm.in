@@ -29,6 +29,9 @@ sub build {
 
   my ( $config, $dryrun, $tasks ) = $self->common_args(qw(config dryrun tasks));
 
+  croak 'ERROR: bucket.policy is no longer supported; configure bucket access through the task IAM role'
+    if $config->{bucket} && $config->{bucket}->{policy};
+
   my $domain = $config->{domain};
 
   my $subnets = $self->get_subnets();

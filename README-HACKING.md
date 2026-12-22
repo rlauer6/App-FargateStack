@@ -193,7 +193,7 @@ with the AWS API and the module that is essentially the
   lib/App/STS.pm.in
   lib/App/WafV2.pm.in
   ```
-* The S3 adapter still wraps AWS CLI calls.
+* The S3 adapter uses Amazon::S3::Lite.
   ```
   lib/App/S3Api.pm.in
   ```

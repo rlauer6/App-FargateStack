@@ -2338,7 +2338,8 @@ is granted.
 Bucket access is enforced exclusively through IAM role permissions. The
 framework does not modify or require an S3 bucket policy. This keeps your
 configuration simpler and avoids potential conflicts with externally
-managed bucket policies.
+managed bucket policies. The obsolete `bucket.policy` option is no longer
+supported; remove it if present.
 
 ## Using Existing Buckets
 

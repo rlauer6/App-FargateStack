@@ -32,7 +32,7 @@ sub build_autoscaling {
   foreach my $task_name (@task_names) {
     my $autoscaling_config = $self->_autoscaling_config($task_name);
 
-    if (!exists $services->{$task_name}) {
+    if ( !exists $services->{$task_name} ) {
       $self->log_info( 'autoscaling: [%s] not deployed...will be configured by deploy-service', $task_name );
       next;
     }
@@ -58,7 +58,7 @@ sub _autoscaling_config {
 ########################################################################
   my ( $self, $task_name ) = @_;
 
-  my $task = $self->get_config->{tasks}->{$task_name};
+  my $task        = $self->get_config->{tasks}->{$task_name};
   my $policy_name = $self->create_default( 'autoscaling-policy-name', $task_name );
 
   my $autoscaling_config

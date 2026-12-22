@@ -18,7 +18,7 @@ sub get_deployed_service_names {
 
   my ( $cluster, $dryrun ) = $self->common_args(qw(cluster dryrun));
 
-  my $ecs = $self->fetch_ecs;
+  my $ecs          = $self->fetch_ecs;
   my $cluster_name = $cluster->{name};
 
   # A new cluster is not created during plan.
@@ -40,7 +40,7 @@ sub build_service {
 
   my $ecs = $self->fetch_ecs;
 
-  my $services = $self->get_deployed_service_names;
+  my $services         = $self->get_deployed_service_names;
   my @desired_services = $service_name ? ($service_name) : keys %{$tasks};
 
   $self->log_warn( 'service: creating %d service(s) [%s]', scalar(@desired_services), join q{,}, @desired_services );
@@ -48,10 +48,10 @@ sub build_service {
   my $public_ip = $FALSE;
 
   foreach my $task_name (@desired_services) {
-    my $task = $tasks->{$task_name};
+    my $task               = $tasks->{$task_name};
     my $autoscaling_config = $self->has_task_autoscaling($task_name) ? $self->_autoscaling_config($task_name) : undef;
 
-    if (exists $services->{$task_name}) {
+    if ( exists $services->{$task_name} ) {
       $self->get_logger->info( sprintf 'service: [%s] already exists...skipping creation', $task_name );
     }
     else {
@@ -72,8 +72,8 @@ sub build_service {
         subnets         => \@vpc_subnets,
         public_ip       => $public_ip,
         security_groups => [ $config->{security_groups}->{fargate}->{group_id} ],
-        $task->{type} =~ /^https?$/xsm ? ( target_group_arn => $task->{target_group_arn} ) : (),
-        $task->{container_port} ? ( container_port => 0 + $task->{container_port} ) : (),
+        $task->{type} =~ /^https?$/xsm ? ( target_group_arn => $task->{target_group_arn} )   : (),
+        $task->{container_port}        ? ( container_port   => 0 + $task->{container_port} ) : (),
       );
 
       $self->log_debug( sub { return Dumper( [ result => $result ] ); } );

@@ -13,13 +13,11 @@ use App::FargateStack::Constants;
 use Role::Tiny;
 
 ########################################################################
-# Create an S3 bucket and provides method adding a bucket policy for
-# the Fargate role.
+# Create an S3 bucket and provide IAM permissions for the Fargate role.
 # YAML configuration syntax:
 ########################################################################
 # bucket:
 #   name: bucket-name
-#   policy:
 ########################################################################
 sub build_bucket {
 ########################################################################
@@ -32,7 +30,7 @@ sub build_bucket {
   return
     if !$bucket || !$bucket->{name};
 
-  my $s3 = App::S3Api->new( %{$bucket}, %{ $self->get_global_options } );
+  my $s3 = App::S3Api->new( %{ $self->get_global_options }, name => $bucket->{name} );
 
   my $dryrun = $self->get_dryrun;
 
@@ -49,18 +47,6 @@ sub build_bucket {
     if ( !$dryrun ) {
       $s3->create_bucket;
     }
-  }
-
-  if ( $bucket->{policy} && !$s3->policy_exists ) {
-    $self->get_logger->info( sprintf 'bucket policy: [%s] will be attached...%s', $bucket->{policy}, $dryrun );
-    $self->inc_required_resources( bucket_policy => $bucket->{policy} );
-
-    if ( !$dryrun ) {
-      $s3->put_bucket_policy;
-    }
-  }
-  elsif ( $s3->policy_exists ) {
-    $self->inc_existing_resources( bucket_policy => $bucket->{policy} // 'configured policy' );
   }
 
   return $TRUE;

@@ -10,7 +10,6 @@ app:
   version: 1.0.0
 bucket:
   name: tbc-doc-converter
-  policy: ~
 certificate_arn: arn:aws:acm:us-east-1:106518701080:certificate/edd482a2-30c7-496c-9907-7dad107d8eca
 cluster:
   name: doc-converter-cluster
