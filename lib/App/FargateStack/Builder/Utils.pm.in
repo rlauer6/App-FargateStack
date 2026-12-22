@@ -11,7 +11,7 @@ BEGIN {
 }
 
 use Carp;
-use CLI::Simple::Utils qw(choose toCamelCase);
+use CLI::Simple::Utils qw(choose);
 use Data::Dumper;
 use Date::Parse qw(str2time);
 use English qw(no_match_vars);
@@ -39,12 +39,10 @@ our @EXPORT = qw(
   dmp
   elapsed_time
   format_ecs_timestamp
-  jmespath_mapping
   log_die
   normalize_name
   normalize_time_range
   normalize_timestamp
-  toCamelCase
   write_json_file
   fetch_acm
   fetch_cloudtrail
@@ -62,29 +60,29 @@ our @EXPORT = qw(
   fetch_sts
   fetch_sqs
   fetch_route53
-  fetch_cli_api
+  fetch_api
   fetch_wafv2
 );
 
 ########################################################################
-sub fetch_application_autoscaling { return shift->fetch_cli_api( 'Application-Autoscaling', @_ ); }
-sub fetch_acm                     { return shift->fetch_cli_api( 'ACM',                     @_ ); }
-sub fetch_cloudtrail              { return shift->fetch_cli_api( 'CloudTrail',              @_ ); }
-sub fetch_iam                     { return shift->fetch_cli_api( 'IAM',                     @_ ); }
-sub fetch_logs                    { return shift->fetch_cli_api( 'Logs',                    @_ ); }
-sub fetch_efs                     { return shift->fetch_cli_api( 'EFS',                     @_ ); }
-sub fetch_ecs                     { return shift->fetch_cli_api( 'ECS',                     @_ ); }
-sub fetch_ec2                     { return shift->fetch_cli_api( 'EC2',                     @_ ); }
-sub fetch_ecr                     { return shift->fetch_cli_api( 'ECR',                     @_ ); }
-sub fetch_events                  { return shift->fetch_cli_api( 'Events',                  @_ ); }
-sub fetch_sts                     { return shift->fetch_cli_api( 'STS',                     @_ ); }
-sub fetch_sqs                     { return shift->fetch_cli_api( 'SQS',                     @_ ); }
-sub fetch_secrets                 { return shift->fetch_cli_api( 'SecretsManager',          @_ ); }
-sub fetch_elbv2                   { return shift->fetch_cli_api( 'ElbV2',                   @_ ); }
-sub fetch_route53                 { return shift->fetch_cli_api( 'Route53',                 @_ ); }
-sub fetch_wafv2                   { return shift->fetch_cli_api( 'WafV2',                   @_ ); }
+sub fetch_application_autoscaling { return shift->fetch_api( 'Application-Autoscaling', @_ ); }
+sub fetch_acm                     { return shift->fetch_api( 'ACM',                     @_ ); }
+sub fetch_cloudtrail              { return shift->fetch_api( 'CloudTrail',              @_ ); }
+sub fetch_iam                     { return shift->fetch_api( 'IAM',                     @_ ); }
+sub fetch_logs                    { return shift->fetch_api( 'Logs',                    @_ ); }
+sub fetch_efs                     { return shift->fetch_api( 'EFS',                     @_ ); }
+sub fetch_ecs                     { return shift->fetch_api( 'ECS',                     @_ ); }
+sub fetch_ec2                     { return shift->fetch_api( 'EC2',                     @_ ); }
+sub fetch_ecr                     { return shift->fetch_api( 'ECR',                     @_ ); }
+sub fetch_events                  { return shift->fetch_api( 'Events',                  @_ ); }
+sub fetch_sts                     { return shift->fetch_api( 'STS',                     @_ ); }
+sub fetch_sqs                     { return shift->fetch_api( 'SQS',                     @_ ); }
+sub fetch_secrets                 { return shift->fetch_api( 'SecretsManager',          @_ ); }
+sub fetch_elbv2                   { return shift->fetch_api( 'ElbV2',                   @_ ); }
+sub fetch_route53                 { return shift->fetch_api( 'Route53',                 @_ ); }
+sub fetch_wafv2                   { return shift->fetch_api( 'WafV2',                   @_ ); }
 ########################################################################
-sub fetch_cli_api {
+sub fetch_api {
 ########################################################################
   my ( $self, $api, %options ) = @_;
 
@@ -103,7 +101,7 @@ sub fetch_cli_api {
 
     my $class_name = sprintf 'App::%s', $normalized_name;
 
-    $self->set( lc $api, $class_name->new( _service_name => lc $api, %{ $self->get_global_options }, %options ) );
+    $self->set( lc $api, $class_name->new( %{ $self->get_global_options }, %options ) );
 
     $class = $self->get( lc $api );
   }
@@ -223,21 +221,6 @@ sub display_diffs {
   $self->get_logger->$log_level( sprintf "\n\t%s", $diffs );
 
   return $diffs;
-}
-
-########################################################################
-sub jmespath_mapping {
-########################################################################
-  my ( $prefix, $elems, $ucfirst ) = @_;
-  $ucfirst //= 0;
-
-  my $hash_list = reftype($elems) eq 'HASH' ? $elems : $ucfirst ? CLI::Simple::ToCamelCase($elems) : toCamelCase($elems);
-
-  my $list = sprintf '%s.%s', $prefix, encode_json $hash_list;
-
-  $list =~ s/"//gxsm;
-
-  return $list;
 }
 
 ########################################################################
@@ -630,82 +613,6 @@ divide by 1000 if needed.
 timezone (e.g., trailing C<Z>) to avoid local-TZ assumptions.
 
 =back
-
-=pod
-
-=head3 jmespath_mapping
-
-  my $expr = jmespath_mapping($prefix, $elems, $ucfirst);
-
-Builds a JMESPath object-projection expression by combining a prefix
-(e.g., C<'tasks[]'>) with a field mapping rendered in JMESPath syntax,
-such as C<{TaskArn:taskArn,StartedAt:startedAt}>. Quotes are stripped
-from the JSON representation to form valid JMESPath.
-
-=head4 Arguments
-
-=over 4
-
-=item * C<$prefix> (Str)
-
-A JMESPath prefix to project over, e.g., C<'tasks[]'> or C<'events[]'>.
-
-=item * C<$elems> (HashRef|ArrayRef)
-
-Either a hashref mapping output keys to source field names, or a list
-of source field names. When a list/arrayref is provided, keys are
-auto-generated via camel-casing utilities (see C<$ucfirst> below).
-
-Examples:
-
-  # HashRef form (used as-is):
-  { TaskArn => 'taskArn', StartedAt => 'startedAt' }
-
-  # ArrayRef form (auto-mapped):
-  [ 'taskArn', 'startedAt', 'stoppedAt' ]
-
-=item * C<$ucfirst> (Bool, optional; default 0)
-
-Controls how output keys are generated when C<$elems> is not a hashref.
-
-- If false (default), keys use lower camel case via C<toCamelCase()>.
-- If true, keys use upper camel case via C<ToCamelCase()>.
-
-When C<$elems> is a hashref, this flag is ignored.
-
-=back
-
-=head4 Returns
-
-(Str) A JMESPath expression of the form:
-
-  "$prefix.{Key1:field1,Key2:field2,...}"
-
-For example:
-
-  jmespath_mapping('tasks[]', [ 'taskArn', 'startedAt' ], 1)
-    => 'tasks[].{TaskArn:taskArn,StartedAt:startedAt}'
-
-  jmespath_mapping('events[]', { Id => 'eventID', Time => 'eventTime' }, 0)
-    => 'events[].{Id:eventID,Time:eventTime}'
-
-=head4 Notes
-
-- When C<$elems> is a hashref, it is used directly as the key->field map.
-- When C<$elems> is a list/arrayref, the keys are derived from each field
-  name using C<toCamelCase()> or C<ToCamelCase()> depending on C<$ucfirst>.
-- The need to handle both camel case styles exists because AWS services
-  and JMESPath queries are not consistent in field naming conventions.
-  Some AWS APIs return structures with lower camel case keys
-  (e.g., C<taskArn>), while others or UI tools expect upper camel case
-  (e.g., C<TaskArn>). This helper accommodates both without requiring
-  the caller to manually reformat keys.
-- Internally, the method JSON-encodes the map and then removes double
-  quotes to yield valid JMESPath object projection syntax.
-
-=head4 See Also
-
-L<JMESPath|https://jmespath.org/> specification for object projections.
 
 =head1 AUTHOR
 

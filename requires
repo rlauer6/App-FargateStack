@@ -21,7 +21,6 @@ Carp::Always 0.16
 Class::Accessor::Fast 0.51
 Data::Compare 
 Date::Parse 2.33
-IPC::Run 20250809.0
 JSON 4.10
 Log::Log4perl 1.57
 Readonly 2.05

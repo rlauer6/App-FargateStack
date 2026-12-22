@@ -93,7 +93,7 @@ internal-only)
 - Automatic IAM role and policy generation based on configured resources
 - Optional HTTPS support with ACM certificate discovery and creation
 - Optional support for adding AWS WAF support for your HTTPS site
-- Lightweight dependency stack: Perl, AWS CLI, a few CPAN modules
+- Native Perl AWS clients - no AWS CLI required for provisioning
 - Convenient CLI: start, stop, update, and tail logs for any service
 - Scheduled and metric based autoscaling
 
@@ -166,7 +166,7 @@ object-oriented use. As such, this section is intentionally omitted.
     --log-poll-time            amount of time in seconds to sleep between requesting new log events
     --max-events, -m           maximum number of events to show for status command (default: 5)
     --output                   output type for some commands, valid values: text|json
-    --no-profile               do not use --profile in AWS CLI commands (See Note 14)
+    --no-profile               omit explicit AWS profile selection (See Note 14)
     -p, --profile              AWS profile (see Note 1)
     --purge-config             remove deleted tasks from multi-task configs
     --route53-profile          set this if your Route 53 zones are in a different account (See Note 10)
@@ -243,9 +243,9 @@ log stream:
 - (6) The default log level is 'info' which will create an audit
 trail of resource provisioning. Certain commands log at the 'error'
 level to reduce console noise. Logging at lower levels will prevent
-potential useful messages from being displayed. To see the AWS CLI
-commands being executed, log at the 'debug' level. The 'trace' level
-will output the result of the AWS CLI commands.
+potential useful messages from being displayed. Use the 'debug' level for native API diagnostics. The 'trace' level
+provides more detailed request and response logging and may expose
+sensitive data.
 - (7) Use `--skip-register` if you want to update a tasks target
 rule without registering a new task definition. This is typically done
 if for some reason your target rule is out of sync with your task
@@ -602,9 +602,8 @@ configuration file.
 ## Command Logging
 
 - Commands will generally produce log output at the default level
-(`info`). You can see what AWS commands are being executed using the
-`debug` level. If you'd like see the results of the AWS CLI commands use the
-`trace` level.
+(`info`). Use the `debug` level for native API diagnostics. The `trace` level
+provides more detail and may expose sensitive data.
 - Commands that are expected to produce informational output
 (e.g. `status`, `logs`, `list-tasks`, `list-zone`, etc) will log
 at the `error` level which will eliminate log noise on the console.
@@ -1702,9 +1701,9 @@ inspect the deployment plan, and then apply it.
 
 ### Prerequisites
 
-- **AWS CLI** - install and configure `aws`
-
-    See [Installing the AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+- **AWS credentials** - configure a profile or use an IAM role. The AWS CLI
+  is not required for provisioning; the example image-publishing scripts
+  still use it.
 
 - Perl >= 5.16.3
 
@@ -3267,9 +3266,8 @@ its dependencies into a single Docker image. As long as you have
 Docker installed, you have everything you need.
 
 We chose Perl for its powerful text processing and system integration
-capabilities, which make it an excellent "glue" language for wrapping
-the AWS CLI (you can read more about this in the ["BACKGROUND"](#background)
-section).
+capabilities, which make it an excellent language for composing native
+AWS API requests (see ["BACKGROUND"](#background)).
 
 Ultimately, we believe the tool's ability to simplify Fargate
 deployments speaks for itself. We encourage you to give the Docker
@@ -3367,17 +3365,15 @@ this section provides a brief overview of its internal mechanics for
 users who wish to understand its behavior more deeply for debugging or
 contribution purposes.
 
-## The AWS CLI as the Engine
+## Native AWS API Clients
 
-`App::FargateStack` does not use the AWS SDKs directly. Instead, it acts as an
-intelligent wrapper around the **AWS CLI**. Every action that modifies or queries
-your AWS environment is performed by shelling out and executing a corresponding
-`aws` command.
+`App::FargateStack` uses native `Amazon::API` service classes and
+`Amazon::S3::Lite` rather than shelling out to the AWS CLI. The service
+adapters use Perl data structures for requests and responses, and
+`Amazon::Credentials` resolves the selected credentials.
 
-This design choice makes the tool's behavior highly transparent. If
-you ever need to see the exact AWS API calls being made, you can run
-any command with the `--log-level debug` or `trace` flag, which will
-print the full AWS CLI commands being executed.
+Use `--log-level debug` for API diagnostics or `trace` for detailed
+request and response logging. Trace logs may contain sensitive data.
 
 ## The YAML File as a State Record
 
@@ -3431,7 +3427,7 @@ each run from the "single source of truth" - your YAML configuration file.
 
 # SEE ALSO
 
-[IPC::Run](https://metacpan.org/pod/IPC%3A%3ARun), [App::Command](https://metacpan.org/pod/App%3A%3ACommand), [App::AWS](https://metacpan.org/pod/App%3A%3AAWS), [CLI::Simple](https://metacpan.org/pod/CLI%3A%3ASimple)
+[Amazon::API](https://metacpan.org/pod/Amazon%3A%3AAPI), [Amazon::S3::Lite](https://metacpan.org/pod/Amazon%3A%3AS3%3A%3ALite), [Amazon::Credentials](https://metacpan.org/pod/Amazon%3A%3ACredentials), [CLI::Simple](https://metacpan.org/pod/CLI%3A%3ASimple)
 
     [Back to Table of Contents](#table-of-contents)
 

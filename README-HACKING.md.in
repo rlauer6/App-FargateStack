@@ -86,11 +86,11 @@ done
 
 ## AWS CLI
 
-`App::FargateStack` uses the `aws` CLI script to invoke AWS APIs when
-creating and describing resources. Visit the [AWS
-page](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)
-describing the latest installation process, however this recipe below
-may still work:
+The provisioning runtime uses native Perl AWS clients and does not require
+the AWS CLI. The example image-publishing scripts and Docker development
+recipes still use it. If you run those tools, visit the [AWS
+CLI installation page](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+The following installation recipe is optional:
 
 ```
 curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip" && \
@@ -98,8 +98,8 @@ unzip awscliv2.zip && \
 ./aws/install
 ```
 
-Make sure you configure the CLI with your AWS profile for the account
-you will be using for building and testing `App::FargateStack`.
+Configure AWS credentials for the account you will use for building and
+testing `App::FargateStack`. The native clients use Amazon::Credentials.
 
 @TOC_BACK@
 
@@ -186,11 +186,12 @@ with the AWS API and the module that is essentially the
   ```
   lib/App/FargateStack.pm.in
   ```
-* These modules invoke the AWS API...`lib/App/Command` is a wrapper
-  for `IPC::Run`.
+* These modules provide shared request state, logging, credential context,
+  and native API calls.
   ```
   lib/App/Command.pm.in
   lib/App/AWS.pm.in
+  lib/App/AWS/Native.pm.in
   ```
 * This modules provides a wrapper for `Benchmark` for timing AWS API
   calls.

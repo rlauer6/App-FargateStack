@@ -16,7 +16,7 @@ use App::FargateStack::Constants;
 use App::FargateStack::Pod;
 use Carp;
 use CLI::Simple;
-use CLI::Simple::Utils qw(toCamelCase choose slurp slurp_json);
+use CLI::Simple::Utils qw(choose slurp slurp_json);
 use CLI::Simple::Constants qw(:booleans :chars %LOG_LEVELS);
 use Cwd qw(realpath);
 use Data::Dumper;

@@ -1,3 +1,37 @@
+Tue Dec 22 10:54:35 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-17]: remove AWS CLI infrastructure
+
+	[code]:
+	* requires: -IPC::Run
+	* cpanfile: generated
+	* deps.mk: likewise
+	* lib/App/AWS.pm.in
+	(command): remove CLI dispatcher
+	- remove obsolete service name accessor
+	* lib/App/Command.pm.in
+	(execute): remove subprocess execution
+	- retain shared logger and request state
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(fetch_api): rename fetch_cli_api
+	- remove CLI-specific constructor argument
+	(jmespath_mapping): remove
+	* lib/App/FargateStack.pm.in, lib/App/FargateStack/Init.pm.in
+	- remove unused imports
+
+	[docs]:
+	* README.md: generated
+	* README.md.in, README.md, lib/App/FargateStack/Pod.pm.in
+	- document native AWS clients
+	* README-HACKING.md: generated
+	* README-HACKING.md.in, README-HACKING.md
+	- identify optional AWS CLI tooling
+
+	[tests]:
+	* test-requires: +Class::Access::Fast
+	* t/native-runtime.t: new
+	- cover adapter factory and removal of CLI entry points
+
 Tue Dec 22 10:39:10 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-16]: native S3
