@@ -445,7 +445,7 @@ sub check_ecr_access {
 
   my $ecr = new_client( 'App::ECR', $opt );
 
-  my ( $ok, $repos, $err ) = try_aws( sub { $ecr->command( 'describe-repositories' => [ '--max-results' => '1' ] ) } );
+  my ( $ok, $repos, $err ) = try_aws( sub { $ecr->describe_repositories } );
 
   if ( !$ok ) {
     return row_warn( 'ECR', 'Cannot describe repositories; image validation may fail' );

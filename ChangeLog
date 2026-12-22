@@ -1,5 +1,22 @@
 Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-4]: native ECR
+
+	[code]:
+	* requires: +Amazon::API::ECR
+	* cpanfile: generated
+	* lib/App/ECR.pm.in
+	(_api): initialize and reuse Amazon::API::ECR client
+	(_request): preserve check_result() and select response fields
+	(describe_images): use native API
+	(describe_repositories): new
+	(get_latest_image): select latest tag in Perl
+	- preserve repository namespace
+	(validate_images): report underlying API errors
+	* lib/App/FargateStack/Checker.pm.in
+	(check_ecr_access): use native repository discovery
+	* t/ecr.t: new
+
 	[1.1.1-3]: native ECS
 
 	[code]:

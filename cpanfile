@@ -1,3 +1,4 @@
+requires "Amazon::API::ECR", "";
 requires "Amazon::API::ECS", "";
 requires "Amazon::API::STS", "1.43.90";
 requires "Amazon::Credentials", "2.0.1";
