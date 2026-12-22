@@ -1727,8 +1727,7 @@ inspect the deployment plan, and then apply it.
 ### Prerequisites
 
 - **AWS credentials** - configure a profile or use an IAM role. The AWS CLI
-  is not required for provisioning; the example image-publishing scripts
-  still use it.
+  is not required for provisioning or image publication.
 
 - Perl >= 5.16.3
 
@@ -3288,9 +3287,9 @@ No. While the framework is written in Perl, you do not need to be a
 Perl developer or even have Perl installed on your system to use it.
 
 The recommended way to use `App::FargateStack` is via its
-containerized version, which is invoked using the
-`app-FargateStack-docker` script.  This version bundles Perl and all
-its dependencies into a single Docker image. As long as you have
+containerized version, available as `rlauer/app-fargatestack:latest`.
+Run it directly with Docker, or use the `app-FargateStack-docker`
+wrapper. The image bundles Perl and its runtime dependencies. As long as you have
 Docker installed, you have everything you need.
 
 We chose Perl for its powerful text processing and system integration

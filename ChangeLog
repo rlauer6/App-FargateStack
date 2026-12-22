@@ -1,3 +1,34 @@
+Tue Dec 22 17:23:00 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-23]: Docker image organization
+
+	[docker]:
+	* docker/helloworld/: relocate HelloWorld image
+	* docker/http-test/: relocate Apache image
+	* docker/dev/Dockerfile: replace Dockerfile.dev
+	- CMB development environment
+	- mount developer checkout instead of cloning
+	* docker/entrypoint.sh: removed
+	* docker/cli/Dockerfile: new
+	- multistage installation from CPAN distribution
+	- app-fargatestack entrypoint
+	* docker/Makefile
+	- independent build contexts
+	- build and publish CLI and development images
+	* docker/.gitignore: ignore .cache/
+	* examples/http-test/: removed
+	* buildspec.yml (extra-files): remove duplicate HTTP example
+	* bin/app-FargateStack-docker.in, bin/app-FargateStack-checker-docker.in
+	- invoke container entrypoint with quoted arguments
+
+	[docs]:
+	* docker/README.md.in, docker/README.md
+	- document four images and publishing targets
+	* README-HACKING.md.in, README-HACKING.md
+	- update development and release workflow
+	* README.md.in, README.md, lib/App/FargateStack/Pod.pm.in
+	- document CLI image and native ECR publication
+
 Tue Dec 22 16:35:00 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-22]: native ECR image publication

@@ -13,8 +13,9 @@ IMAGES = \
 
 DOCKERHUB_USER ?= rlauer
 PROJECT        ?= app-fargatestack-dev
-IMAGE           = $(PROJECT)
-REPO            = $(DOCKERHUB_USER)/$(IMAGE)
+CLI_IMAGE       = app-fargatestack
+TARBALL        ?= ../App-FargateStack-$(shell cat ../VERSION).tar.gz
+CPAN_MIRROR    ?= https://cpan.openbedrock.net/orepan2
 
 .PHONY: all images install public check-env clean realclean FORCE
 all: README.md
@@ -25,7 +26,11 @@ images: $(IMAGES)
 # of a remote repository (the profile or region may have changed).
 install: $(addprefix .cache/,$(addsuffix .digest,$(IMAGES)))
 
-public: .cache/$(PROJECT).digest
+public: public-dev public-cli
+
+.PHONY: public-dev public-cli
+public-dev: .cache/$(PROJECT).digest
+public-cli: .cache/$(CLI_IMAGE).digest
 
 .cache:
 	$(NO_ECHO)mkdir -p $@
@@ -47,7 +52,7 @@ define build-image
 $(NO_ECHO)image=$$(basename "$@" .id); \
 trap 'rm -f "$@.tmp"' EXIT; \
 rm -f "$@.tmp"; \
-docker build -f "$<" -t "$$image:latest" --iidfile "$@.tmp" . 2>&1 | tee "build-$$image.log"; \
+docker build -f "$(or $(DOCKERFILE),$<)" $(BUILD_ARGS) -t "$$image:latest" --iidfile "$@.tmp" "$(or $(CONTEXT),$(dir $<))" 2>&1 | tee "build-$$image.log"; \
 test -s "$@.tmp"; \
 mv "$@.tmp" "$@"
 endef
@@ -69,8 +74,8 @@ endef
 ########################################################################
 
 HELLO_WORLD_DEPS = \
-    Dockerfile \
-    HelloWorld.pl
+    helloworld/Dockerfile \
+    helloworld/HelloWorld.pl
 
 .PHONY: helloworld
 helloworld: .cache/helloworld.id
@@ -83,9 +88,9 @@ helloworld: .cache/helloworld.id
 ########################################################################
 
 HTTP_TEST_DEPS = \
-    Dockerfile.apache \
-    000-default.conf \
-    apache2.conf
+    http-test/Dockerfile \
+    http-test/000-default.conf \
+    http-test/apache2.conf
 
 .PHONY: http-test
 http-test: .cache/http-test.id
@@ -107,22 +112,41 @@ http-test: .cache/http-test.id
 	mv "$@.tmp" "$@"
 
 ########################################################################
-# development image
+# development and CLI images
 ########################################################################
 
-.PHONY: $(PROJECT)
+.PHONY: $(PROJECT) $(CLI_IMAGE)
 $(PROJECT): .cache/$(PROJECT).id
+$(CLI_IMAGE): .cache/$(CLI_IMAGE).id
 
-.cache/$(PROJECT).id: Dockerfile.dev Makefile | .cache
+.cache/$(PROJECT).id: dev/Dockerfile Makefile | .cache
 	$(build-image)
 
-# Retain the existing Docker Hub repository and image tag convention.
+# The CLI build consumes a distribution, not the repository. Stage only
+# the two input files, so source, credentials and other build artifacts
+# never enter the Docker build context. Docker deals with layer caching.
+.cache/$(CLI_IMAGE).id: CONTEXT = .cache/cli
+.cache/$(CLI_IMAGE).id: DOCKERFILE = .cache/cli/Dockerfile
+.cache/$(PROJECT).id .cache/$(CLI_IMAGE).id: BUILD_ARGS = --build-arg CPAN_MIRROR="$(CPAN_MIRROR)"
+.cache/$(CLI_IMAGE).id: cli/Dockerfile $(TARBALL) Makefile FORCE | .cache
+	$(NO_ECHO)mkdir -p .cache/cli
+	$(NO_ECHO)cp "$<" .cache/cli/Dockerfile
+	$(NO_ECHO)cp "$(TARBALL)" .cache/cli/App-FargateStack.tar.gz
+	$(build-image)
+
+# Retain the existing dev image tag; publish the CLI as latest.
+.cache/$(PROJECT).digest: HUB_TAG = $(PROJECT)
+.cache/$(CLI_IMAGE).digest: HUB_TAG = latest
 .cache/$(PROJECT).digest: .cache/$(PROJECT).id FORCE | .cache
+.cache/$(CLI_IMAGE).digest: .cache/$(CLI_IMAGE).id FORCE | .cache
+.cache/$(PROJECT).digest .cache/$(CLI_IMAGE).digest:
 	$(NO_ECHO)trap 'rm -f "$@.tmp"' EXIT; \
+	image=$$(basename "$@" .digest); \
+	tag="$(HUB_TAG)"; \
+	repo="$(DOCKERHUB_USER)/$$image"; \
 	docker login -u "$(DOCKERHUB_USER)" --password-stdin < "$$HOME/.ssh/dockerhub.token"; \
-	docker tag "$(IMAGE):latest" "$(REPO):$(IMAGE)"; \
-	docker push "$(REPO):$(IMAGE)" 2>&1 | tee "$@.log"; \
-	tag=$(IMAGE); \
+	docker tag "$$image:latest" "$$repo:$$tag"; \
+	docker push "$$repo:$$tag" 2>&1 | tee "$@.log"; \
 	$(record-digest)
 
 ########################################################################

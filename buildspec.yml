@@ -18,11 +18,6 @@ extra-files:
   - share:
     - README.md
     - ChangeLog
-  - share/examples:
-    - examples/http-test/start-apache
-    - examples/http-test/000-default.conf
-    - examples/http-test/apache2.conf
-    - examples/http-test/Dockerfile
 resources:
   bugtracker:
     mailto: rclauer@gmail.com

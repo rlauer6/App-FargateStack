@@ -27,26 +27,23 @@ of fun learning as much about Fargate to build this project.  I love
 me some Fargate! If you need a reminder why checkout the white papers
 on the official [`App::FargateStack` website](https://app-fargatestack.tbcdevelopmentgroup.com).
 
-> This README will help you install all of the dependencies in order
-  to run and build `App-FargateStack`...but there is an easier way! If
-  you want to get a **ready-to-go** environment, pull
-  `app-fargatestack-dev` from DockerHub.
+For a ready-to-go development environment, build the
+`app-fargatestack-dev` image:
 
-```
-docker run --rm -it app-fargatestack-dev
-```
-
-This will put you in a Debian based container with the project already
-cloned. The `dev` branch is already checked out and updated. To test it
-out:
-
-```
-make && make install
-app-FargateStack --version
+```sh
+make -C docker app-fargatestack-dev
+docker run --rm -it --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp -v "$PWD:/work" app-fargatestack-dev
+make
 ```
 
-Fork the repo and hack away...if you still want to go your own
-way...read on.
+Run this from your App-FargateStack checkout. The container includes
+CMB and development tools; CMB installs project dependencies locally.
+Use a fresh checkout or remove a host-built `local/` first. There
+is no automatically cloned repository or checked-out branch.
+
+See [docker/README.md](docker/README.md) for more details, including
+the standalone CLI image.
 
 [Back to Table of Contents](#table-of-contents)
 
@@ -81,51 +78,35 @@ list may be incomplete):
 > Library names may differ on different distributions. The libraries
 > named above can be installed on Debian based distributions.
 
-Typically, I install Perl dependencies in my home directory
-to avoid overwriting system `perl` artifacts:
+Install CMB and the development tools, then build the project.
+CMB manages the project-local dependencies.
 
-```
-eval $(perl -I$HOME/lib/perl5 -Mlocal::lib=$HOME)
-curl -L https://cpanmin.us | perl - App::cpanminus
+```sh
+cpanm CPAN::Maker::Bootstrapper App::cpm Markdown::Render Perl::Tidy Perl::Critic
+make
 ```
 
-...then
-
-```
-for a in $(cat requires build-requires); do \
-  cpanm -n -v -l $HOME $a; \
-done
-```
+Use GNU Make 4.3 or newer.
 
 [Back to Table of Contents](#table-of-contents)
 
 ## AWS CLI
 
-The provisioning runtime uses native Perl AWS clients and does not require
-the AWS CLI. The example image-publishing scripts and Docker development
-recipes still use it. If you run those tools, visit the [AWS
-CLI installation page](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
-The following installation recipe is optional:
+The provisioning runtime and ECR image publication use native Perl AWS
+clients and do not require the AWS CLI. It is optional for independent
+AWS troubleshooting.
 
-```
-curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip" && \
-unzip awscliv2.zip && \
-./aws/install
-```
-
-Configure AWS credentials for the account you will use for building and
-testing `App::FargateStack`. The native clients use Amazon::Credentials.
+Configure AWS credentials for the account you will use to build and
+test App::FargateStack. The native clients use Amazon::Credentials.
 
 [Back to Table of Contents](#table-of-contents)
 
 ## Additional Dependencies for Building the Project
 
-> Note: these should be already listed in `build-requires`
-
-* [`Markdown::Render`](https://metacpan.org/pod/Markdown::Render) - provides `md-utils.pl`
-* [`CPAN::Maker`](https://metacpan.org/pod/CPAN::Maker) - provides `make-cpan-dist.pl`
-* [`Pod::Markedown`](https://metacpan.org/pod/Pod::Markdown)
-* [`Pod::Text`](https://metacpan.org/pod/Pod::Text)
+* [CPAN::Maker::Bootstrapper](https://metacpan.org/pod/CPAN::Maker::Bootstrapper) - CMB project build
+* [App::cpm](https://metacpan.org/pod/App::cpm) - local dependency installation
+* [Markdown::Render](https://metacpan.org/pod/Markdown::Render) - documentation generation
+* Perl::Tidy and Perl::Critic - formatting and linting
 
 [Back to Table of Contents](#table-of-contents)
 
@@ -164,9 +145,9 @@ For the most part you should never have to muck with these.
 
 ## `docker`
 
-The `docker` directory contains Dockefiles and a `Makefile` for
-creating the example images and the `app-fargatestack-dev`
-development image.
+The `docker` directory contains the Makefile and separate build
+contexts for the two smoke-test images, the development environment
+and the distributable CLI image.
 
 ## `lib/App`
 
@@ -275,7 +256,8 @@ with the AWS API and the module that is essentially the
   ```
 ## `t`
 
-This directory will hopefuly *someday* have some meaningful tests.
+This directory contains the unit and regression tests. Run `make test`.
+See [smoke-tests/README.md](smoke-tests/README.md) for live AWS tests.
 
 # Rolling the Next Version (primary maintainer only)
 
@@ -312,7 +294,7 @@ To create a new version of `App::FargateStack` follow these steps:
   ```
 * Update Dockerhub repo
   ```
-  cd git/app-fargatestack-website/docker
-  make clean && make public
+  cd ~/git/App-FargateStack
+  make -C docker public
   ```
   * Update *News* section of repo notes

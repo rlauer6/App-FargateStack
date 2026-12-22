@@ -1,15 +1,17 @@
 #!/bin/bash
 #-*- mode: sh; -*-
 
-if ! [ -e $HOME/.aws/credentials ]; then
-    echo "ERROR: no credentials file found!";
-    exit 1;
+if ! [ -e "$HOME/.aws/credentials" ]; then
+    echo "ERROR: no credentials file found!" >&2
+    exit 1
 fi
 
-docker run --rm -it \
-   --user $(id -u):$(id -g) \
-   -v $HOME/.aws:$HOME/.aws \
-   -e HOME=$HOME \
-   -e AWS_PROFILE="$AWS_PROFILE" \
-   app-fargatestack \
-   /bin/bash -c  "app-FargateStack-checker $*"
+exec docker run --rm -it \
+   --user "$(id -u):$(id -g)" \
+   -v "$HOME/.aws:/tmp/.aws:ro" \
+   -e HOME=/tmp \
+   -e AWS_PROFILE \
+   -e AWS_REGION \
+   -e AWS_DEFAULT_REGION \
+   --entrypoint perl app-fargatestack \
+   -MApp::FargateStack::Checker -e 'exit App::FargateStack::Checker->main' -- "$@"

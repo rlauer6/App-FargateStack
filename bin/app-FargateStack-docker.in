@@ -1,19 +1,21 @@
 #!/bin/bash
 #-*- mode: sh; -*-
 
-if ! [ -e $HOME/.aws/credentials ]; then
-    echo "ERROR: no credentials file found!";
-    exit 1;
+if ! [ -e "$HOME/.aws/credentials" ]; then
+    echo "ERROR: no credentials file found!" >&2
+    exit 1
 fi
 
-command=${1:-help};
-shift;
+if [ "$#" -eq 0 ]; then
+    set -- help
+fi
 
-docker run --rm -it \
-   --user $(id -u):$(id -g) \
-   -v $(pwd):/work \
-   -v $HOME/.aws:$HOME/.aws \
-   -e HOME=$HOME \
-   -e AWS_PROFILE="$AWS_PROFILE" \
-   app-fargatestack \
-   /bin/bash -c  "cd /work && app-FargateStack $command $*"
+exec docker run --rm -it \
+   --user "$(id -u):$(id -g)" \
+   -v "$PWD:/work" \
+   -v "$HOME/.aws:/tmp/.aws:ro" \
+   -e HOME=/tmp \
+   -e AWS_PROFILE \
+   -e AWS_REGION \
+   -e AWS_DEFAULT_REGION \
+   app-fargatestack "$@"

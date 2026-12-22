@@ -1,3 +1,4 @@
 *.digest
 *.id
 *.repo
+.cache/
