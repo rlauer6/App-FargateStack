@@ -109,12 +109,14 @@ sub get_task_subnets {
   # fetch ALB AZs
   my $elb = $self->fetch_elbv2;
 
-  my $az_names = $elb->describe_load_balancers(
-    arn   => $alb_arn,
-    query => 'LoadBalancers[].AvailabilityZones[].ZoneName',
-  );
+  my $alb = $elb->describe_load_balancer($alb_arn);
 
   $elb->check_result( message => 'ERROR: could not describe load balancer: [%s]', $alb_arn );
+
+  croak sprintf 'ERROR: load balancer [%s] not found', $alb_arn
+    if !$alb;
+
+  my $az_names = [ map { $_->{ZoneName} } @{ $alb->{AvailabilityZones} // [] } ];
 
   # fetch AZs of private subnets
   my $ec2 = $self->fetch_ec2;

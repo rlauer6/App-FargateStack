@@ -375,7 +375,7 @@ sub check_elbv2_permissions {
   my $elbv2 = new_client( 'App::ElbV2', $opt );
 
   my ( $ok, $lbs, $err )
-    = try_aws( sub { $elbv2->command( 'describe-load-balancers' => [ '--query' => 'LoadBalancers[].LoadBalancerArn' ] ) } );
+    = try_aws( sub { $elbv2->describe_load_balancers( query => 'LoadBalancers' ) } );
 
   if ( !$ok ) {
     return row_fail( 'ELBv2 perms', 'Cannot describe load balancers' );

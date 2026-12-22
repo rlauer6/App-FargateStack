@@ -6,7 +6,6 @@ use warnings;
 use Data::Dumper;
 use English qw(-no_match_vars);
 use List::Util qw(none any);
-use JSON;
 
 use App::FargateStack::Constants;
 use App::FargateStack::Builder::Utils qw(log_die);
@@ -81,12 +80,13 @@ sub attach_certificate {
     return;
   }
 
-  my $listener = $elb->describe_listeners( $alb_arn, 'Listeners[?Port == `443`]' );
+  my $port = $alb->{port} // 443;
+  my ($listener) = $elb->get_listener_by_port( $alb_arn, $port );
 
-  log_die( $self, 'ERROR: could not find a 443 listener for ALB: [%s]', $alb_arn )
-    if !$listener || !@{$listener};
+  log_die( $self, 'ERROR: could not find listener for ALB [%s] on port [%s]', $alb_arn, $port )
+    if !$listener;
 
-  my $listener_arn = $listener->[0]->{ListenerArn};
+  my $listener_arn = $listener->{ListenerArn};
 
   my $certificates = $elb->list_certificates($listener_arn);
 
@@ -130,6 +130,7 @@ sub fetch_listeners_by_port {
   my $elb = $self->get_elbv2;
 
   my $listeners = $elb->describe_listeners( $alb_arn, q{Listeners} );
+  $elb->check_result( message => 'ERROR: could not describe listeners for [%s]', $alb_arn );
 
   return $listeners ? map { ( $_->{Port} => $_ ) } @{$listeners} : ();
 }
@@ -146,7 +147,7 @@ sub create_listeners {
   my ( $alb_arn, $alb_type, $alb_port, $alb_redirect ) = @{ $config->{alb} }{qw(arn type port redirect_80)};
 
   if ( !defined $alb_redirect && $self->is_https ) {
-    $config->{arn}->{redirect_80} = $alb_redirect = $TRUE;
+    $config->{alb}->{redirect_80} = $alb_redirect = $TRUE;
   }
 
   if ( !$alb_arn ) {
@@ -167,7 +168,7 @@ sub create_listeners {
       { Type           => 'redirect',
         RedirectConfig => {
           Protocol   => 'HTTPS',
-          Port       => $alb_port,
+          Port       => sprintf( '%s', $alb_port ),
           StatusCode => 'HTTP_301'
         }
       }
@@ -180,9 +181,9 @@ sub create_listeners {
   my $needs_cert = $self->has_https_service;
 
   foreach my $port (@ports) {
-    $default_actions{$port} = encode_json( $default_actions{$port} );
+    my $https = $needs_cert && $port == $alb_port;
 
-    # create listener returns listener configuration (uses --query)
+    # create listener returns listener configuration
     if ( !$listeners_by_port{$port} ) {
       $self->log_warn( 'http-service: listener for port [%s] will be created...%s', $port, $dryrun );
 
@@ -191,7 +192,12 @@ sub create_listeners {
           sub {
             my ($dryrun) = @_;
 
-            return $dryrun ? 'arn:???' : $self->get_listeners_by_port( $alb_arn, $port );
+            return 'arn:???'
+              if $dryrun;
+
+            my ($listener) = $elb->get_listener_by_port( $alb_arn, $port );
+
+            return $listener ? $listener->{ListenerArn} : q{};
           }
         ]
       );
@@ -201,8 +207,8 @@ sub create_listeners {
           alb_arn         => $alb_arn,
           port            => $port,
           default_actions => $default_actions{$port},
-          query           => 'Listeners[0]',
-          $needs_cert ? ( certificate_arn => $config->{certificate_arn} ) : (),
+          protocol        => $https ? 'HTTPS' : 'HTTP',
+          $https ? ( certificate_arn => $config->{certificate_arn} ) : (),
         );
 
         $elb->check_result( message => 'ERROR: could not create listener for port: [%s]', $port );
@@ -213,8 +219,9 @@ sub create_listeners {
       $self->inc_existing_resources( listeners => [ $listeners_by_port{$port}->{ListenerArn} ] );
 
       # add certificate...https
-      if ( $needs_cert && !$dryrun ) {
+      if ( $https && !$dryrun ) {
         $elb->add_listener_certificate( $listeners_by_port{$port}->{ListenerArn}, $config->{certificate_arn} );
+        $elb->check_result( message => 'ERROR: could not add certificate to listener on port [%s]', $port );
       }
     }
   }
@@ -231,7 +238,7 @@ sub create_listeners {
       )
     );
 
-    my $rules = $elb->fetch_rules_by_domain( $domain, $listener->{ListenerArn} );
+    my $rules = $listener ? $elb->fetch_rules_by_domain( $domain, $listener->{ListenerArn} ) : [];
 
     $self->log_trace( sub { return Dumper( [ rules => $rules ] ); } );
 
@@ -241,7 +248,9 @@ sub create_listeners {
       next;
     }
 
-    $rules = $elb->describe_rules( $listener->{ListenerArn}, 'Rules' );
+    $rules = $listener ? $elb->describe_rules( $listener->{ListenerArn}, 'Rules' ) : [];
+    $elb->check_result( message => 'ERROR: could not describe rules on port [%s]', $port )
+      if $listener;
 
     # find next priority
     my @priorities
@@ -270,7 +279,7 @@ sub create_listeners {
     );
 
     if ( !$dryrun ) {
-      my $conditions = "Field=host-header,Values=$domain";
+      my $conditions = [ { Field => 'host-header', Values => [$domain] } ];
 
       $elb->create_rule(
         listener_arn   => $listener->{ListenerArn},
@@ -278,6 +287,7 @@ sub create_listeners {
         conditions     => $conditions,
         default_action => $default_actions{$port}
       );
+      $elb->check_result( message => 'ERROR: could not create listener rule on port [%s]', $port );
     }
   }
 
@@ -324,12 +334,12 @@ sub create_target_group {
       $health_check->{port}    //= $task->{container_port};
       $health_check->{path}    //= q{/};
 
-      $health_check->{interval_seconds} //= $DEFAULT_HEALTH_CHECK_INTERVAL;
-      $health_check->{timeout_seconds}  //= $DEFAULT_HEALTH_CHECK_TIMEOUT;
-      $health_check->{healthy_threshold_count}   = $DEFAULT_HEALTH_HEALTHY_CHECK_THRESHOLD;
-      $health_check->{unhealthy_threshold_count} = $DEFAULT_HEALTH_UNHEALTHY_CHECK_THRESHOLD;
+      $health_check->{interval_seconds}          //= $DEFAULT_HEALTH_CHECK_INTERVAL;
+      $health_check->{timeout_seconds}           //= $DEFAULT_HEALTH_CHECK_TIMEOUT;
+      $health_check->{healthy_threshold_count}   //= $DEFAULT_HEALTH_HEALTHY_CHECK_THRESHOLD;
+      $health_check->{unhealthy_threshold_count} //= $DEFAULT_HEALTH_UNHEALTHY_CHECK_THRESHOLD;
 
-      $health_check->{matcher} = '200';
+      $health_check->{matcher} //= '200';
     }
     else {
       log_die( $self, 'ERROR: health checks must be enabled' );
@@ -395,8 +405,11 @@ sub create_alb {
   # if we have defined one in the config, verify
   if ( my $alb_arn = $alb->{arn} ) {
 
-    my $alb_info = $elb->describe_load_balancer( $alb_arn, 'LoadBalancers[0]' );
+    my $alb_info = $elb->describe_load_balancer($alb_arn);
     $elb->check_result( message => 'ERROR: could not describe load balancer: [%s]', $alb_arn );
+
+    log_die( $self, 'ERROR: load balancer [%s] not found', $alb_arn )
+      if !$alb_info;
 
     $self->set_alb($alb_info);
 
@@ -459,11 +472,11 @@ sub create_alb {
     my $err = $EVAL_ERROR;
 
     if ( !$alb_arn || $err ) {
-      if ( $err =~ /no\salbs/xsm ) {
+      if ( $err =~ /no\salbs/xsmi ) {
         $self->log_error( 'http-service: no %s ALBs were found in this VPC...a new ALB will be created...%s',
           $alb_type, $dryrun );
       }
-      elsif ( $err =~ /more\sthan\sone/xsm ) {
+      elsif ( $err =~ /more\sthan\sone/xsmi ) {
         $self->log_die(
           'http-service: more than 1 %s ALBs were found...add the ARN to your configuration file or use the --create-alb option.',
           $alb_type
@@ -514,9 +527,7 @@ sub create_alb {
       # me may still need to attach Fargate's security group to this ALB
       # check to see if fargate's security group is already attached
 
-      my $query = sprintf 'LoadBalancers[?LoadBalancerArn == `%s`]|[0].SecurityGroups', $alb_arn;
-
-      my $alb_security_groups = $elb->describe_load_balancers( query => $query );
+      my $alb_security_groups = $is_valid_alb->{SecurityGroups};
 
       my $fargate_sg = $security_groups->{fargate}->{group_id} // 'not-provisioned-yet';
 
@@ -525,6 +536,7 @@ sub create_alb {
 
         if ( !$dryrun ) {
           $elb->set_security_groups( $alb_arn, @{$alb_security_groups}, $fargate_sg );
+          $elb->check_result( message => 'ERROR: could not set security groups for [%s]', $alb_arn );
         }
       }
       else {
@@ -571,9 +583,14 @@ sub create_alb {
 
     $elb->check_result( message => 'ERROR: could not create load balancer: [%s]', $alb_name );
 
-    $alb->{arn} = $alb_info->{LoadBalancers}->[0]->{LoadBalancerArn};
+    my ($created) = @{ $alb_info->{LoadBalancers} // [] };
 
-    $self->set_alb($alb_info);
+    log_die( $self, 'ERROR: no ARN returned for load balancer [%s]', $alb_name )
+      if !$created || !$created->{LoadBalancerArn};
+
+    $alb->{arn} = $created->{LoadBalancerArn};
+
+    $self->set_alb($created);
   }
 
   return;
@@ -671,7 +688,9 @@ sub create_alias {
 
   if ($alb_arn) {
 
-    my $alb = $elb->describe_load_balancer( $alb_arn, 'LoadBalancers[0]' );
+    my $alb = $elb->describe_load_balancer($alb_arn);
+
+    $elb->check_result( message => 'ERROR: could not describe load balancer [%s]', $alb_arn );
 
     ( $alb_dns_name, $alb_zone_id ) = @{$alb}{qw(DNSName CanonicalHostedZoneId)};
 

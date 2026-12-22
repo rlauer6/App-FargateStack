@@ -340,13 +340,15 @@ sub remove_listener_rules {
   my $domain = $config->{domain};
 
   my $listeners = $elb->describe_listeners( $alb_arn, 'Listeners' );
+  $elb->check_result( message => 'ERROR: could not describe listeners for [%s]', $alb_arn );
 
   foreach my $listener ( @{$listeners} ) {
     my $rules = $elb->describe_rules( $listener->{ListenerArn}, 'Rules' );
+    $elb->check_result( message => 'ERROR: could not describe rules for [%s]', $listener->{ListenerArn} );
 
     foreach my $rule ( @{$rules} ) {
       my $action     = $rule->{Actions}->[0];
-      my $conditions = $rule->{Conditions}->[0] || [];
+      my $conditions = $rule->{Conditions}->[0];
 
       next
         if !$conditions;
@@ -354,14 +356,18 @@ sub remove_listener_rules {
         if !$conditions->{Field};
       next
         if $conditions->{Field} ne 'host-header';
+      my $host_header = $conditions->{HostHeaderConfig} // {};
+      my $values      = $host_header->{Values} // $conditions->{Values} // [];
+
       next
-        if $conditions->{Values}->[0] ne $domain;
+        if !defined $values->[0] || $values->[0] ne $domain;
 
       $self->log_warn( 'removing App::FargateStack provisioned listener rule type: [%s] for port: [%s]...%s',
         $action->{Type}, $listener->{Port}, $dryrun );
 
       if ( !$dryrun ) {
         $elb->delete_rule( $rule->{RuleArn} );
+        $elb->check_result( message => 'ERROR: could not delete rule [%s]', $rule->{RuleArn} );
       }
 
       last;
@@ -1188,9 +1194,15 @@ sub alb_exists {
     if !$alb_arn;
 
   my $elbv2 = $self->fetch_elbv2;
-  $elbv2->describe_load_balancer($alb_arn);
+  my $alb   = $elbv2->describe_load_balancer($alb_arn);
 
-  return $elbv2->get_error =~ /notfound/xsmi ? $FALSE : $TRUE;
+  $elbv2->check_result(
+    message => 'ERROR: could not describe load balancer [%s]',
+    params  => [$alb_arn],
+    regexp  => qr/\bLoadBalancerNotFound(?:Exception)?\b/xsm,
+  );
+
+  return $alb ? $TRUE : $FALSE;
 }
 
 ########################################################################
@@ -1202,14 +1214,10 @@ sub wait_for_alb_delete {
 
   my $tries = $DEFAULT_ALB_MAX_TRIES;
 
-  my $elbv2 = $self->fetch_elbv2;
-
   while ( $tries-- > 0 ) {
-    my $result = $elbv2->describe_load_balancer($alb_arn);
+    return $TRUE
+      if !$self->alb_exists($alb_arn);
 
-    $self->log_debug( Dumper( [ result => $result ] ) );
-
-    return $TRUE if !$result && $elbv2->get_error =~ /notfound/xsmi;
     sleep $DEFAULT_ALB_POLL_SLEEP_TIME;
   }
 
@@ -1228,9 +1236,11 @@ sub is_our_alb {
   croak "usage: is_our_alb(port => port, alb-arn => alb-arn, target_group_arn => target-group-arn)\n"
     if !$alb_arn || !$target_group_arn;
 
-  my $tags = $elb->describe_tags( $alb_arn, 'TagDescriptions[].Tags[]' );
+  my $descriptions = $elb->describe_tags( $alb_arn, 'TagDescriptions' );
+  $elb->check_result( message => 'ERROR: could not describe tags for [%s]', $alb_arn );
 
-  my ($ours) = grep { $_->{Key} eq 'CreatedBy' && $_->{Value} eq 'FargateStack' } @{$tags};
+  my @tags = map { @{ $_->{Tags} // [] } } @{ $descriptions // [] };
+  my ($ours) = grep { $_->{Key} eq 'CreatedBy' && $_->{Value} eq 'FargateStack' } @tags;
 
   return $TRUE
     if $ours;
@@ -1243,7 +1253,7 @@ sub is_our_alb {
   # Check if its target group (if any) is our target group
   ######################################################################
 
-  my $result = $self->_listener_arn(
+  my $result = $self->_listener(
     elb     => $elb,
     alb_arn => $alb_arn,
     port    => $port
@@ -1251,12 +1261,12 @@ sub is_our_alb {
 
   my $listener_arn = $result->{ListenerArn};
 
-  $result = $elb->describe_rules( $result->{ListenerArn}, 'Rules[]' );
+  $result = $elb->describe_rules( $result->{ListenerArn}, 'Rules' );
   $elb->check_result( message => 'ERROR: could not describe rule for listener: [%s]', $listener_arn );
 
   my ($default) = grep { $_->{IsDefault} } @{$result};
 
-  my $default_tg_arn = $default->{Actions}->[0]->{TargetGroupArn};
+  my $default_tg_arn = $default ? $default->{Actions}->[0]->{TargetGroupArn} : undef;
 
   return $default_tg_arn && $default_tg_arn eq $target_group_arn;
 }
@@ -1269,18 +1279,12 @@ sub _listener {
   my ( $elb, $alb_arn, $port ) = @args{qw(elb alb_arn port)};
   $port //= '443';
 
-  my $result = $elb->describe_listeners( $alb_arn, sprintf 'Listeners[?Port == `%s`]', $port );
-
-  $elb->check_result(
-    { message => 'ERROR: could not describe listeners for: [%s] on port: [%s]',
-      params  => [ $alb_arn, $port ]
-    }
-  );
+  my ($listener) = $elb->get_listener_by_port( $alb_arn, $port );
 
   log_die( $self, 'elb: no listener found for port: [%s]', $port )
-    if !$result || !$result->[0];
+    if !$listener;
 
-  return $result->[0];
+  return $listener;
 }
 
 ########################################################################

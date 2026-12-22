@@ -51,8 +51,8 @@
 # ./lib/App/ElbV2.pm.in
 ./lib/App/ElbV2.pm: \
     ./lib/App/AWS.pm \
-    ./lib/App/Command.pm \
-    ./lib/App/EC2.pm
+    ./lib/App/AWS/Native.pm \
+    ./lib/App/Command.pm
 
 # ./lib/App/Events.pm.in
 ./lib/App/Events.pm: \

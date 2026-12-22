@@ -1,3 +1,45 @@
+Tue Dec 22 07:39:40 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-11]: native ELBv2
+
+	[code]:
+	* requires: +Amazon::API::ELBv2 1.43.103
+	* cpanfile: generated
+	* deps.mk: likewise
+	* lib/App/ElbV2.pm.in
+	(_api_class): new
+	- replace CLI operations with native requests
+	- remove cached load balancer responses
+	- remove security_groups accessor that conflicts with set_security_groups()
+	(describe_load_balancer): return a single load balancer
+	(_find_alb_of_type): select application load balancers in the configured VPC
+	(get_listener_by_port, fetch_rules_by_domain, find_alb_subnets): native response selection
+	(target_group_exists): distinguish missing target groups from API errors
+	(create_target_group, _create_health_check_options): native health check parameters
+	(create_listener): accept default actions or target group ARN
+	(format_tags): return native tag structures
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(attach_certificate, fetch_listeners_by_port): native listener lookup
+	(create_listeners): native actions and conditions
+	- use HTTP for redirect listener and HTTPS for application listener
+	- handle missing listeners in dry run
+	- correct redirect configuration key
+	(create_target_group): preserve configured health check values
+	(create_alb): native load balancer and security group selection
+	(create_alias): check load balancer discovery
+	* lib/App/FargateStack/Builder/Service.pm.in
+	(get_task_subnets): select availability zones from native response
+	* lib/App/FargateStack/Builder.pm.in
+	(remove_listener_rules): check discovery and deletion errors
+	(alb_exists, wait_for_alb_delete): distinguish missing ALB from API failure
+	(is_our_alb, _listener): native tag and listener selection
+	- correct listener lookup method
+	* lib/App/FargateStack/Checker.pm.in
+	(check_elbv2_permissions): native discovery
+
+	[tests]:
+	* t/elbv2.t: new
+
 Tue Dec 22 07:30:00 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-10]: native SQS and EventBridge

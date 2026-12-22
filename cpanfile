@@ -3,6 +3,7 @@ requires "Amazon::API::EC2", "1.43.103";
 requires "Amazon::API::ECR", "";
 requires "Amazon::API::ECS", "";
 requires "Amazon::API::EFS", "1.43.103";
+requires "Amazon::API::ELBv2", "1.43.103";
 requires "Amazon::API::EventBridge", "1.43.103";
 requires "Amazon::API::IAM", "1.43.103";
 requires "Amazon::API::SQS", "1.43.103";
