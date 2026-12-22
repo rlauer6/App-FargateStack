@@ -11,6 +11,7 @@ can be pushed to Amazon ECR. These images are used to test the
 - `make`
 - [`md-utils.pl`](https://github.com/rlauer6/markdown.git)
 - `docker`
+- `app-fargatestack` (for ECR publication)
 
 ## Markdown Utility
 
@@ -30,28 +31,39 @@ sudo cpanm -n -v Markdown::Render
 To build test images for use with `App::FargateStack`, this directory
 provides a `Makefile`.
 
-To build each image, you need an AWS profile with permissions to
-create, describe and push to ECR repositories.
+Building images locally does not require AWS credentials.
 
 ```sh
-AWS_PROFILE=my-profile make helloworld    # Build HelloWorld Docker image and its ECR repo
-AWS_PROFILE=my-profile make http-test     # Build HTTP test service and its ECR repo
+make helloworld    # Build HelloWorld Docker image
+make http-test     # Build HTTP test service
+make images        # Build both images
 
 ```
 You can also run `make` with no arguments to build only the README:
 
 ```sh
-AWS_PROFILE=my-profile make
+make
 ```
 
 @TOC_BACK@
 
 # Deploying the Test Images
 
-To deploy the images to your ECR repositories:
+To build and publish the images to ECR, use a profile with permissions to
+create, describe and push to ECR repositories, retrieve an authorization
+token and resolve the caller identity.
 
 ```sh
 AWS_PROFILE=my-profile make install
+```
+
+The Makefile invokes `app-fargatestack deploy-image`, which creates missing
+repositories and publishes the images without invoking the AWS CLI. It
+records the resulting digests in `.cache/`. You can also publish an image
+directly:
+
+```sh
+app-fargatestack --profile my-profile deploy-image helloworld:latest
 ```
 
 @TOC_BACK@

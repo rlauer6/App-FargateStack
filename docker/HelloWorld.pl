@@ -4,7 +4,7 @@ use strict;
 use warnings;
 
 use Log::Log4perl;
-use JSON qw(to_json);
+use JSON::PP;
 use Readonly;
 
 Readonly::Scalar our $TRUE => 1;
@@ -21,7 +21,7 @@ log4perl.appender.HelloWorld.layout.field.sub = %M{1}
 log4perl.appender.HelloWorld.layout.include_mdc = 1
 END_OF_CONF
 
-our $VERSION = '0.01';
+our $VERSION = '0.02';
 
 ########################################################################
 sub init_logger {
@@ -38,7 +38,7 @@ sub main {
 
   $logger->info('starting process...');
 
-  my $env = to_json( \%ENV );
+  my $env = encode_json( \%ENV );
 
   if ( $ENV{HAS_EFS_MOUNT} ) {
     my $filename = sprintf '%s/env.json', $ENV{HAS_EFS_MOUNT};

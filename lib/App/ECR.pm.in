@@ -34,6 +34,49 @@ sub describe_repositories {
 }
 
 ########################################################################
+sub describe_repository {
+########################################################################
+  my ( $self, $repository_name ) = @_;
+
+  return $self->_request( 'DescribeRepositories', { repositoryNames => [$repository_name] }, 'repositories', 0 );
+}
+
+########################################################################
+sub create_repository {
+########################################################################
+  my ( $self, $repository_name ) = @_;
+
+  return $self->_request( 'CreateRepository', { repositoryName => $repository_name }, 'repository' );
+}
+
+########################################################################
+sub get_authorization_data {
+########################################################################
+  my ($self) = @_;
+
+  # The native API can log response bodies at trace level. Never trace
+  # an authorization token or retain it in the adapter's last result.
+  my $level = $self->get_log_level;
+  $self->set_log_level('error');
+
+  my $data = $self->_request( 'GetAuthorizationToken', undef, 'authorizationData', 0 );
+
+  $self->set_log_level($level);
+  $self->set_last_result(q{});
+
+  return $data;
+}
+
+########################################################################
+sub describe_tagged_image {
+########################################################################
+  my ( $self, $repository_name, $tag ) = @_;
+
+  return $self->_request( 'DescribeImages', { repositoryName => $repository_name, imageIds => [ { imageTag => $tag } ] },
+    'imageDetails', 0 );
+}
+
+########################################################################
 sub get_latest_image {
 ########################################################################
   my ( $self, $repository_name ) = @_;

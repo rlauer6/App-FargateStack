@@ -1,0 +1,60 @@
+---
+account: 311974035819
+app:
+  name: lps-smoke-scheduled
+cluster:
+  arn: arn:aws:ecs:us-east-1:311974035819:cluster/lps-smoke-scheduled-cluster
+  name: lps-smoke-scheduled-cluster
+config_name: lps-smoke-scheduled.yml
+events_role:
+  arn: arn:aws:iam::311974035819:role/EventsLpsSmokeScheduledRole
+  name: EventsLpsSmokeScheduledRole
+  policy_name: EventsLpsSmokeScheduledPolicy
+id: 5e26a8ba755a10ee6e4ab958dc6dbd86
+last_updated: Tue Dec 22 12:13:34 2026
+log_group:
+  arn: arn:aws:logs:us-east-1:311974035819:log-group:/ecs/app-fargatestack/lps-smoke-scheduled
+  name: /ecs/app-fargatestack/lps-smoke-scheduled
+  retention_days: 14
+profile: sandbox
+region: us-east-1
+role:
+  arn: arn:aws:iam::311974035819:role/FargateLpsSmokeScheduledRole
+  name: FargateLpsSmokeScheduledRole
+  policy_name: FargateLpsSmokeScheduledPolicy
+route53:
+  profile: sandbox
+security_groups:
+  fargate:
+    group_id: sg-07a1ce099fa4829c3
+    group_name: lps-smoke-scheduled-sg
+subnets:
+  private:
+    - subnet-fe150fb5
+    - subnet-c0a6f0ff
+    - subnet-08b5e355
+    - subnet-7b675d1f
+  public:
+    - subnet-4e53692a
+    - subnet-7c160c37
+    - subnet-6980d634
+    - subnet-f7bceac8
+task_role:
+  arn: arn:aws:iam::311974035819:role/FargateLpsSmokeScheduledTaskRole
+  name: FargateLpsSmokeScheduledTaskRole
+  policy_name: FargateLpsSmokeScheduledTaskPolicy
+tasks:
+  lps-smoke-scheduled:
+    arn: arn:aws:ecs:us-east-1:311974035819:task-definition/lps-smoke-scheduled:1
+    cpu: 1024
+    environment:
+      RUN_ONCE: 1
+    family: lps-smoke-scheduled
+    image: helloworld:latest
+    image_digest: sha256:1f0800e62e34b429ec7473f9a9578ade15bf7ea7c0fcb69c4920a082caf31193
+    memory: 2048
+    name: lps-smoke-scheduled
+    schedule: 'cron(* * * * ? *)'
+    size: medium
+    type: task
+vpc_id: vpc-9526f0ee

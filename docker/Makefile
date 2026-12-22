@@ -1,94 +1,82 @@
 #-*- mode: makefile; -*-
 
 SHELL := /bin/bash
-.SHELLFLAGS := -ec
+.SHELLFLAGS := -e -o pipefail -c
 
-.PHONY: all check-env helloworld http-test images
+.DELETE_ON_ERROR:
 
-all: check-env README.md
+NO_ECHO ?= @
 
-images: helloworld http-test
+IMAGES = \
+    helloworld \
+    http-test
+
+DOCKERHUB_USER ?= rlauer
+PROJECT        ?= app-fargatestack-dev
+IMAGE           = $(PROJECT)
+REPO            = $(DOCKERHUB_USER)/$(IMAGE)
+
+.PHONY: all images install public check-env clean realclean FORCE
+all: README.md
+
+images: $(IMAGES)
+
+# Publish on every explicit install: a digest is a record, not a cache
+# of a remote repository (the profile or region may have changed).
+install: $(addprefix .cache/,$(addsuffix .digest,$(IMAGES)))
+
+public: .cache/$(PROJECT).digest
+
+.cache:
+	$(NO_ECHO)mkdir -p $@
 
 check-env:
-	@if [ -z "$$AWS_PROFILE" ]; then \
+	$(NO_ECHO)if [ -z "$$AWS_PROFILE" ]; then \
 	  echo "Environment variable AWS_PROFILE is not set" >&2; \
 	  exit 1; \
 	fi
 
 README.md: README.md.in
-	md-utils.pl $< > $@
-
-.PHONY: clean realclean
-
-clean:
-	rm -f README.md
-
-realclean:
-	rm -f *.repo *.id
-	for a in $$(docker images | grep helloworld | awk '{print $$1}'); do \
-	  docker rmi $$a; \
-	done;
-	for a in $$(docker images | grep http-test | awk '{print $$1}'); do \
-	  docker rmi $$a; \
-	done;
+	$(NO_ECHO)markdown-render $< > $@
 
 ########################################################################
-# pattern rules
+# common image build
 ########################################################################
 
-%.repo:
-	repo=$$(basename $@ .repo); \
-	tmpfile=$$(mktemp); \
-	aws ecr describe-repositories --profile $$AWS_PROFILE --repository $$repo 2>/dev/null > $$tmpfile; \
-	if ! [ -s $$tmpfile ]; then \
-	  aws ecr create-repository --repository $$repo --profile $$AWS_PROFILE > $@; \
-	else \
-	  [ -s $@ ] || mv $$tmpfile $@; \
-	fi; \
-	rm -f "$$tmpfile"
+define build-image
+$(NO_ECHO)image=$$(basename "$@" .id); \
+trap 'rm -f "$@.tmp"' EXIT; \
+rm -f "$@.tmp"; \
+docker build -f "$<" -t "$$image:latest" --iidfile "$@.tmp" . 2>&1 | tee "build-$$image.log"; \
+test -s "$@.tmp"; \
+mv "$@.tmp" "$@"
+endef
+
+# Docker Hub publication still uses the Docker push transcript.
+# Fail rather than recording a missing or malformed digest.
+define record-digest
+digest=$$(awk -v tag="$$tag:" '$$1 == tag && $$2 == "digest:" { print $$3 }' "$@.log"); \
+if [[ ! "$$digest" =~ ^sha256:[[:xdigit:]]{64}$$ ]]; then \
+  echo "ERROR: no valid digest for $$tag in $@.log" >&2; \
+  exit 1; \
+fi; \
+printf '%s\n' "$$digest" > "$@.tmp"; \
+mv "$@.tmp" "$@"
+endef
 
 ########################################################################
 # Hello World!
 ########################################################################
 
-HELLOWORLD_DEPS= \
+HELLO_WORLD_DEPS = \
     Dockerfile \
-    HelloWorld.pl \
-    helloworld.repo
+    HelloWorld.pl
 
-helloworld.id: $(HELLOWORLD_DEPS)
-	docker build -f $< . -t $$(basename $@ .id) 2>&1 | tee build-$$(basename $@ .id).log
-	grep 'Successfully built' build-$$(basename $@ .id).log | awk '{print $$3}' > $@
+.PHONY: helloworld
+helloworld: .cache/helloworld.id
 
-helloworld: helloworld.id
-
-########################################################################
-# development image
-########################################################################
-
-DOCKERHUB_USER = rlauer
-PROJECT        = app-fargatestack-dev
-IMAGE          = $(PROJECT)
-REPO           = $(DOCKERHUB_USER)/$(IMAGE)
-
-$(PROJECT): $(PROJECT).id
-
-$(PROJECT).id: Dockerfile.dev
-	docker build -f $< . -t $$(basename $@ .id) 2>&1 | tee build-$$(basename $@ .id).log
-	grep 'Successfully built' build-$$(basename $@ .id).log | awk '{print $$3}' > $@
-
-.PHONY: public
-
-public: $(PROJECT).digest
-
-$(PROJECT).digest: $(PROJECT).id
-	docker login -u $(DOCKERHUB_USER) --password-stdin < ~/.ssh/dockerhub.token
-	docker tag $(IMAGE):latest $(REPO):$(IMAGE); \
-<<<<<<< HEAD
-	docker push $(REPO):$(IMAGE) | tail -1 | tee | awk '{print $$3}' > $@
-=======
-	docker push $(REPO):$(IMAGE) | tee /dev/tty | tail -1 | awk '{print $$3}' > $@
->>>>>>> main
+.cache/helloworld.id: $(HELLO_WORLD_DEPS) Makefile | .cache
+	$(build-image)
 
 ########################################################################
 # HTTP service image
@@ -97,15 +85,58 @@ $(PROJECT).digest: $(PROJECT).id
 HTTP_TEST_DEPS = \
     Dockerfile.apache \
     000-default.conf \
-    apache2.conf \
-    http-test.repo
+    apache2.conf
 
-http-test: http-test.id
+.PHONY: http-test
+http-test: .cache/http-test.id
 
-http-test.id: $(HTTP_TEST_DEPS)
-	docker build -f $< . -t $$(basename $@ .id) 2>&1 | tee build-$$(basename $@ .id).log
-	grep 'Successfully built' build-$$(basename $@ .id).log | awk '{print $$3}' > $@
+.cache/http-test.id: $(HTTP_TEST_DEPS) Makefile | .cache
+	$(build-image)
 
-install: http-test.id helloworld.id
-	./deploy-to-ecr helloworld:latest | grep '^latest' | awk '{print $$3}' > helloworld.digest
-	./deploy-to-ecr http-test:latest | grep '^latest' | awk '{print $$3}' > http-test.digest
+########################################################################
+# ECR publication
+########################################################################
+
+# The CLI owns ECR discovery, authentication, publication and digest lookup.
+.cache/%.digest: .cache/%.id check-env | .cache
+	$(NO_ECHO)trap 'rm -f "$@.tmp"' EXIT; \
+	app-fargatestack --no-color --profile "$$AWS_PROFILE" \
+	  --region "$${AWS_REGION:-$${AWS_DEFAULT_REGION:-us-east-1}}" \
+	  deploy-image "$*:latest" > "$@.tmp" 2> >(tee "$@.log" >&2); \
+	test -s "$@.tmp"; \
+	mv "$@.tmp" "$@"
+
+########################################################################
+# development image
+########################################################################
+
+.PHONY: $(PROJECT)
+$(PROJECT): .cache/$(PROJECT).id
+
+.cache/$(PROJECT).id: Dockerfile.dev Makefile | .cache
+	$(build-image)
+
+# Retain the existing Docker Hub repository and image tag convention.
+.cache/$(PROJECT).digest: .cache/$(PROJECT).id FORCE | .cache
+	$(NO_ECHO)trap 'rm -f "$@.tmp"' EXIT; \
+	docker login -u "$(DOCKERHUB_USER)" --password-stdin < "$$HOME/.ssh/dockerhub.token"; \
+	docker tag "$(IMAGE):latest" "$(REPO):$(IMAGE)"; \
+	docker push "$(REPO):$(IMAGE)" 2>&1 | tee "$@.log"; \
+	tag=$(IMAGE); \
+	$(record-digest)
+
+########################################################################
+# cleanup
+########################################################################
+
+clean:
+	$(NO_ECHO)rm -f README.md
+
+realclean: clean
+	$(NO_ECHO)rm -rf .cache
+	$(NO_ECHO)docker info >/dev/null; \
+	for image in $(IMAGES); do \
+	  if docker image inspect "$$image:latest" >/dev/null 2>&1; then \
+	    docker image rm "$$image:latest"; \
+	  fi; \
+	done

@@ -34,19 +34,24 @@ sub init {
     $self->set_config_name( $self->get_config );
   }
 
-  if ( $self->get_history ) {
-    $self->fetch_option_defaults;
-  }
-
   my $cmd_spec = $self->commands->{$command};
 
   my $cmd_options = reftype($cmd_spec) eq 'ARRAY' ? $cmd_spec->[2] // {} : {};
+
+  if ( $self->get_history && !$cmd_options->{skip_history} ) {
+    $self->fetch_option_defaults;
+  }
 
   my ( $skip_init, $skip_config ) = @{$cmd_options}{qw(skip_init skip_config)};
 
   my $config = $skip_config ? {} : $self->_init_config;
 
   $self->set_config($config);
+
+  # Image publication is independent of stack history and honors AWS_REGION.
+  if ( $command eq 'deploy-image' && !$self->get_region && $ENV{AWS_REGION} ) {
+    $self->set_region( $ENV{AWS_REGION} );
+  }
 
   $self->_init_defaults($config);
 

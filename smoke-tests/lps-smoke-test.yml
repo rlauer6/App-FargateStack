@@ -1,0 +1,56 @@
+---
+account: 311974035819
+app:
+  name: lps-smoke-test
+cluster:
+  arn: arn:aws:ecs:us-east-1:311974035819:cluster/lps-smoke-test-cluster
+  name: lps-smoke-test-cluster
+config_name: lps-smoke-test.yml
+id: 60ec54bec349c5475f5c8d58ed200d53
+last_updated: Tue Dec 22 11:43:00 2026
+log_group:
+  arn: arn:aws:logs:us-east-1:311974035819:log-group:/ecs/app-fargatestack/lps-smoke-test
+  name: /ecs/app-fargatestack/lps-smoke-test
+  retention_days: 14
+profile: sandbox
+region: us-east-1
+role:
+  arn: arn:aws:iam::311974035819:role/FargateLpsSmokeTestRole
+  name: FargateLpsSmokeTestRole
+  policy_name: FargateLpsSmokeTestPolicy
+route53:
+  profile: sandbox
+security_groups:
+  fargate:
+    group_id: sg-041e4ebae5f8c770e
+    group_name: lps-smoke-test-sg
+subnets:
+  private:
+    - subnet-c0a6f0ff
+    - subnet-08b5e355
+    - subnet-fe150fb5
+    - subnet-7b675d1f
+  public:
+    - subnet-6980d634
+    - subnet-4e53692a
+    - subnet-f7bceac8
+    - subnet-7c160c37
+task_role:
+  arn: arn:aws:iam::311974035819:role/FargateLpsSmokeTestTaskRole
+  name: FargateLpsSmokeTestTaskRole
+  policy_name: FargateLpsSmokeTestTaskPolicy
+tasks:
+  lps-smoke-test:
+    arn: arn:aws:ecs:us-east-1:311974035819:task-definition/lps-smoke-test:12
+    command: /bin/false
+    cpu: 256
+    environment:
+      RUN_ONCE: 1
+    family: lps-smoke-test
+    image: helloworld:latest
+    image_digest: sha256:1f0800e62e34b429ec7473f9a9578ade15bf7ea7c0fcb69c4920a082caf31193
+    memory: 512
+    name: lps-smoke-test
+    size: tiny
+    type: task
+vpc_id: vpc-9526f0ee

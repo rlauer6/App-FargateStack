@@ -1,0 +1,55 @@
+---
+account: 311974035819
+alb:
+  create: true
+  name: lps-smoke-https-alb
+  port: 443
+  redirect_80: true
+  type: public
+app:
+  name: lps-smoke-https
+config_name: lps-smoke-https.yml
+domain: lps-smoke-https.treasurersbriefcase.com
+id: 03c0032d38cc05583d177dc02c300675
+last_updated: Tue Dec 22 14:49:09 2026
+profile: sandbox
+region: us-east-1
+role: {}
+route53:
+  profile: prod
+  zone_id: Z3ZZX1RBQJTYM
+security_groups: {}
+subnets:
+  private:
+    - subnet-08b5e355
+    - subnet-fe150fb5
+    - subnet-7b675d1f
+    - subnet-c0a6f0ff
+  public:
+    - subnet-f7bceac8
+    - subnet-4e53692a
+    - subnet-6980d634
+    - subnet-7c160c37
+task_role: {}
+tasks:
+  lps-smoke-https:
+    container_port: 80
+    cpu: 1024
+    family: lps-smoke-https
+    health_check:
+      enabled: true
+      healthy_threshold_count: 5
+      interval_seconds: 30
+      matcher: 200
+      path: /
+      port: 80
+      timeout_seconds: 5
+      unhealthy_threshold_count: 2
+    host_port: 80
+    image: http-test:latest
+    image_digest: sha256:65111f2af0e1a1b1e41bc2eb980b4654c0d2b1415bdc587c8e992a48c2d5c0af
+    memory: 2048
+    name: lps-smoke-https
+    size: medium
+    type: https
+vpc_id: vpc-9526f0ee

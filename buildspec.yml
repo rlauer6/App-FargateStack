@@ -20,7 +20,6 @@ extra-files:
     - ChangeLog
   - share/examples:
     - examples/http-test/start-apache
-    - examples/http-test/deploy-to-ecr
     - examples/http-test/000-default.conf
     - examples/http-test/apache2.conf
     - examples/http-test/Dockerfile

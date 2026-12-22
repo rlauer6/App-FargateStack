@@ -1,0 +1,36 @@
+---
+account: 311974035819
+app:
+  name: lps-smoke-daemon
+config_name: lps-smoke-daemon.yml
+id: c069eecbd4d4a555846c7a3a04a92c45
+last_updated: Tue Dec 22 12:43:17 2026
+profile: sandbox
+region: us-east-1
+role: {}
+route53:
+  profile: sandbox
+security_groups: {}
+subnets:
+  private:
+    - subnet-7b675d1f
+    - subnet-08b5e355
+    - subnet-c0a6f0ff
+    - subnet-fe150fb5
+  public:
+    - subnet-f7bceac8
+    - subnet-7c160c37
+    - subnet-6980d634
+    - subnet-4e53692a
+task_role: {}
+tasks:
+  lps-smoke-daemon:
+    cpu: 1024
+    family: lps-smoke-daemon
+    image: helloworld:latest
+    image_digest: sha256:1f0800e62e34b429ec7473f9a9578ade15bf7ea7c0fcb69c4920a082caf31193
+    memory: 2048
+    name: lps-smoke-daemon
+    size: medium
+    type: daemon
+vpc_id: vpc-9526f0ee

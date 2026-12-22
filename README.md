@@ -125,6 +125,7 @@ object-oriented use. As such, this section is intentionally omitted.
     delete-scheduled-task     task-name                    deletes all resources associated with a scheduled task (See Note 11)
     delete-daemon             task-name                    deletes all resources associated with a daemon  (See Note 11)
     delete-http-service       task-name                    deletes all resources associated with a http service  (See Note 11)
+    deploy-image              repository[:tag]             publish a local image to ECR
     deploy-service            task-name                    create a new service (see Note 4)
     destroy                                                removes all resources in your stack that were provisioned by App::FargateStack
     disable-scheduled-task    task-name                    disable a scheduled task
@@ -1008,6 +1009,24 @@ Emits YAML to STDOUT that includes:
 flow after reviewing the YAML.
 - For HTTP/HTTPS, `domain:` is required at creation time in this shorthand.
 - Always quote `schedule:...` to avoid shell interpretation of parentheses.
+
+### deploy-image
+
+    deploy-image repository[:tag]
+
+Publish a locally built Docker image to private ECR in the selected AWS
+account and region. The repository is created if it does not exist. The tag
+defaults to `latest`. No stack configuration or VPC is required; saved stack
+history is not used. Select credentials and region with `--profile` and
+`--region` or `AWS_PROFILE` and `AWS_REGION` (also `AWS_DEFAULT_REGION`).
+
+    docker build -t my-app:latest .
+    app-fargatestack --profile sandbox --region us-east-1 deploy-image my-app:latest
+
+Docker must be available locally. Progress is sent to stderr; stdout contains
+only the published ECR image digest. `--dryrun` resolves the destination
+account without creating a repository, logging in or pushing an image.
+The command does not build or deploy an ECS service.
 
 ### deploy-service
 

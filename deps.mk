@@ -87,6 +87,7 @@
     ./lib/App/FargateStack/CloudTrail.pm \
     ./lib/App/FargateStack/Constants.pm \
     ./lib/App/FargateStack/CreateStack.pm \
+    ./lib/App/FargateStack/Image.pm \
     ./lib/App/FargateStack/Init.pm \
     ./lib/App/FargateStack/Logs.pm \
     ./lib/App/FargateStack/Pod.pm \

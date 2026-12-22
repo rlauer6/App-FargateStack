@@ -1,3 +1,61 @@
+Tue Dec 22 16:35:00 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-22]: native ECR image publication
+	* buildspec.yml
+	(extra-files): examples/http-test/deploy-to-ecr
+	* examples/http-test/deploy-to-ecr: removed
+
+	[docker]:
+	* docker/bookworm-backports.list: removed
+	* docker/trixie-backports.list: removed
+	* docker/Makefile: use deploy-image for ECR publication
+	* docker/deploy-to-ecr: removed
+	* docker/README.md.in, docker/README.md
+	- document native publication and local build prerequisites
+	* docker/HelloWorld.pl
+	- use JSON::PP
+	- bump $VERSION
+	(main): encode_json
+	* docker/Dockerfile.apache
+	- multistage build
+	- simplified
+	- trixie:slim
+	* docker/Dockerfile
+	- trixie:slim
+	- multistage build
+	[smoke-tests]: new
+	* README.md
+	* lps-smoke-daemon.yml
+	* lps-smoke-http.yml
+	* lps-smoke-https.yml
+	* lps-smoke-scheduled.yml
+	* lps-smoke-test.yml
+	* smoke-test
+
+	[code]:
+	* deps.mk: generated
+	* lib/App/ECR.pm.in
+	(describe_repository, create_repository): scoped repository requests
+	(get_authorization_data): suppress token tracing and clear cached token
+	(describe_tagged_image): exact tag lookup
+	* lib/App/FargateStack/Image.pm.in: new
+	(cmd_deploy_image): publish local Docker image to ECR
+	- return digest on stdout
+	(_image_repository): create missing repository only
+	(_image_password): validate registry and decode authorization token
+	(_docker): execute Docker with password on stdin
+	* lib/App/FargateStack.pm.in (main): +deploy-image
+	* lib/App/FargateStack/Init.pm.in (init): skip stack history for image publication
+	- honor AWS_REGION
+
+	[docs]:
+	* README.md.in, README.md, lib/App/FargateStack/Pod.pm.in
+	- document deploy-image
+
+	[tests]:
+	* t/deploy-image.t: new
+	- cover native ECR operations, Docker errors, digest and config-free dispatch
+
 Tue Dec 22 14:30:00 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-21]: HTTPS certificate provisioning and recovery
