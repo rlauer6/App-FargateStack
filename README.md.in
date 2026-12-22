@@ -699,7 +699,7 @@ and `apply`. You provide the following arguments in order:
 
 - start-time
 
-    The starting time of the scheduled action as MM::HH (UTC).
+    The starting time of the scheduled action as MM:HH (UTC).
 
         Example: 00:18
 
@@ -2853,8 +2853,9 @@ Example:
       ...
       scheduled:
         business_hours:
-          start_time: 00:18
-          end_time: 00:02
+          start_time: "00:18"
+          end_time: "00:02"
+          days: MON-FRI
           min_capacity: 2/1
           max_capacity: 3/2
 
@@ -2866,9 +2867,9 @@ _Note: **start\_time** and **end\_time** are UTC_
     group (e.g., `business_hours`). Each group defines a time window and
     the capacity changes for that window.
 
-    - **start\_time** (Required): The time to scale up, in HH:MM
+    - **start\_time** (Required): The time to scale up, in MM:HH
     format (24-hour clock, UTC).
-    - **end\_time** (Required): The time to scale down, in HH:MM
+    - **end\_time** (Required): The time to scale down, in MM:HH
     format (24-hour clock, UTC).
     - **days** (Required): The days of the week for the schedule. Can
     be a range (e.g., `MON-FRI`) or comma-separated values.
@@ -2880,8 +2881,8 @@ _Note: **start\_time** and **end\_time** are UTC_
     `min_capacity`.
 
 The parser will generate two scheduled actions from this block: one to
-apply the "in" capacity at the `start_time` and one to apply the
-"out" capacity at the `end_time`.
+apply the scale-out capacity at the `start_time` and one to apply the
+scale-in capacity at the `end_time`.
 
 ## Example: Combined Metric and Scheduled Scaling
 
@@ -2900,10 +2901,10 @@ reactively scale based on CPU load at all times, but the capacity
           cpu: 75
     
           # Scheduled scaling actions to adjust the guardrails
-          schedule:
+          scheduled:
             business_hours:
-              start_time: "09:00"
-              end_time: "18:00"
+              start_time: "00:09"
+              end_time: "00:18"
               days: MON-FRI
               min_capacity: 2/1
               max_capacity: 10/2

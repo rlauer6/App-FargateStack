@@ -11,8 +11,8 @@
 # ./lib/App/ApplicationAutoscaling.pm.in
 ./lib/App/ApplicationAutoscaling.pm: \
     ./lib/App/AWS.pm \
-    ./lib/App/Command.pm \
-    ./lib/App/FargateStack/Constants.pm
+    ./lib/App/AWS/Native.pm \
+    ./lib/App/Command.pm
 
 # ./lib/App/CloudTrail.pm.in
 ./lib/App/CloudTrail.pm: \

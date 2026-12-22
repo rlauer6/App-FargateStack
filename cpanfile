@@ -1,4 +1,5 @@
 requires "Amazon::API::ACM", "1.43.103";
+requires "Amazon::API::ApplicationAutoScaling", "1.43.103";
 requires "Amazon::API::CloudWatchLogs", "1.43.103";
 requires "Amazon::API::EC2", "1.43.103";
 requires "Amazon::API::ECR", "";

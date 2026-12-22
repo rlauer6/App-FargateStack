@@ -1,3 +1,58 @@
+Tue Dec 22 08:58:02 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-13a]: autoscaling corrections
+
+	[code]:
+	* lib/App/ApplicationAutoscaling.pm.in
+	(register_scalable_target): rename singular
+	(describe_scalable_targets, describe_scaling_policies): scope by resource and dimension
+	* lib/App/FargateStack/Autoscaling.pm.in
+	(cmd_delete_scheduled_action): honor selected action
+	(cmd_add_scheduled_action): persist first schedule
+	* lib/App/FargateStack/AutoscalingConfig.pm.in
+	(parse_scaling_capacity): retain zero capacity
+	(_parse_scheduled_action): validate start and end times
+	* lib/App/FargateStack/Builder/Autoscaling.pm.in
+	(build_autoscaling): select scalable task types
+	(_build_autoscaling): register target before creating actions or policies
+	(register_scalable_target): new
+	- initialize schedule-only targets from desired count
+	- reconcile metric-only capacity with --force
+	- preserve capacity when schedules are configured
+	(create_autoscaling_policy): separate target registration
+	(plan_scheduled_actions): scope discovery and match exact action names
+	- validate maximum across existing and proposed actions
+	(build_scheduled_actions): apply planned changes only
+
+	[docs]:
+	* README.md.in, README.md: clarify MM:HH schedule format and examples
+
+	[tests]:
+	* t/autoscaling.t: cover target registration, capacity changes, schedule planning,
+	- task selection, CLI operations and time validation
+
+Tue Dec 22 08:38:33 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-13]: native Application Auto Scaling
+
+	[code]:
+	* requires: +Amazon::API::ApplicationAutoScaling 1.43.103
+	* cpanfile: generated
+	* deps.mk: likewise
+	* lib/App/ApplicationAutoscaling.pm.in
+	(_api_class): new
+	(register_scalable_targets, describe_scalable_targets): native requests
+	(put_scaling_policy, describe_scaling_policies, delete_scaling_policy): likewise
+	(put_scheduled_action, describe_scheduled_actions, delete_scheduled_action): likewise
+	- accept native policy and action structures
+	* lib/App/FargateStack/Builder/Autoscaling.pm.in
+	(create_autoscaling_policy): select scalable target from native response
+	- pass policy configuration as hash reference
+	(put_scheduled_action): pass scalable target action as hash reference
+
+	[tests]:
+	* t/autoscaling.t: new
+
 Tue Dec 22 08:22:51 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-12a]: Route53 discovery and deletion corrections
