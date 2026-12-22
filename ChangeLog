@@ -1,5 +1,34 @@
 Mon Dec 21 18:59:29 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-8]: native IAM
+
+	[code]:
+	* requires: +Amazon::API::IAM 1.43.103, URI::Escape
+	* cpanfile: generated
+	* deps.mk: likewise
+	* lib/App/IAM.pm.in
+	(_api_class): new
+	- compose native role
+	(_decode_document, _validate_response): decode policy documents
+	- replace CLI operations with native requests
+	- eliminate temporary policy files
+	(create_role, create_policy): return ARN for existing or new resources
+	(simulate_passrole): new
+	* lib/App/FargateStack/Builder/IAM.pm.in
+	(create_role, create_policy): distinguish missing resources from errors
+	- check policy deletion and save only after successful write
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(build_events_iam_role): check policy discovery errors
+	* lib/App/FargateStack/Builder.pm.in
+	(_delete_roles): skip undefined inline policy
+	* lib/App/FargateStack/Checker.pm.in
+	(check_service_linked_roles, _simulate_passrole_once): native IAM calls
+	(check_passrole): warn for empty simulation
+
+	[tests]:
+	* tests-requires: URI::Escape
+	* t/iam.t: new
+
 	[1.1.1-7a]: restore native log filtering pagination
 
 	[code]:

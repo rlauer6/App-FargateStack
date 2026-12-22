@@ -228,14 +228,14 @@ sub check_service_linked_roles {
   my @missing_adv;
 
   foreach my $r (@required) {
-    my ($ok) = try_aws( sub { $iam->command( 'get-role' => [ '--role-name' => $r ] ) } );
+    my ($ok) = try_aws( sub { $iam->role_exists($r) } );
     if ( !$ok ) {
       push @missing_req, $r;
     }
   }
 
   foreach my $r (@advisory) {
-    my ($ok) = try_aws( sub { $iam->command( 'get-role' => [ '--role-name' => $r ] ) } );
+    my ($ok) = try_aws( sub { $iam->role_exists($r) } );
     if ( !$ok ) {
       push @missing_adv, $r;
     }
@@ -521,7 +521,7 @@ sub check_passrole {
 
   foreach my $svc (@services) {
     my $result = eval { _simulate_passrole_once( $iam, $policy_source_arn, $role_arns, $svc ) };
-    if ( $EVAL_ERROR || !$result ) {
+    if ( $EVAL_ERROR || !$result || !@{$result} ) {
       # If org blocks simulation, warn rather than fail
       return row_warn( 'iam:PassRole', 'Simulation not permitted; verify PassRole manually' );
     }
@@ -603,22 +603,7 @@ sub _simulate_passrole_once {
 ########################################################################
   my ( $iam, $policy_source_arn, $resource_arns, $passed_to_service ) = @_;
 
-  # Build CLI JSON for --context-entries
-  my $context_json = sprintf
-    q|[{"ContextKeyName":"iam:PassedToService","ContextKeyValues":["%s"],"ContextKeyType":"string"}]|,
-    $passed_to_service;
-
-  # Ask for just the decision list
-  return $iam->command(
-    'simulate-principal-policy' => [
-      '--policy-source-arn' => $policy_source_arn,
-      '--action-names'      => 'iam:PassRole',
-      '--resource-arns'     => @{$resource_arns},
-      '--context-entries'   => $context_json,
-      '--query'             => 'EvaluationResults[].EvalDecision',
-      '--output'            => 'json',
-    ]
-  );
+  return $iam->simulate_passrole( $policy_source_arn, $resource_arns, $passed_to_service );
 }
 
 ########################################################################

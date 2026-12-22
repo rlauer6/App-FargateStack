@@ -211,6 +211,7 @@
 # ./lib/App/IAM.pm.in
 ./lib/App/IAM.pm: \
     ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm
 
 # ./lib/App/Logs.pm.in

@@ -255,6 +255,12 @@ sub build_events_iam_role {
 
   my $policy = $iam->get_role_policy( $role_name, $policy_name );
 
+  $iam->check_result(
+    message => 'ERROR: could not get role policy [%s] for [%s]',
+    params  => [ $policy_name, $role_name ],
+    regexp  => qr/\bNoSuchEntity\b/xsmi
+  );
+
   my @statement = $self->add_events_policy();
 
   my $role_policy = {

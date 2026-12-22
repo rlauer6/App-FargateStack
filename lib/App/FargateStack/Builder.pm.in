@@ -877,12 +877,14 @@ sub _delete_roles {
       $self->log_warn( 'iam: role: [%s] and policy: [%s] will be deleted...%s', $role_name, $policy_name, $dryrun );
 
       if ( !$dryrun ) {
-        $iam->delete_role_policy( $role_name, $policy_name );
-        $iam->check_result(
-          message => 'ERROR: could not delete role policy: [%s]',
-          params  => [$policy_name],
-          regexp  => qr/nosuchentity/xsmi
-        );
+        if ($policy_name) {
+          $iam->delete_role_policy( $role_name, $policy_name );
+          $iam->check_result(
+            message => 'ERROR: could not delete role policy: [%s]',
+            params  => [$policy_name],
+            regexp  => qr/nosuchentity/xsmi
+          );
+        }
 
         delete $role->{policy_name};
 

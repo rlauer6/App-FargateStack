@@ -1,2 +1,3 @@
 JSON 4.12
 Role::Tiny::With 2.002005
+URI::Escape 5.40

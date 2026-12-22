@@ -2,6 +2,7 @@ Amazon::API::CloudWatchLogs 1.43.103
 Amazon::API::EC2 1.43.103
 Amazon::API::ECR 
 Amazon::API::ECS 
+Amazon::API::IAM 1.43.103
 Amazon::API::STS 1.43.90
 Amazon::Credentials 2.0.1
 CLI::Simple 2.1.0
@@ -17,4 +18,5 @@ Role::Tiny 2.002004
 Sub::Util 1.70
 Text::ASCIITable::EasyTable 1.006
 Text::Diff 
+URI::Escape 0
 YAML 1.31

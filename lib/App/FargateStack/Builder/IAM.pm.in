@@ -86,7 +86,7 @@ sub create_policy {
   $iam->check_result(
     message => 'ERROR: could not get role policy: [%s] for role [%s]',
     params  => [ $policy_name, $role_name ],
-    regexp  => qr/cannot\sbe\sfound/xsmi
+    regexp  => qr/\bNoSuchEntity\b/xsmi
   );
 
   $self->log_trace(
@@ -153,6 +153,11 @@ sub create_policy {
   if ( $policy_exists == -1 ) {
     $self->log_warn( 'iam: deleting policy [%s] for role [%s]...', $policy_name, $role_name );
     $iam->delete_role_policy( $role_name, $policy_name );
+    $iam->check_result(
+      message => 'ERROR: could not delete role policy [%s]',
+      params  => [$policy_name],
+      regexp  => qr/\bNoSuchEntity\b/xsmi
+    );
   }
 
   $self->log_trace( sub { return Dumper( [ 'iam:policy' => $role_policy ] ); } );
@@ -165,13 +170,13 @@ sub create_policy {
     policy      => $role_policy
   );
 
-  $self->save_policy( $policy_name, $role_policy );
-
   $iam->check_result(
     { message => "ERROR: could not create policy %s for %s\n%s",
       params  => [ $role_name, $policy_name, $iam->get_error ]
     }
   );
+
+  $self->save_policy( $policy_name, $role_policy );
 
   return;
 }
@@ -303,12 +308,20 @@ sub create_role {
     return { Role => { Arn => $role_config->{arn} } }
       if $role_config->{arn};
 
-    return $iam->role_exists($role_name);
+    my $result = $iam->role_exists($role_name);
+
+    $iam->check_result(
+      message => 'ERROR: could not inspect role [%s]',
+      params  => [$role_name],
+      regexp  => qr/\bNoSuchEntity\b/xsmi
+    );
+
+    return $result;
   };
 
   $self->log_trace( sub { return Dumper( [ role => $role ] ) } );
 
-  if ( $role->{Role}->{Arn} ) {
+  if ( $role && $role->{Role}->{Arn} ) {
     $self->log_info( 'iam: role: [%s] exists...%s', $role_name, $self->get_cache || 'skipping' );
 
     $self->inc_existing_resources( 'iam:role' => [ $role->{Role}->{Arn} ] );
