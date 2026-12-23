@@ -148,6 +148,28 @@ sub create_load_balancer {
 }
 
 ########################################################################
+sub describe_target_groups {
+########################################################################
+  my ( $self, $arn, $query ) = @_;
+
+  croak 'usage: describe_target_groups(alb-arn, [query])'
+    if !$arn;
+
+  return $self->_request( 'DescribeTargetGroups', { LoadBalancerArn => $arn }, $query );
+}
+
+########################################################################
+sub modify_listener_actions {
+########################################################################
+  my ( $self, $arn, $actions ) = @_;
+
+  croak 'usage: modify_listener_actions(listener-arn, actions)'
+    if !$arn || !$actions;
+
+  return $self->_request( 'ModifyListener', { ListenerArn => $arn, DefaultActions => $actions } );
+}
+
+########################################################################
 sub describe_listeners {
 ########################################################################
   my ( $self, $alb_arn, $query ) = @_;

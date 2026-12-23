@@ -2279,10 +2279,14 @@ Here is the full schema outline. All keys are optional unless otherwise noted:
     name:
     port:
     type:
+    retain:              # defaults to false
   app:
     name:             # required
     version:
-  certificate_arn:
+  certificate:
+    arn:
+    retain:              # defaults to true
+  certificate_arn:       # legacy certificate ARN
   cluster:
     arn:
     name:
@@ -2867,6 +2871,20 @@ within the polling window, run apply again to resume the existing
 certificate request. An issued certificate is required before creating
 the HTTPS listener on port 443.
 
+Certificates are retained by default. To request deletion of an unused
+certificate created by the current stack, configure:
+
+ certificate:
+   retain: false
+
+An existing certificate may be specified with C<certificate.arn>; legacy
+C<certificate_arn> fields remain supported. Newly provisioned certificates
+and ALBs are tagged C<CreatedBy=App::FargateStack:stack-name>. A tag identifying
+only the provisioning tool does not establish ownership. An external,
+unverified or in-use certificate is retained even when retention is disabled.
+Certificate associations on retained ALBs are preserved; such a certificate
+may remain in use and require separate administrative cleanup.
+
 =head2 Port and Listener Rules
 
 For external-facing apps, a separate listener on port 80 is
@@ -2978,7 +2996,25 @@ explicitly setting the ALB arn in the C<alb:> section of the
 configuration or pass C<--create-alb> when you run our plan and apply.
 
 If no ALB is found or you passed the C<--create-alb> option, a new ALB
-is provisioned. When creating a new ALB, C<app-FargateStack> will also
+is provisioned.
+
+An ALB owned by the current stack is eligible for deletion during teardown
+unless it is shared with other workloads or C<alb.retain> is true. Existing
+ALBs without a matching stack ownership tag are retained, including legacy
+ALBs tagged only C<CreatedBy=FargateStack>. To retain an owned ALB:
+
+ alb:
+   retain: true
+
+When retaining an ALB, the framework removes the current application's
+listener rules and replaces a default action forwarding solely to the
+current application's target group with a fixed 404 response, permitting
+target group removal without deleting the ALB. A rule referencing multiple
+applications' target groups requires manual reconciliation. A task security
+group still attached to a retained ALB is retained unless the framework can
+remove its own recorded attachment.
+
+When creating a new ALB, C<app-FargateStack> will also
 create the necessary listeners and listener rules for the ports you
 have configured.
 

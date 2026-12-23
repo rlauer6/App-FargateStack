@@ -167,6 +167,15 @@ sub respond {
     is_deeply $calls[-1]->[1]->{SecurityGroups}, ['sg-alb', 'sg-task'], 'group array';
   };
 
+  subtest 'retained ALB requests' => sub {
+    is_deeply $elb->describe_target_groups( 'arn:alb', 'TargetGroups' ), [$tg], 'list ALB target groups';
+    is_deeply $calls[-1], [ DescribeTargetGroups => { LoadBalancerArn => 'arn:alb' } ], 'native ALB target groups request';
+
+    my $actions = [{ Type => 'fixed-response', FixedResponseConfig => { StatusCode => '404' } }];
+    ok $elb->modify_listener_actions( 'arn:listener', $actions ), 'reset default action';
+    is_deeply $calls[-1], [ ModifyListener => { ListenerArn => 'arn:listener', DefaultActions => $actions } ], 'native listener request';
+  };
+
   subtest 'target groups' => sub {
     is_deeply $elb->target_group_exists('example'), $tg, 'existing group';
     is_deeply $calls[-1], [ DescribeTargetGroups => { Names => ['example'] } ], 'native names';

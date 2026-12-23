@@ -8,6 +8,7 @@ use English qw(-no_match_vars);
 use List::Util qw(none any);
 
 use App::FargateStack::Constants;
+use App::FargateStack::Ownership qw(owner_tag certificate_arn retain_resource);
 use App::FargateStack::Builder::Utils qw(log_die);
 
 use Role::Tiny;
@@ -95,7 +96,7 @@ sub attach_certificate {
 
   $self->log_trace( sub { return Dumper( [ certificates => $certificates ] ); } );
 
-  my $certificate_arn = $config->{tasks}->{ $self->get_http }->{certificate_arn} // $config->{certificate_arn};
+  my $certificate_arn = certificate_arn( $config, $config->{tasks}->{ $self->get_http } );
 
   if ($certificate_arn) {
     if ( any { $_ eq $certificate_arn } @{$certificates} ) {
@@ -158,7 +159,7 @@ sub create_listeners {
   my $service = $config->{tasks}->{ $self->get_http };
 
   my $target_group_arn = $service->{target_group_arn};
-  my $certificate_arn  = $service->{certificate_arn} // $config->{certificate_arn};
+  my $certificate_arn  = certificate_arn( $config, $service );
 
   my %listeners_by_port = $self->fetch_listeners_by_port($alb_arn);
 
@@ -402,6 +403,8 @@ sub create_alb {
   my $elb = $self->fetch_elbv2();
   my $ec2 = $self->fetch_ec2;
 
+  retain_resource( $alb, $FALSE );
+
   # if we have defined one in the config, verify
   if ( my $alb_arn = $alb->{arn} ) {
 
@@ -537,6 +540,7 @@ sub create_alb {
         if ( !$dryrun ) {
           $elb->set_security_groups( $alb_arn, @{$alb_security_groups}, $fargate_sg );
           $elb->check_result( message => 'ERROR: could not set security groups for [%s]', $alb_arn );
+          $alb->{attached_task_sg} = $fargate_sg;
         }
       }
       else {
@@ -578,7 +582,7 @@ sub create_alb {
       subnets         => $subnets,
       scheme          => $alb_type eq 'public' ? 'internet-facing' : 'internal',
       security_groups => [$alb_sg],
-      tags            => { CreatedBy => 'FargateStack' },
+      tags            => { CreatedBy => owner_tag($config) },
     );
 
     $elb->check_result( message => 'ERROR: could not create load balancer: [%s]', $alb_name );
@@ -588,7 +592,8 @@ sub create_alb {
     log_die( $self, 'ERROR: no ARN returned for load balancer [%s]', $alb_name )
       if !$created || !$created->{LoadBalancerArn};
 
-    $alb->{arn} = $created->{LoadBalancerArn};
+    $alb->{arn}   = $created->{LoadBalancerArn};
+    $alb->{owner} = owner_tag($config);
 
     $self->set_alb($created);
   }

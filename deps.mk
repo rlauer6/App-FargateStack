@@ -107,7 +107,8 @@
 # ./lib/App/FargateStack/Builder.pm.in
 ./lib/App/FargateStack/Builder.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
-    ./lib/App/FargateStack/Constants.pm
+    ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Ownership.pm
 
 # ./lib/App/FargateStack/Builder/Autoscaling.pm.in
 ./lib/App/FargateStack/Builder/Autoscaling.pm: \
@@ -117,7 +118,8 @@
 
 # ./lib/App/FargateStack/Builder/Certificate.pm.in
 ./lib/App/FargateStack/Builder/Certificate.pm: \
-    ./lib/App/FargateStack/Constants.pm
+    ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Ownership.pm
 
 # ./lib/App/FargateStack/Builder/Cluster.pm.in
 ./lib/App/FargateStack/Builder/Cluster.pm: \
@@ -136,7 +138,8 @@
 # ./lib/App/FargateStack/Builder/HTTPService.pm.in
 ./lib/App/FargateStack/Builder/HTTPService.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
-    ./lib/App/FargateStack/Constants.pm
+    ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Ownership.pm
 
 # ./lib/App/FargateStack/Builder/IAM.pm.in
 ./lib/App/FargateStack/Builder/IAM.pm: \

@@ -15,6 +15,7 @@ use Test::More;
 
     return bless {
       config => {
+        app => { name => 'test' },
         alb => { arn => 'arn:alb', create => 1 },
         tasks => { web => { type => 'http', target_group_arn => 'arn:target' } },
         security_groups => {
@@ -39,6 +40,7 @@ use Test::More;
 
   sub alb_exists { return shift->{exists}; }
   sub is_our_alb { return shift->{owned}; }
+  sub alb_is_shared { return shift->{shared}; }
   sub create_default { return 'test-alb-sg'; }
   sub fetch_ec2 { return shift; }
   sub fetch_elbv2 { return shift; }
@@ -127,7 +129,7 @@ subtest 'legacy and shared resources' => sub {
   my $builder = Local::Builder->new;
   $builder->{exists} = 0;
   $builder->_delete_http(0, 'web');
-  is_deeply $builder->{calls}, [[ revoke => 'sg-task', 'sg-alb' ], [ delete => 'sg-alb' ]], 'recover explicitly created legacy ALB';
+  is_deeply $builder->{calls}, [], 'legacy creation flag does not establish ownership';
 
   $builder = Local::Builder->new;
   $builder->{exists} = 0;
@@ -138,7 +140,18 @@ subtest 'legacy and shared resources' => sub {
   $builder = Local::Builder->new;
   $builder->{owned} = 0;
   $builder->_delete_http(0, 'web');
-  is_deeply $builder->{calls}, ['rules'], 'shared ALB retains its security group';
+  is_deeply $builder->{calls}, ['rules'], 'external ALB retains its security group';
+
+  $builder = Local::Builder->new;
+  $builder->{shared} = 1;
+  $builder->_delete_http(0, 'web');
+  is_deeply $builder->{calls}, ['rules'], 'owned shared ALB is retained';
+
+  $builder = Local::Builder->new;
+  $builder->{config}->{alb}->{retain} = 'true';
+  $builder->_delete_http(0, 'web');
+  is_deeply $builder->{calls}, ['rules'], 'explicit retention overrides ownership';
+  is $builder->{config}->{alb}->{arn}, 'arn:alb', 'retained ALB ARN available for reuse';
 };
 
 done_testing;

@@ -1,3 +1,50 @@
+Wed Dec 23 2026
+
+	[1.1.1-26]:
+
+	[code]:
+	* deps.mk: generated
+	* lib/App/FargateStack/Ownership.pm.in: new
+	- stack ownership tags and resource retention
+	* lib/App/ACM.pm.in
+	(request_certificate)
+	- accept tags
+	(list_tags_for_certificate): new
+	* lib/App/ElbV2.pm.in
+	(describe_target_groups, modify_listener_actions): new
+	* lib/App/FargateStack/Builder/Certificate.pm.in
+	(build_certificate, certificate_exists)
+	- support certificate configuration and tag new certificates
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(create_alb)
+	- tag new ALBs with stack ownership
+	(attach_certificate, create_listeners)
+	- use certificate configuration
+	* lib/App/FargateStack/Builder.pm.in
+	(_delete_certificate, _delete_http, is_our_alb, alb_is_shared, remove_listener_rules)
+	- retain certificates by default
+	(_delete_security_group)
+	- retain group still attached to retained ALB
+	(remove_certificate): removed unused implicit detachment
+	- preserve external and shared ALBs
+	- remove only current workload references from retained ALBs
+	* lib/App/FargateStack.pm.in
+	(cmd_destroy)
+	- update retention warning
+
+	[tests]:
+	* t/ownership.t: new
+	* t/resource-teardown.t: new
+	* t/acm-route53.t: test certificate ownership tag
+	* t/elbv2.t: test retained ALB requests
+	* t/http-teardown.t: test ALB retention and legacy ownership
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in: document ownership and retention
+	* examples/README.md.in: update teardown guidance
+	* examples/http/README.md.in: document ALB retention
+	* examples/https/README.md.in: document certificate retention
+
 Wed Dec 23 04:51:27 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-25]:

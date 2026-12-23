@@ -7,6 +7,7 @@ use Carp;
 use Time::HiRes qw(sleep);
 
 use App::FargateStack::Constants;
+use App::FargateStack::Ownership qw(owner_tag certificate_arn retain_resource);
 
 use Role::Tiny;
 
@@ -19,7 +20,9 @@ sub build_certificate {
 
   my $domain    = $config->{domain};
   my $saved_arn = $tasks->{$task_name}->{certificate_arn};
-  my $arn       = $saved_arn // $config->{certificate_arn};
+  my $arn       = certificate_arn( $config, $tasks->{$task_name} );
+
+  retain_resource( $config->{certificate} // {}, $TRUE );
 
   my $acm = $self->fetch_acm( domain => $domain );
 
@@ -51,18 +54,26 @@ sub build_certificate {
     if $dryrun;
 
   if ( !$arn ) {
-    $arn = $acm->request_certificate();
+    my $owner = owner_tag($config);
+
+    $arn = $acm->request_certificate( undef, undef, [ { Key => 'CreatedBy', Value => $owner } ] );
     $acm->check_result( message => 'ERROR: could not create certificate for: [%s]', $domain );
 
     croak sprintf 'ERROR: no certificate ARN returned for [%s]', $domain
       if !$arn;
+
+    $config->{certificate}->{owner} = $owner;
   }
 
   # Persist the ARN before waiting for validation.
+  my $previous = $config->{certificate}->{arn};
+  $config->{certificate}->{arn} = $arn;
   $tasks->{$task_name}->{certificate_arn} = $arn;
+  $config->{certificate_arn} = $arn
+    if exists $config->{certificate_arn};
 
   $self->update_config
-    if !$saved_arn || $saved_arn ne $arn;
+    if !$saved_arn || $saved_arn ne $arn || !$previous || $previous ne $arn;
 
   $self->_wait_for_certificate( $acm, $arn, $domain );
 
@@ -172,7 +183,7 @@ sub certificate_exists {
   $tasks  //= $config->{tasks};
   $domain //= $config->{domain} // $tasks->{$task_name}->{domain};
 
-  my $arn = $tasks->{$task_name}->{certificate_arn} // $config->{certificate_arn};
+  my $arn = certificate_arn( $config, $tasks->{$task_name} );
 
   my $certificates = $acm->list_certificates;
   $acm->check_result( message => 'ERROR: could not list certificates' );

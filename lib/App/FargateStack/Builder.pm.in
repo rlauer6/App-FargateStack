@@ -4,6 +4,7 @@ use strict;
 use warnings;
 
 use App::FargateStack::Constants;
+use App::FargateStack::Ownership qw(owner_tag has_owner_tag retain_resource certificate_arn arn_in_scope);
 use App::FargateStack::Builder::Utils qw(log_die confirm dmp);
 
 use CLI::Simple::Constants qw(:booleans);
@@ -330,48 +331,153 @@ sub configure_alb {
 }
 
 ########################################################################
+sub _rule_targets {
+########################################################################
+  my ($rule) = @_;
+
+  my @targets;
+  foreach my $action ( @{ $rule->{Actions} // [] } ) {
+    push @targets, $action->{TargetGroupArn}
+      if $action->{TargetGroupArn};
+
+    push @targets, map { $_->{TargetGroupArn} // () } @{ ( $action->{ForwardConfig} // {} )->{TargetGroups} // [] };
+  }
+
+  return uniq @targets;
+}
+
+########################################################################
+sub _rule_matches_domain {
+########################################################################
+  my ( $rule, $domain ) = @_;
+
+  my $conditions = $rule->{Conditions} // [];
+
+  return
+    if @{$conditions} != 1 || ( $conditions->[0]->{Field} // q{} ) ne 'host-header';
+
+  my $values = ( $conditions->[0]->{HostHeaderConfig} // {} )->{Values} // $conditions->[0]->{Values} // [];
+
+  return @{$values} == 1 && $values->[0] eq $domain;
+}
+
+########################################################################
+sub alb_is_shared {
+########################################################################
+  my ( $self, $arn, $target ) = @_;
+
+  my $elb    = $self->fetch_elbv2;
+  my $config = $self->get_config;
+  my $domain = $config->{domain};
+  my $port   = $config->{alb}->{port};
+
+  my $groups = $elb->describe_target_groups( $arn, 'TargetGroups' );
+  $elb->check_result( message => 'ERROR: could not describe target groups for [%s]', $arn );
+
+  croak 'ERROR: no target group inventory returned'
+    if ref($groups) ne 'ARRAY';
+
+  return $TRUE
+    if any { ( $_->{TargetGroupArn} // q{} ) ne $target } @{ $groups // [] };
+
+  my $listeners = $elb->describe_listeners( $arn, 'Listeners' );
+  $elb->check_result( message => 'ERROR: could not describe listeners for [%s]', $arn );
+
+  croak 'ERROR: no listener inventory returned'
+    if ref($listeners) ne 'ARRAY';
+
+  foreach my $listener ( @{ $listeners // [] } ) {
+    if ( $port && $listener->{Port} && $listener->{Port} != $port ) {
+      return $TRUE
+        if $listener->{Port} != 80 || !$config->{alb}->{redirect_80};
+    }
+
+    my $rules = $elb->describe_rules( $listener->{ListenerArn}, 'Rules' );
+    $elb->check_result( message => 'ERROR: could not describe rules for [%s]', $listener->{ListenerArn} );
+
+    croak 'ERROR: no listener rule inventory returned'
+      if ref($rules) ne 'ARRAY';
+
+    foreach my $rule ( @{ $rules // [] } ) {
+      my @targets = _rule_targets($rule);
+
+      return $TRUE
+        if any { $_ ne $target } @targets;
+
+      next
+        if $rule->{IsDefault};
+
+      return $TRUE
+        if !_rule_matches_domain( $rule, $domain );
+    }
+  }
+
+  return $FALSE;
+}
+
+########################################################################
 sub remove_listener_rules {
 ########################################################################
-  my ( $self, $alb_arn ) = @_;
+  my ( $self, $alb_arn, $target ) = @_;
 
   my ( $config, $dryrun ) = $self->common_args(qw(config dryrun));
 
-  my $elb = $self->get_elbv2;
-
+  my $elb    = $self->fetch_elbv2;
   my $domain = $config->{domain};
 
   my $listeners = $elb->describe_listeners( $alb_arn, 'Listeners' );
   $elb->check_result( message => 'ERROR: could not describe listeners for [%s]', $alb_arn );
 
-  foreach my $listener ( @{$listeners} ) {
+  croak 'ERROR: no listener inventory returned'
+    if ref($listeners) ne 'ARRAY';
+
+  foreach my $listener ( @{ $listeners // [] } ) {
     my $rules = $elb->describe_rules( $listener->{ListenerArn}, 'Rules' );
     $elb->check_result( message => 'ERROR: could not describe rules for [%s]', $listener->{ListenerArn} );
 
-    foreach my $rule ( @{$rules} ) {
-      my $action     = $rule->{Actions}->[0];
-      my $conditions = $rule->{Conditions}->[0];
+    croak 'ERROR: no listener rule inventory returned'
+      if ref($rules) ne 'ARRAY';
 
-      next
-        if !$conditions;
-      next
-        if !$conditions->{Field};
-      next
-        if $conditions->{Field} ne 'host-header';
-      my $host_header = $conditions->{HostHeaderConfig} // {};
-      my $values      = $host_header->{Values} // $conditions->{Values} // [];
+    foreach my $rule ( @{ $rules // [] } ) {
+      my @targets = _rule_targets($rule);
 
-      next
-        if !defined $values->[0] || $values->[0] ne $domain;
+      if ( $rule->{IsDefault} ) {
+        next
+          if !$target || !any { $_ eq $target } @targets;
 
-      $self->log_warn( 'removing App::FargateStack provisioned listener rule type: [%s] for port: [%s]...%s',
-        $action->{Type}, $listener->{Port}, $dryrun );
+        croak 'ERROR: target group is part of a shared default action; remove the reference before teardown'
+          if @targets != 1 || @{ $rule->{Actions} // [] } != 1 || ( $rule->{Actions}->[0]->{Type} // q{} ) ne 'forward';
+
+        $self->log_warn( 'elbv2: replacing default forward to [%s] with fixed 404...%s', $target, $dryrun );
+
+        if ( !$dryrun ) {
+          $elb->modify_listener_actions(
+            $listener->{ListenerArn},
+            [ { Type => 'fixed-response', FixedResponseConfig => { StatusCode => '404' } } ],
+          );
+          $elb->check_result( message => 'ERROR: could not reset listener [%s]', $listener->{ListenerArn} );
+        }
+
+        next;
+      }
+
+      if ( !_rule_matches_domain( $rule, $domain ) || any { $_ ne $target } @targets ) {
+        croak 'ERROR: target group is referenced by another listener rule; remove the reference before teardown'
+          if $target && any { $_ eq $target } @targets;
+
+        next;
+      }
+
+      # Remove only this domain's forwarding or redirect rule.
+      next
+        if !@targets && ( @{ $rule->{Actions} // [] } != 1 || ( $rule->{Actions}->[0]->{Type} // q{} ) ne 'redirect' );
+
+      $self->log_warn( 'elbv2: listener rule [%s] will be deleted...%s', $rule->{RuleArn}, $dryrun );
 
       if ( !$dryrun ) {
         $elb->delete_rule( $rule->{RuleArn} );
         $elb->check_result( message => 'ERROR: could not delete rule [%s]', $rule->{RuleArn} );
       }
-
-      last;
     }
   }
 
@@ -490,7 +596,7 @@ sub delete_task_resources {
   if ( $type =~ /^(?:https?)$/xsm ) {
     $self->_delete_http( $confirm_all, $task_name );
 
-    if ( $tasks->{$task_name}->{certificate_arn} || $config->{certificate_arn} ) {
+    if ( certificate_arn( $config, $tasks->{$task_name} ) ) {
       $self->_delete_certificate($task_name);
     }
   }
@@ -554,86 +660,84 @@ sub _delete_certificate {
 
   my $dryrun = $self->get_dryrun;
 
-  my $cert   = $self->certificate_exists( task_name => $task_name );
-  my $domain = $config->{domain} // $config->{tasks}->{$task_name}->{domain};
-
-  if ( !$cert ) {
-    $self->log_warn( 'acm: no certificate exists for domain: %s...skipping deletion', $domain );
-    return;
-  }
-
-  if ( ( $cert->{DomainName} // q{} ) ne $domain ) {
-    $self->log_warn( 'acm: configured certificate does not belong to domain [%s]...skipping deletion', $domain );
-    return;
-  }
-
-  $self->log_warn( 'acm: found a certificate for %s...will be deleted...%s', $domain, $dryrun );
-
-  $self->remove_certificate( $cert->{CertificateArn} );
+  my $task = $config->{tasks}->{$task_name};
+  my $arn  = certificate_arn( $config, $task );
 
   return
-    if $dryrun;
+    if !$arn;
 
-  my $acm = $self->fetch_acm;
+  if ( retain_resource( $config->{certificate} // {}, $TRUE ) ) {
+    $self->log_warn( 'acm: certificate [%s] retained by configuration...%s', $arn, $dryrun );
+    return;
+  }
 
-  my $arn = $cert->{CertificateArn};
+  if ( !arn_in_scope( $config, $arn, 'acm' ) ) {
+    $self->log_warn( 'acm: certificate [%s] outside stack account or region...retaining', $arn );
+    return;
+  }
 
-  $acm->delete_certificate($arn);
+  my $acm  = $self->fetch_acm;
+  my $cert = $acm->describe_certificate( $arn, 'Certificate' );
 
-  $acm->check_result(
-    { message => 'ERROR: could not delete certificate: %s for domain: %s',
-      params  => [ $arn, $domain ]
+  my $found = $acm->check_result(
+    message => 'ERROR: could not describe certificate [%s]',
+    params  => [$arn],
+    regexp  => qr/ResourceNotFoundException/xsm,
+  );
+
+  if ($found) {
+    croak sprintf 'ERROR: no certificate details for [%s]', $arn
+      if !$cert;
+
+    my $domain = $config->{domain} // $task->{domain};
+    if ( !$domain || ( $cert->{DomainName} // q{} ) ne $domain ) {
+      $self->log_warn( 'acm: certificate [%s] does not match stack domain...retaining', $arn );
+      return;
     }
-  );
 
-  $self->log_warn( 'acm: certificate for %s...has been deleted', $domain );
+    my $tags = $acm->list_tags_for_certificate($arn);
+    $acm->check_result( message => 'ERROR: could not list tags for certificate [%s]', $arn );
 
-  delete $config->{certificate_arn};
-  delete $config->{tasks}->{$task_name}->{certificate_arn};
+    if ( !has_owner_tag( $config, $tags ) ) {
+      $self->log_warn( 'acm: certificate [%s] ownership cannot be established...retaining', $arn );
+      return;
+    }
 
-  return;
-}
+    if ( @{ $cert->{InUseBy} // [] } ) {
+      $self->log_warn( 'acm: certificate [%s] is still in use...retaining', $arn );
+      return;
+    }
 
-########################################################################
-sub remove_certificate {
-########################################################################
-  my ( $self, $cert_arn ) = @_;
+    $self->log_warn( 'acm: certificate [%s] will be deleted...%s', $arn, $dryrun );
 
-  my $dryrun = $self->get_dryrun;
-  my $config = $self->get_config;
+    return
+      if $dryrun;
 
-  my $elb = $self->fetch_elbv2;
+    $acm->delete_certificate($arn);
 
-  my ( $alb_arn, $alb_name ) = @{ $config->{alb} }{qw(arn name)};
+    my $deleted = $acm->check_result(
+      message => 'ERROR: could not delete certificate [%s]',
+      params  => [$arn],
+      regexp  => qr/ResourceInUseException|ResourceNotFoundException/xsm,
+    );
 
-  return
-    if !$alb_arn;
-
-  my $listener = $self->_listener(
-    elb     => $elb,
-    alb_arn => $alb_arn,
-    port    => '443'
-  );
-
-  my $listener_arn = $listener->{ListenerArn};
-
-  my $certificates = $elb->list_certificates($listener_arn);
-  $elb->check_result( message => 'ERROR: could not list certificates for: [%s]', $listener_arn );
-
-  if ( !$certificates || !@{$certificates} || none { $cert_arn eq $_ } @{$certificates} ) {
-    $self->log_warn( 'elb: certificate: [%s] is not associated with ALB...skipping removal', $cert_arn );
-    return;
+    if ( !$deleted && $acm->get_error =~ /ResourceInUseException/xsm ) {
+      $self->log_warn( 'acm: certificate [%s] is still in use...retaining', $arn );
+      return;
+    }
   }
-
-  $self->log_warn( 'elb: certificate: [%s] will be removed from listener...%s', $cert_arn, $dryrun );
+  else {
+    $self->log_warn( 'acm: certificate [%s] no longer exists', $arn );
+  }
 
   return
     if $dryrun;
 
-  $elb->remove_listener_certificates( $listener_arn, $cert_arn );
-  $elb->check_result( message => 'ERROR: could not remove certificate arn: [%s]', $cert_arn );
-
-  $self->log_warn( 'elb: certificate: [%s] has been removed from ALB: [%s]', $cert_arn, $alb_name );
+  delete @{$config->{certificate}}{qw(arn owner)};
+  delete $config->{certificate_arn}
+    if ( $config->{certificate_arn} // q{} ) eq $arn;
+  delete $task->{certificate_arn}
+    if ( $task->{certificate_arn} // q{} ) eq $arn;
 
   return;
 }
@@ -985,6 +1089,23 @@ sub _delete_security_group {
     return;
   }
 
+  my $alb_arn = ( $config->{alb} // {} )->{arn};
+
+  if ( !$dryrun && $alb_arn ) {
+    my $elb = $self->fetch_elbv2;
+    my $alb = $elb->describe_load_balancer($alb_arn);
+    $elb->check_result(
+      message => 'ERROR: could not describe ALB [%s]',
+      params  => [$alb_arn],
+      regexp  => qr/LoadBalancerNotFound/xsm,
+    );
+
+    if ( $alb && any { $_ eq $sg_id } @{ $alb->{SecurityGroups} // [] } ) {
+      $self->log_warn( 'ec2: security group [%s] is attached to retained ALB [%s]...retaining', $sg_id, $alb_arn );
+      return;
+    }
+  }
+
   my $confirmed = $confirm_all ? confirm( 'ec2: delete security_group: [%s]?', $sg_id ) : $TRUE;
 
   if ($confirmed) {
@@ -1083,13 +1204,9 @@ sub _delete_http {
   if ( !$alb_arn || !$self->alb_exists($alb_arn) ) {
     $self->log_warn( 'elbv2: ALB: [%s] no longer exists', $alb_arn // q{} );
 
-    # Recover older configurations only when creation was explicit and
-    # the recorded security group has the stack's generated name.
-    my $sg    = $security_groups->{alb} // {};
+    # Only recover a security group after a verified deletion was started.
     my $owned = $alb_config->{delete_pending}
-      || ( $alb_config->{create}
-      && ( $sg->{name} // $sg->{group_name} // q{} ) eq $self->create_default('alb-security-group-name') );
-
+      && ( $alb_config->{owner} // q{} ) eq owner_tag($config);
     if ($owned) {
       my $confirmed = $confirm_all ? confirm('elbv2: remove remaining ALB security group?') : $TRUE;
 
@@ -1102,6 +1219,8 @@ sub _delete_http {
     if ( !$dryrun ) {
       delete $alb_config->{arn};
       delete $alb_config->{delete_pending};
+      delete $alb_config->{owner};
+      delete $alb_config->{attached_task_sg};
     }
 
     return;
@@ -1119,21 +1238,37 @@ sub _delete_http {
   return
     if !$confirmed;
 
-  my $port       = $type eq 'https' ? '443' : '80';
-  my $is_our_alb = $alb_config->{delete_pending} || $self->is_our_alb(
-    port             => $port,
-    alb_arn          => $alb_arn,
-    target_group_arn => $target_group_arn,
-  );
+  my $owned = $self->is_our_alb( alb_arn => $alb_arn );
+  my $retain = retain_resource( $alb_config, $FALSE );
+  my $shared = $owned && !$retain && ( !$target_group_arn || $self->alb_is_shared( $alb_arn, $target_group_arn ) );
 
-  if ( !$is_our_alb ) {
-    $self->log_warn('elbv2: ALB was not provisioned by App::FargateStack...only deleting listener rules.');
+  if ( !$owned || $retain || $shared ) {
+    my $reason = !$owned ? 'ownership not established' : $retain ? 'retention enabled' : 'shared by other services';
+    $self->log_warn( 'elbv2: ALB [%s] retained (%s)', $alb_arn, $reason );
 
     $confirmed = $confirm_all ? confirm( 'elbv2: delete listener rules on ALB: [%s]?', $alb_arn ) : $TRUE;
 
     if ($confirmed) {
-      $self->log_warn( 'elbv2: listener rules for ALB: [%s] will be deleted...%s', $alb_arn, $dryrun );
-      $self->remove_listener_rules($alb_arn);
+      $self->remove_listener_rules( $alb_arn, $target_group_arn )
+        if $target_group_arn;
+
+      # Detach only a task security group we explicitly attached.
+      my $attached = $alb_config->{attached_task_sg};
+      if ( $attached && !$dryrun ) {
+        my $elb = $self->fetch_elbv2;
+        my $info = $elb->describe_load_balancer($alb_arn);
+        $elb->check_result( message => 'ERROR: could not describe ALB [%s]', $alb_arn );
+
+        my @groups = grep { $_ ne $attached } @{ $info->{SecurityGroups} // [] };
+
+        if ( @groups && @groups != @{ $info->{SecurityGroups} // [] } ) {
+          $elb->set_security_groups( $alb_arn, @groups );
+          $elb->check_result( message => 'ERROR: could not detach task security group from [%s]', $alb_arn );
+        }
+
+        delete $alb_config->{attached_task_sg}
+          if @groups;
+      }
     }
 
     return;
@@ -1150,6 +1285,7 @@ sub _delete_http {
     my $elbv2 = $self->fetch_elbv2;
 
     # Retain ownership and resource identifiers until cleanup completes.
+    $alb_config->{owner}          = owner_tag($config);
     $alb_config->{delete_pending} = $TRUE;
 
     $elbv2->delete_load_balancer($alb_arn);
@@ -1166,6 +1302,8 @@ sub _delete_http {
   if ( !$dryrun ) {
     delete $alb_config->{arn};
     delete $alb_config->{delete_pending};
+    delete $alb_config->{owner};
+    delete $alb_config->{attached_task_sg};
   }
 
   return;
@@ -1267,46 +1405,30 @@ sub is_our_alb {
 ########################################################################
   my ( $self, %args ) = @_;
 
-  my ( $port, $target_group_arn, $alb_arn ) = @args{qw(port target_group_arn alb_arn)};
+  my $arn = $args{alb_arn};
 
-  my $elb = $self->get_elbv2;
+  croak 'usage: is_our_alb(alb_arn => arn)'
+    if !$arn;
 
-  croak "usage: is_our_alb(port => port, alb-arn => alb-arn, target_group_arn => target-group-arn)\n"
-    if !$alb_arn || !$target_group_arn;
+  my $config = $self->get_config;
 
-  my $descriptions = $elb->describe_tags( $alb_arn, 'TagDescriptions' );
-  $elb->check_result( message => 'ERROR: could not describe tags for [%s]', $alb_arn );
+  return $FALSE
+    if !arn_in_scope( $config, $arn, 'elasticloadbalancing' );
+
+  my $elb = $self->fetch_elbv2;
+
+  my $info = $elb->describe_load_balancer($arn);
+  $elb->check_result( message => 'ERROR: could not describe ALB [%s]', $arn );
+
+  return $FALSE
+    if !$info || ( $config->{vpc_id} && ( $info->{VpcId} // q{} ) ne $config->{vpc_id} );
+
+  my $descriptions = $elb->describe_tags( $arn, 'TagDescriptions' );
+  $elb->check_result( message => 'ERROR: could not describe tags for [%s]', $arn );
 
   my @tags = map { @{ $_->{Tags} // [] } } @{ $descriptions // [] };
-  my ($ours) = grep { $_->{Key} eq 'CreatedBy' && $_->{Value} eq 'FargateStack' } @tags;
 
-  return $TRUE
-    if $ours;
-
-  ######################################################################
-  # Alternate way to determine if the ALB is ours...
-  ######################################################################
-  # Retrieve the listener rules for the appropriate listener (443=https, 80=http)
-  # Find the default listener rule
-  # Check if its target group (if any) is our target group
-  ######################################################################
-
-  my $result = $self->_listener(
-    elb     => $elb,
-    alb_arn => $alb_arn,
-    port    => $port
-  );
-
-  my $listener_arn = $result->{ListenerArn};
-
-  $result = $elb->describe_rules( $result->{ListenerArn}, 'Rules' );
-  $elb->check_result( message => 'ERROR: could not describe rule for listener: [%s]', $listener_arn );
-
-  my ($default) = grep { $_->{IsDefault} } @{$result};
-
-  my $default_tg_arn = $default ? $default->{Actions}->[0]->{TargetGroupArn} : undef;
-
-  return $default_tg_arn && $default_tg_arn eq $target_group_arn;
+  return has_owner_tag( $config, \@tags );
 }
 
 ########################################################################
