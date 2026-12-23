@@ -3,6 +3,7 @@ package App::FargateStack::Builder::HTTPService;
 use strict;
 use warnings;
 
+use Carp;
 use Data::Dumper;
 use English qw(-no_match_vars);
 use List::Util qw(none any);
@@ -560,10 +561,10 @@ sub create_alb {
       'http-service: no ALB defined in your configuration and no usable ALB found...an ALB will be created...%s', $dryrun );
   }
 
-  my $alb_sg   = $self->create_alb_security_group;
   my $alb_type = $self->is_https ? 'public' : 'private';
+  my $subnets  = $self->select_alb_subnets($alb_type);
 
-  my $subnets = [ @{ $self->get_subnets->{$alb_type} }[ ( 0, 1 ) ] ];
+  my $alb_sg = $self->create_alb_security_group;
 
   my $alb_name = $alb->{name} // $self->create_default('alb-name');
   $alb->{name} = $alb_name;
@@ -599,6 +600,58 @@ sub create_alb {
   }
 
   return;
+}
+
+########################################################################
+sub select_alb_subnets {
+########################################################################
+  my ( $self, $type ) = @_;
+
+  my $configured = $self->get_subnets;
+  my @ids        = @{ $configured->{$type} // [] };
+
+  croak sprintf 'ERROR: a new ALB requires two %s subnets in different Availability Zones', $type
+    if @ids < 2;
+
+  my @private = @{ $configured->{private} // [] };
+
+  croak 'ERROR: HTTP/HTTPS services require private task subnets'
+    if !@private;
+
+  my %requested = map { $_ => 1 } ( @ids, @private );
+
+  my $ec2 = $self->fetch_ec2;
+
+  my $result = $ec2->describe_subnets( { subnets => [ sort keys %requested ], query => 'Subnets' } );
+  $ec2->check_result( message => 'ERROR: could not describe ALB and task subnets' );
+
+  my %zones = map { $_->{SubnetId} => $_->{AvailabilityZone} } @{ $result // [] };
+
+  my %private_zones = map { $zones{$_} => 1 } grep { $zones{$_} } @private;
+
+  # Prefer ALB zones that can also host the service. Reuse the configured
+  # subnet order within each group.
+  my @preferred = grep { $zones{$_} && $private_zones{ $zones{$_} } } @ids;
+  my @other     = grep { $zones{$_} && !$private_zones{ $zones{$_} } } @ids;
+
+  croak 'ERROR: no private task subnet matches the proposed ALB Availability Zones'
+    if !@preferred;
+
+  my %seen;
+  my @selected;
+
+  foreach my $id ( @preferred, @other ) {
+    next if $seen{ $zones{$id} }++;
+
+    push @selected, $id;
+
+    last if @selected == 2;
+  }
+
+  croak sprintf 'ERROR: a new ALB requires two %s subnets in different Availability Zones', $type
+    if @selected < 2;
+
+  return \@selected;
 }
 
 ########################################################################

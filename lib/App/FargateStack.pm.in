@@ -437,15 +437,13 @@ sub cmd_run_task {
   if ( !$subnet_id ) {
     my @subnets = @{ $self->get_subnets->{private} // [] };
 
-    if ( !@subnets ) {
-      $self->log_warn('run-task: using public subnets is not recommended...');
-      @subnets = @{ $self->get_subnets->{public} // [] };
-    }
+    croak 'ERROR: no private subnet available; specify a public --subnet-id to opt in to public IP assignment'
+      if !@subnets;
 
     $subnet_id = $subnets[0];
   }
   elsif ( any { $subnet_id eq $_ } @{ $self->get_subnets->{public} // [] } ) {
-    $self->log_error( 'run-task: subnet-id: [%s] is in a public subnet...consider running your jobs in a private subnet',
+    $self->log_warn( 'run-task: subnet-id: [%s] is in a public subnet...consider running your jobs in a private subnet',
       $subnet_id );
     $is_public = $TRUE;
   }

@@ -1,4 +1,46 @@
 Wed Dec 23 2026
+	[1.1.1-30]:
+
+	[code]:
+	* lib/App/EC2.pm.in
+	(new)
+	- warn when selected private subnets have no detected NAT route
+	(categorize_subnets)
+	- classify subnets using explicit or main route tables
+	- ignore blackhole routes
+	* lib/App/FargateStack/Init.pm.in
+	(_init_ec2)
+	- preserve configured subnet selection regardless of caching
+	(_init_tasks, validate_task_subnets)
+	- validate placement according to workload type
+	* lib/App/FargateStack.pm.in
+	(cmd_run_task)
+	- require explicit public subnet selection
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(create_event_target)
+	- require private subnet for scheduled tasks
+	* lib/App/FargateStack/Builder/Service.pm.in
+	(get_service_subnets, get_task_subnets)
+	- support single-subnet daemons and reject invalid service placement
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(create_alb, select_alb_subnets)
+	- select ALB subnets in distinct Availability Zones
+	* lib/App/FargateStack/Checker.pm.in
+	(check_vpc_and_subnets, candidate_vpcs, check_alb_subnets, summarize_capabilities, check_fargate_env)
+	- distinguish task and ALB subnet requirements
+	(check_egress)
+	- report available endpoints in VPCs without NAT
+
+	[tests]:
+	* t/network-placement.t: new
+	* t/ec2.t: test main route table and endpoint-only selection
+	* t/checker.t: test subnet requirements and endpoint reporting
+	* t/task-exit-status.t: test explicit public subnet placement
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in, examples/README.md.in
+	- document subnet selection, workload requirements and connectivity warnings
+
 	[1.1.1-29]:
 
 	[code]:

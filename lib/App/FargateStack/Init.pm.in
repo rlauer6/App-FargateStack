@@ -136,49 +136,30 @@ sub _init_ec2 {
 
   my %options = (
     vpc_id => $config->{vpc_id},
-    ( $self->get_cache && $subnets ) ? ( subnets => $subnets ) : (),
+    ( $subnets && ( any { @{ $_ // [] } } values %{$subnets} ) ) ? ( subnets => $subnets ) : (),
     %{ $self->get_global_options },
   );
 
-  $self->log_trace( sub { return Dumper( [ options => \%options ] ); } );
+  $self->log_trace( sub { return Dumper( [ options => \%options ] ) } );
 
-  if ( $subnets && $self->get_cache ) {
-    $self->log_debug( 'init-ec2: reading subnets from config...%s', $self->get_cache );
+  if ( $options{subnets} ) {
+    $self->log_debug('init-ec2: using configured subnets');
   }
   else {
-    $self->log_debug('init-ec2: configuring VPC and subnets...');
+    $self->log_debug('init-ec2: configuring VPC and discovering subnets...');
   }
 
   my $ec2 = $self->fetch_ec2(%options);
 
   $subnets = $ec2->get_subnets;
 
-  $self->log_trace( sub { return Dumper( [ subnets => $subnets ] ) } );
-
   $self->set_subnets($subnets);
 
-  # make sure we have at least 2 subnets
-  foreach (qw(private public)) {
-    my $subnets = $subnets->{$_};
-    $self->log_debug( 'init-ec2: %d %s subnets detected.', scalar( @{$subnets} ), $_ );
-    next if $subnets && @{$subnets} > 1;
+  $config->{vpc_id}  = $ec2->get_vpc_id;
+  $config->{subnets} = $subnets;
 
-    log_die( $self, 'ERROR: you must specify at least 2 %s subnets', $_ );
-  }
-
-  $config->{vpc_id} = $ec2->get_vpc_id;
-
-  # if we find subnets in the config...always validate in case they
-  # got changed...
-  if ($subnets) {
-    $self->log_info('init-ec2: validating subnets...');
-    $ec2->validate_subnets($subnets);  # this will croak if any are not invalid
-  }
-  else {
-    my $subnets = $ec2->get_subnets;
-    $self->set_subnets($subnets);
-    $config->{subnets} = $subnets;
-  }
+  $self->log_info('init-ec2: validating subnets...');
+  $ec2->validate_subnets($subnets);
 
   $self->log_debug( sub { return Dumper( [ subnets => $subnets ] ) } );
 
@@ -230,23 +211,14 @@ sub _init_tasks {
 
   $self->set_http($http_service);
 
-  ######################################################################
-  # check: if http service defined must have 2 private subnets
-  ######################################################################
+  # Provisioning a scheduled task or service requires private placement.
+  # A stack containing only one-shot tasks may use explicitly selected public
+  # subnets at launch time.
+  if ( $self->command =~ /\A(?:plan|apply)\z/xsm ) {
+    $self->validate_task_subnets($tasks);
+  }
+
   if ($http_service) {
-
-    # check to make sure we have private subnets, we're not going to
-    # allow placing tasks in public subnets for HTTP services
-    if ( !$config->{subnets}->{private} || !@{ $config->{subnets}->{private} } ) {
-
-      my $err_msg = <<'END_OF_ERROR';
-ERROR: With a load balancer configured, tasks must run in private
-subnets. Provide at least two private subnets in different AZs, or
-remove the load balancer from this service.
-END_OF_ERROR
-      log_die( $self, $err_msg );
-    }
-
     $self->configure_alb();
 
     log_die( $self, "ERROR: when provisioning an http task, domain is required\n" )
@@ -273,6 +245,27 @@ END_OF_ERROR
   my $ecr = $self->fetch_ecr();
 
   $ecr->validate_images(@images);
+
+  return;
+}
+
+########################################################################
+sub validate_task_subnets {
+########################################################################
+  my ( $self, $tasks ) = @_;
+
+  my $subnets = $self->get_subnets;
+
+  return
+    if @{ $subnets->{private} // [] };
+
+  croak 'ERROR: scheduled tasks and services require at least one private subnet'
+    if any { ( $_->{type} // 'task' ) ne 'task' || $_->{schedule} } values %{$tasks};
+
+  croak 'ERROR: configure at least one private or public subnet for one-shot tasks'
+    if !@{ $subnets->{public} // [] };
+
+  $self->log_warn('init-tasks: no private subnets; run-task requires an explicit public --subnet-id');
 
   return;
 }

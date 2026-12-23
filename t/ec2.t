@@ -21,6 +21,7 @@ my %responses = (
       { SubnetId => 'subnet-public', AvailabilityZone => 'us-east-1a' },
       { SubnetId => 'subnet-private', AvailabilityZone => 'us-east-1b' },
       { SubnetId => 'subnet-isolated', AvailabilityZone => 'us-east-1b' },
+      { SubnetId => 'subnet-implicit', AvailabilityZone => 'us-east-1c' },
     ] },
   DescribeRouteTables => { RouteTables => [
       { RouteTableId => 'rtb-public',
@@ -136,7 +137,7 @@ my $error;
     } ], 'route table request';
 
     is_deeply $ec2->categorize_subnets, {
-      public => ['subnet-public'], private => ['subnet-private'], isolated => ['subnet-isolated']
+      public => ['subnet-public'], private => ['subnet-private'], isolated => [qw(subnet-implicit subnet-isolated)]
     }, 'subnet classification preserved';
     is_deeply $ec2->list_route_table_associations, [
       { RouteTableId => 'rtb-public', Associations => ['subnet-public'] },
@@ -161,8 +162,31 @@ my $error;
 
     my $deployment = App::EC2->new( profile => 'sandbox', region => 'us-east-1', vpc_id => 'vpc-test' );
     is_deeply $deployment->get_subnets, {
-      public => ['subnet-public'], private => ['subnet-private'], isolated => ['subnet-isolated']
+      public => ['subnet-public'], private => ['subnet-private'], isolated => [qw(subnet-implicit subnet-isolated)]
     }, 'normal constructor discovers deployment subnets';
+  };
+
+  subtest 'effective main route and endpoint-only selection' => sub {
+    my $tables = $responses{DescribeRouteTables}->{RouteTables};
+
+    local $tables->[2]->{Routes} = [ { DestinationCidrBlock => '0.0.0.0/0', GatewayId => 'igw-test', State => 'active' } ];
+
+    is_deeply $ec2->categorize_subnets->{public}, [qw(subnet-implicit subnet-isolated subnet-public)],
+      'implicit main association uses its route';
+
+    $tables->[2]->{Routes}->[0]->{State} = 'blackhole';
+
+    is_deeply $ec2->categorize_subnets->{isolated}, [qw(subnet-implicit subnet-isolated)],
+      'blackhole route does not imply egress';
+
+    my $selected = { private => ['subnet-isolated'] };
+    my $deployment = App::EC2->new( profile => 'sandbox', region => 'us-east-1',
+      vpc_id => 'vpc-test', subnets => $selected );
+
+    is_deeply $deployment->get_subnets, $selected, 'explicit endpoint-only subnet retained';
+    $deployment->validate_subnets($selected);
+    is_deeply $calls[-1], [ DescribeSubnets => { Filters => [ { Name => 'vpc-id', Values => ['vpc-test'] } ] } ],
+      'membership check scoped to selected VPC';
   };
 
   subtest 'security group lookups' => sub {

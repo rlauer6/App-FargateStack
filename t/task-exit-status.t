@@ -10,6 +10,7 @@ BEGIN {
 
 use App::FargateStack;
 use App::Logs;
+use English qw(-no_match_vars);
 use Test::More;
 
 {
@@ -38,8 +39,8 @@ use Test::More;
   }
 
   sub get_default_task_name { return 'smoke'; }
-  sub get_subnet_id         { return; }
-  sub get_subnets           { return { private => ['subnet-test'] }; }
+  sub get_subnet_id         { return shift->{subnet_id}; }
+  sub get_subnets           { return shift->{subnets} // { private => ['subnet-test'] }; }
   sub check_latest_image    { return; }
   sub get_wait              { return shift->{wait}; }
   sub get_task_timeout      { return shift->{timeout}; }
@@ -55,7 +56,9 @@ use Test::More;
   sub check_result          { return; }
 
   sub run_task {
-    my ($self) = @_;
+    my ( $self, %args ) = @_;
+
+    $self->{network} = $args{network_configuration};
 
     return $self->{launch}
       if exists $self->{launch};
@@ -141,6 +144,26 @@ subtest 'launch without waiting' => sub {
 
     ok !$ok, 'unsuccessful launch throws an exception';
   }
+};
+
+subtest 'public subnet requires explicit selection' => sub {
+  my $subnets = { public => ['subnet-public'], private => [] };
+  my $runner = Local::TaskRunner->new( wait => 0, subnets => $subnets );
+
+  eval { $runner->cmd_run_task; };
+
+  like $EVAL_ERROR, qr/no\sprivate\ssubnet/xsm, 'no automatic public fallback';
+  ok !exists $runner->{network}, 'task not launched';
+
+  $runner = Local::TaskRunner->new( wait => 0, subnets => $subnets, subnet_id => 'subnet-public' );
+
+  is $runner->cmd_run_task, 0, 'explicit public launch supported';
+  is $runner->{network}->{awsvpcConfiguration}->{assignPublicIp}, 'ENABLED', 'public IP explicitly enabled';
+
+  $runner = Local::TaskRunner->new( wait => 0 );
+
+  is $runner->cmd_run_task, 0, 'one private subnet sufficient';
+  is $runner->{network}->{awsvpcConfiguration}->{assignPublicIp}, 'DISABLED', 'private IP placement';
 };
 
 subtest 'main return status' => sub {

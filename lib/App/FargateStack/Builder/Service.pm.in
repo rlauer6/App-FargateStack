@@ -112,18 +112,12 @@ sub get_service_subnets {
   }
 
   # this is for tasks and services other than HTTP or HTTPS
-  my $subnets = $self->get_subnets->{private};
+  my @subnets = @{ $self->get_subnets->{private} // [] };
 
-  if ( !$subnets || !@{$subnets} ) {
-    if ( $subnets = $self->get_subnets->{public} ) {
-      $self->get_logger->warn('service: no private subnets! Using public subnets is not recommended.');
-    }
-    else {
-      croak sprintf "no subnets in %s found\n", $config->{vpc_id};
-    }
-  }
+  croak 'ERROR: services require at least one private subnet'
+    if !@subnets;
 
-  return @{$subnets}[ 0, 1 ];
+  return @subnets[ 0 .. ( $#subnets > 0 ? 1 : 0 ) ];
 }
 
 ########################################################################
@@ -148,12 +142,8 @@ sub get_task_subnets {
 
   my $private_subnets = $self->get_config->{subnets}->{private} // [];
 
-  # we should not be able to get here...since we check this on startup
-  if ( !$private_subnets || !@{$private_subnets} ) {
-    $self->log_error('ERROR: no private subnets available.');
-    $self->log_errror('App::FargateStack does not support placing tasks in a public subnets for HTTP services.');
-    exit 1;
-  }
+  croak 'ERROR: HTTP/HTTPS services require private subnets'
+    if !@{$private_subnets};
 
   my $result = $ec2->describe_subnets(
     { subnets => $private_subnets,
@@ -171,6 +161,9 @@ sub get_task_subnets {
 
   # Best practice: pick subnets whose AZs match the ALB's AZs, preserve order
   my @selected = grep {defined} @subnets_by_zone{ @{$az_names} };
+
+  croak 'ERROR: no configured private task subnet matches the ALB Availability Zones'
+    if !@selected;
 
   return @selected;
 }

@@ -68,50 +68,31 @@ sub new {
   my $subnets = $self->get_subnets;
   my $vpc_id  = $self->get_vpc_id;
 
-  # if the caller did not send any subnets, find all usable public and
-  # private subnets
-  if ( !$subnets ) {
-    my $result = $self->describe_subnets( $vpc_id, 'Subnets' );
-    $self->check_result( message => 'ERROR: could not describe subnets in [%s]', $vpc_id );
+  my $discovered = $self->categorize_subnets;
 
-    croak sprintf "ERROR: there are no subnets in %s\n", $vpc_id
-      if !@{ $result // [] };
+  if ( !$subnets || !any { @{ $_ // [] } } values %{$subnets} ) {
+    croak sprintf 'ERROR: there are no subnets in %s', $vpc_id
+      if !keys %{$discovered};
 
-    $subnets = $self->categorize_subnets;  # find private, public subnets
-    $self->set_subnets($subnets);
+    $self->set_subnets($discovered);
+
+    return $self;
   }
-  else {
-    my $usable_subnets = $self->categorize_subnets;
 
-    my @all_subnets = map { @{ $usable_subnets->{$_} || [] } } qw(public private);
+  # Explicit selections may include endpoint-only subnets.
+  my %nat_subnets = map { $_ => 1 } @{ $discovered->{private} // [] };
 
-    $self->get_logger->debug(
-      sub {
-        return Dumper(
-          [ all_subnets    => \@all_subnets,
-            usable_subnets => $usable_subnets,
-            subnets        => $subnets,
-          ]
-        );
-      }
-    );
-
-    my $warning = <<'END_OF_WARNING';
-WARNING: %s is not in the list of subnets with a route to the internet.
-
-Tasks in private subnets require either:
-- A NAT gateway (for general internet access), or
-- Properly configured VPC endpoints for ECR, S3, STS, Logs, etc.
-
-Without one of these, your task may fail to start or access required services.
+  my $warning = <<'END_OF_WARNING';
+WARNING: subnet [%s] has no detected IPv4 default route through a NAT gateway.
+Tasks may require VPC endpoints or other private connectivity for ECR, S3,
+SQS, CloudWatch Logs, Secrets Manager and other application dependencies.
+Run check-permissions to assess network readiness.
 END_OF_WARNING
 
-    foreach my $type (qw(public private)) {
-      foreach my $id ( @{ $subnets->{$type} || [] } ) {
-        next if any { $_ eq $id } @all_subnets;
-        $self->get_logger->warn( sprintf $warning, $id );
-      }
-    }
+  foreach my $id ( @{ $subnets->{private} // [] } ) {
+    next if $nat_subnets{$id};
+
+    $self->get_logger->warn( sprintf $warning, $id );
   }
 
   return $self;
@@ -350,31 +331,44 @@ sub categorize_subnets {
 
   my $result = $self->describe_route_tables( vpc_id => $vpc_id, query => 'RouteTables' );
 
+  my $inventory = $self->describe_subnets( $vpc_id, 'Subnets' );
+  $self->check_result( message => 'ERROR: could not describe subnets in [%s]', $vpc_id );
+
   my %subnets;
+  my %explicit;
+  my $main;
 
-  my @route_tables = @{ $result // [] };
-
-  foreach my $r (@route_tables) {
+  foreach my $r ( @{ $result // [] } ) {
     my $has_igw = any {
-           exists $_->{DestinationCidrBlock}
-        && $_->{DestinationCidrBlock} eq '0.0.0.0/0'
-        && exists $_->{GatewayId}
-        && $_->{GatewayId} =~ /^igw/xsm
+           ( $_->{State} // 'active' ) eq 'active'
+        && ( $_->{DestinationCidrBlock} // q{} ) eq '0.0.0.0/0'
+        && ( $_->{GatewayId} // q{} ) =~ /^igw-/xsm
     } @{ $r->{Routes} // [] };
 
     my $has_nat = any {
-           exists $_->{DestinationCidrBlock}
-        && $_->{DestinationCidrBlock} eq '0.0.0.0/0'
-        && exists $_->{NatGatewayId}
+           ( $_->{State} // 'active' ) eq 'active'
+        && ( $_->{DestinationCidrBlock} // q{} ) eq '0.0.0.0/0'
         && $_->{NatGatewayId}
     } @{ $r->{Routes} // [] };
 
     my $type = $has_igw ? 'public' : $has_nat ? 'private' : 'isolated';
 
     foreach my $a ( @{ $r->{Associations} // [] } ) {
-      next if !$a->{SubnetId};
-      push @{ $subnets{$type} }, $a->{SubnetId};
+      $main = $type
+        if $a->{Main};
+
+      $explicit{ $a->{SubnetId} } = $type
+        if $a->{SubnetId};
     }
+  }
+
+  foreach my $id ( sort map { $_->{SubnetId} } @{ $inventory // [] } ) {
+    my $type = $explicit{$id} // $main;
+
+    croak sprintf 'ERROR: no effective route table found for subnet [%s]', $id
+      if !defined $type;
+
+    push @{ $subnets{$type} }, $id;
   }
 
   return \%subnets;

@@ -132,20 +132,27 @@ subtest 'network evidence is scoped to candidate VPCs' => sub {
   my %network;
 
   $app->{subnets}->[1]->{VpcId} = 'vpc-two';
-  is App::FargateStack::Checker::check_vpc_and_subnets( $app, \%network )->{Status}, 'FAIL', 'AZs cannot span VPCs';
+  is App::FargateStack::Checker::check_vpc_and_subnets( $app, \%network )->{Status}, 'PASS', 'one AZ is sufficient for task candidates';
+  is App::FargateStack::Checker::check_alb_subnets( $app, \%network )->{Status}, 'WARN', 'ALB AZs cannot span VPCs';
 
   $app->{subnets}->[1]->{VpcId} = 'vpc-one';
   is App::FargateStack::Checker::check_vpc_and_subnets( $app, \%network )->{Status}, 'PASS', 'two AZs in one VPC';
+  is App::FargateStack::Checker::check_alb_subnets( $app, \%network )->{Status}, 'PASS', 'ALB candidate found';
 
   $app->{nat}->[0]->{VpcId} = 'vpc-two';
   is App::FargateStack::Checker::check_egress( $app, \%network )->{Status}, 'FAIL', 'NAT in other VPC does not pass';
 
   $app->{endpoints} = [
     map { { VpcId => 'vpc-one', ServiceName => "com.amazonaws.us-east-1.$_", State => 'available' } }
-    qw(ecr.api ecr.dkr logs s3 secretsmanager)
+    qw(ecr.api ecr.dkr logs s3 sqs secretsmanager)
   ];
 
-  is App::FargateStack::Checker::check_egress( $app, \%network )->{Status}, 'PASS', 'common endpoints in one candidate VPC';
+  my $egress = App::FargateStack::Checker::check_egress( $app, \%network );
+
+  is $egress->{Status}, 'PASS', 'common endpoints in one candidate VPC';
+  like $egress->{Detail}, qr/No\savailable\sNAT\sgateway.*vpc-one/xsm, 'no NAT diagnostic';
+  like $egress->{Detail}, qr/available\sVPC\sendpoints:.*sqs/xsm, 'optional SQS endpoint reported';
+  like $egress->{Detail}, qr/Access\sto\sother\sservices\smay\sbe\sunavailable/xsm, 'connectivity not guaranteed';
   is App::FargateStack::Checker::check_secrets_hint( $app, \%network )->{Status}, 'PASS', 'secret endpoint observed';
 
   $app->{endpoints}->[-1]->{VpcId} = 'vpc-two';

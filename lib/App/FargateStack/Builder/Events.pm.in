@@ -126,7 +126,10 @@ sub create_event_target {
 
   my $task_definition_arn = $task->{arn} // $EMPTY;
 
-  my @subnets = sort @{ $self->get_subnets->{private} // $self->get_subnets->{public} };
+  my @subnets = @{ $self->get_subnets->{private} // [] };
+
+  croak 'ERROR: scheduled tasks require at least one private subnet'
+    if !@subnets;
 
   my $security_group = $config->{security_groups}->{fargate}->{group_id};
 

@@ -1568,28 +1568,31 @@ explicit choice.
 
 Selection is not proof of network connectivity. The checker can report
 potential egress via NAT or endpoints but does not validate all routes
-or security group rules. Plan still performs its own discovery.
+or security group rules. For candidate VPCs without a detected NAT
+gateway, it lists available VPC endpoints and warns that access to
+other services may be unavailable. Plan still performs its own discovery.
 
 =head2 SUBNET SELECTION
 
-Normal initialization currently requires at least two private and
-two public subnet IDs in the selected VPC, including for one-shot and
-scheduled tasks. Choose subnets in different Availability Zones for
-an ALB and resilient services; the startup count check alone does not
-guarantee distinct Availability Zones.
+Subnet requirements depend on the workload. One private subnet is
+sufficient for a one-shot task, scheduled task or daemon. A new internal
+ALB requires two private subnets in different Availability Zones; a new
+internet-facing ALB requires two public subnets in distinct zones and
+private task placement in at least one of those zones. Reusing an
+existing ALB does not require a new pair of ALB subnets.
 
-Automatic classification inspects explicitly associated route tables
-and their IPv4 default routes:
+Automatic classification inspects the effective route table for each
+subnet, including implicit associations with the VPC main route table,
+and classifies active IPv4 default routes:
 
  public     default route via an internet gateway
  private    default route via a NAT gateway
  isolated   neither default route exists
 
-This is a conservative discovery heuristic, not a complete analysis
-of all connectivity. Subnets using the VPC main route table implicitly
-may not appear in the discovered lists. Endpoint-only subnets may be
-classified as isolated. Inspect the discovered values and use explicit
-subnet configuration where necessary.
+This is a discovery heuristic, not a connectivity test. For endpoint-only
+networking, specify the VPC and list the intended subnets under private.
+A private selection without a detected NAT route produces a warning.
+A VPC without an Internet Gateway can be selected explicitly.
 
 Example (replace these IDs with your own):
 
@@ -1602,18 +1605,22 @@ Example (replace these IDs with your own):
      - subnet-00000000000000003
      - subnet-00000000000000004
 
-The cached path uses saved subnet lists and checks membership
-in the selected VPC. On initial discovery or with no-cache the
-current implementation rediscovers subnets rather than honoring
-explicit lists. Review the resulting YAML before apply.
+Configured subnet lists are authoritative, even with C<--no-cache>.
+Membership in the selected VPC is checked on initialization. Discovered
+lists are saved in the YAML and become the selection on subsequent
+invocations. Remove the C<subnets> section to rediscover subnets.
 
 =head3 Task placement and Availability Zones
 
-One-shot tasks use one subnet, normally the first private subnet;
-run-task accepts --subnet-id to choose another configured subnet.
-Scheduled tasks normally use one private subnet; daemon services
-normally use the first two private subnets. Both disable public IP
-assignment, including on fallback to public subnets.
+One-shot tasks use the first configured private subnet by default.
+C<run-task> accepts C<--subnet-id> to select another configured subnet.
+Selecting a public subnet explicitly enables public IP assignment.
+A stack containing only one-shot tasks can be provisioned with public
+subnets alone, but launching a task then requires explicit selection.
+
+Scheduled tasks use the first configured private subnet; daemon
+services use up to the first two private subnets. Neither falls back to
+public subnets, and public IP assignment is disabled.
 
 HTTP/HTTPS services require private task subnets. The framework selects
 private subnets matching the ALB's Availability Zones. An
@@ -2595,13 +2602,10 @@ assignment and logs a warning or error-level diagnostic:
 Use this only when you intend to assign a public IP to the task.
 Keep its security group appropriately restricted.
 
-If no private subnets are available, automatic public-subnet
-fallback currently does not enable public IP assignment. Daemon and
-scheduled tasks also disable public IP assignment. Do not expect
-internet access through an Internet Gateway in these cases. Use
-suitable private subnets, or ensure the chosen subnets can reach all
-required services through VPC endpoints or other private connectivity.
-HTTP/HTTPS services require private task subnets.
+There is no automatic public-subnet fallback. Scheduled tasks, daemon
+services and HTTP/HTTPS services require private task subnets. Configure
+NAT, suitable VPC endpoints or other private connectivity to reach
+required services.
 
 =head2 Why does my task fail with a "ResourceInitializationError" message?
 
