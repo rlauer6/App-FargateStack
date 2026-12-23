@@ -1,7 +1,7 @@
 package App::FargateStack;
 
 ########################################################################
-# Copyright (C) 2025, TBC Development Group, LLC All rights reserved.  #
+# Copyright (C) 2026, TBC Development Group, LLC All rights reserved.  #
 # This is free software and may be modified or redistributed under the #
 # same terms as Perl itself.                                           #
 #                                                                      #
@@ -1043,19 +1043,20 @@ sub cmd_explain {
 ########################################################################
 sub cmd_version {
 ########################################################################
+  my $year = 1900 + (localtime)[5];
 
-  my $version_stmt = <<'END_OF_TEXT';
-%s %s
-Copyright 2025 (c) TBC Development Group, LLC.
+  print <<"END_OF_TEXT";
+App::FargateStack $VERSION
 
-License GPLv3+: GNU GPL version 3 or later <http://gnu.org/licenses/gpl.html>
-This is free software: you are free to change and redistribute it.
-There is NO WARRANTY, to the extent permitted by law.
+Copyright $year (c) TBC Development Group, LLC.
+
+This module is free software; you can redistribute it and/or modify it
+under the same terms as Perl itself.  See
+L<https://dev.perl.org/licenses/> for more information.
+
+Repository: https://github.com/rlauer6/App-Fargate
+Report bugs at: https://github.com/rlauer6/App-FargateStack/issues
 END_OF_TEXT
-
-  my $pgm = $ENV{SCRIPT_NAME} // $PROGRAM_NAME;
-
-  print {*STDOUT} sprintf $version_stmt, $pgm, $VERSION;
 
   return $SUCCESS;
 }

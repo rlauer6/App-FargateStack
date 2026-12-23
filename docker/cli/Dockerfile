@@ -3,7 +3,7 @@ FROM debian:trixie-slim AS builder
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        perl libperl-dev cpanminus build-essential \
-       ca-certificates libssl-dev libexpat1-dev libxml2-dev libzip-dev zlib1g-dev \
+       curl ca-certificates libssl-dev libexpat1-dev libxml2-dev libzip-dev zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
 ARG CPAN_MIRROR=https://cpan.openbedrock.net/orepan2

@@ -1,3 +1,21 @@
+Wed Dec 23 02:10:11 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-24]:
+	* LICENSE: new
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	(cmd_version)
+	- fix license
+	- remove program name
+	- add repo/issues links
+	* lib/App/FargateStack/Pod.pm.in: fix license
+
+	[docker]:
+	* docker/Makefile
+	- make all images
+	* docker/cli/Dockerfile: add curl
+
 Tue Dec 22 17:23:00 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-23]: Docker image organization

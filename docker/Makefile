@@ -20,7 +20,7 @@ CPAN_MIRROR    ?= https://cpan.openbedrock.net/orepan2
 .PHONY: all images install public check-env clean realclean FORCE
 all: README.md
 
-images: $(IMAGES)
+images: $(IMAGES) $(PROJECT) $(CLI_IMAGE)
 
 # Publish on every explicit install: a digest is a record, not a cache
 # of a remote repository (the profile or region may have changed).
