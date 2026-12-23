@@ -4,6 +4,7 @@ use strict;
 use warnings;
 
 use Carp;
+use File::Basename qw(basename);
 use Time::HiRes qw(sleep);
 
 use App::FargateStack::Constants;
@@ -48,6 +49,11 @@ sub build_certificate {
         return $tasks->{$task_name}->{certificate_arn} // 'arn:???';
       }
     );
+  }
+
+  # Resolve public DNS before requesting a new certificate for a private ALB.
+  if ( !$arn || ( $cert && ( $cert->{Status} // q{} ) eq 'PENDING_VALIDATION' ) ) {
+    _certificate_validation_zone( $self, $domain );
   }
 
   return
@@ -163,11 +169,43 @@ sub _submit_certificate_validation {
 
   my $route53 = $self->fetch_route53();
 
-  $route53->set_change_batch($change_batch);
-  $route53->change_resource_record_sets;
+  my $zone_id = _certificate_validation_zone( $self, $self->get_config->{domain} );
+
+  $route53->change_resource_record_sets( $zone_id, $change_batch );
   $route53->check_result( message => 'ERROR: could not insert certificate DNS validation record' );
 
   return;
+}
+
+########################################################################
+sub _certificate_validation_zone {
+########################################################################
+  my ( $self, $domain ) = @_;
+
+  my $config = $self->get_config;
+  my $dns = $config->{route53} // {};
+  my $zone_id = $dns->{validation_zone_id};
+
+  return
+    if !$zone_id && ( ( $config->{alb} // {} )->{type} // 'public' ) eq 'public';
+
+  my $route53 = $self->fetch_route53;
+
+  if ( !$zone_id ) {
+    my $zones = $route53->find_hosted_zone( $domain, 'public' );
+    $route53->check_result( message => 'ERROR: could not discover public certificate validation zone' );
+
+    croak sprintf 'ERROR: no public DNS zone for certificate validation of [%s]; specify an issued certificate or route53.validation_zone_id', $domain
+      if !$zones || !@{$zones};
+
+    $zone_id = basename( $zones->[0]->{Id} );
+  }
+
+  $route53->validate_hosted_zone( zone_id => $zone_id, domain => $domain, alb_type => 'public' );
+  $dns->{validation_zone_id} = $zone_id;
+  $config->{route53} = $dns;
+
+  return $zone_id;
 }
 
 ########################################################################

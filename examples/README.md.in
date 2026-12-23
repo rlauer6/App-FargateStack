@@ -46,7 +46,7 @@ Evaluate App::FargateStack in a non-production AWS account before using it to ma
 - Docker if building, publishing or running container images locally.
 - A suitable Route 53 hosted zone for the HTTP and HTTPS examples.
 
-The current framework discovers public and private subnets during initialization. For a web application, supply subnets spanning at least two Availability Zones and the appropriate hosted zone.
+The framework discovers subnets when none are configured and preserves explicit subnet selections. One private subnet is sufficient for a one-shot task, scheduled task or daemon. A new ALB requires two suitable subnets in distinct Availability Zones; web services also require private task subnets and the appropriate hosted zone.
 
 @TOC_BACK@
 

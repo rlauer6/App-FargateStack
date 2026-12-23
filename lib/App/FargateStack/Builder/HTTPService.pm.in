@@ -10,7 +10,7 @@ use List::Util qw(none any);
 
 use App::FargateStack::Constants;
 use App::FargateStack::Ownership qw(owner_tag certificate_arn retain_resource);
-use App::FargateStack::Builder::Utils qw(log_die);
+use App::FargateStack::Builder::Utils qw(log_die backend_port backend_ingress_ports);
 
 use Role::Tiny;
 
@@ -30,19 +30,21 @@ sub build_http_service {
 
   my $ec2 = $self->fetch_ec2;
 
-  if ( $fargate_sg && $alb_sg && $ec2->is_sg_authorized( $fargate_sg, $alb_sg, $DEFAULT_PORT ) ) {
-    $self->log_info( q{http-service: security-group-ingress: ALB's security group: [%s] already authorized...skipping},
-      $alb_sg );
-  }
-  else {
+  my $task = $config->{tasks}->{ $self->get_http };
+
+  foreach my $port ( backend_ingress_ports($task) ) {
+    if ( $fargate_sg && $alb_sg && $ec2->is_sg_authorized( $fargate_sg, $alb_sg, $port ) ) {
+      $self->log_info( 'http-service: ALB ingress on port [%s] already authorized...skipping', $port );
+      next;
+    }
 
     $self->log_warn(
-      q{http-service: security-group-ingress: ALB's security group: [%s] will be authorized to Fargate's: [%s]...%s},
-      $alb_sg // '???',
-      $fargate_sg // '???', $dryrun
+      'http-service: security-group-ingress: ALB [%s] to Fargate [%s] on port [%s]...%s',
+      $alb_sg // '???', $fargate_sg // '???', $port, $dryrun
     );
+
     if ( !$dryrun ) {
-      $ec2->authorize_security_group_ingress( group_id => $fargate_sg, source_group => $alb_sg, port => $DEFAULT_PORT );
+      $ec2->authorize_security_group_ingress( group_id => $fargate_sg, source_group => $alb_sg, port => $port );
       $ec2->check_result(
         message => 'ERROR: could not authorize ingress from ALB security group: [%s]',
         params  => [$alb_sg],
@@ -333,7 +335,7 @@ sub create_target_group {
 
     if ( !defined $task->{health_check} || $health_check->{enabled} ) {
       $health_check->{enabled} //= 'true';
-      $health_check->{port}    //= $task->{container_port};
+      $health_check->{port}    //= backend_port($task);
       $health_check->{path}    //= q{/};
 
       $health_check->{interval_seconds}          //= $DEFAULT_HEALTH_CHECK_INTERVAL;
@@ -355,6 +357,7 @@ sub create_target_group {
 
       $task->{target_group_arn} = $elb->create_target_group(
         name         => $target_group_name,
+        port         => backend_port($task),
         health_check => $health_check,
       );
 
@@ -406,6 +409,9 @@ sub create_alb {
 
   retain_resource( $alb, $FALSE );
 
+  my $alb_type = $alb->{type} // ( $self->is_https ? 'public' : 'private' );
+  my $scheme = $alb_type eq 'public' ? 'internet-facing' : 'internal';
+
   # if we have defined one in the config, verify
   if ( my $alb_arn = $alb->{arn} ) {
 
@@ -414,6 +420,9 @@ sub create_alb {
 
     log_die( $self, 'ERROR: load balancer [%s] not found', $alb_arn )
       if !$alb_info;
+
+    log_die( $self, 'ERROR: load balancer [%s] is not an application ALB of scheme [%s]', $alb_arn, $scheme )
+      if ( $alb_info->{Type} // q{} ) ne 'application' || ( $alb_info->{Scheme} // q{} ) ne $scheme;
 
     $self->set_alb($alb_info);
 
@@ -427,17 +436,19 @@ sub create_alb {
 
     my $alb_sg = $security_groups->{alb}->{group_id};
 
+    my $listener_port = $alb->{port} // ( $self->is_https ? 443 : 80 );
+
     if ( !$alb_sg ) {
       $self->log_info('http-service: no ALB security group in configuration...looking...');
 
-      # find the security group that allows 443 ingress
+      # Find a security group allowing the configured listener port.
 
       foreach my $group_id ( @{$alb_security_groups} ) {
         my $rules = $ec2->describe_security_group_rules( group_id => $group_id, query => 'SecurityGroupRules' );
         $ec2->check_result( message => 'ERROR: could not describe security group rules for: [%s]', $group_id );
 
         my ($rule)
-          = grep { defined $_->{IsEgress} && !$_->{IsEgress} && defined $_->{ToPort} && $_->{ToPort} == 443 } @{ $rules // [] };
+          = grep { defined $_->{IsEgress} && !$_->{IsEgress} && defined $_->{ToPort} && $_->{ToPort} == $listener_port } @{ $rules // [] };
 
         next if !$rule;
 
@@ -446,16 +457,16 @@ sub create_alb {
       }
 
       if ($alb_sg) {
-        $self->log_warn( 'http-service: found a security group for ALB [%s] with 443 ingress, using [%s]',
-          $alb_info->{LoadBalancerName}, $alb_sg );
+        $self->log_warn( 'http-service: found a security group for ALB [%s] with port [%s] ingress, using [%s]',
+          $alb_info->{LoadBalancerName}, $listener_port, $alb_sg );
       }
     }
 
     if ( !$alb_sg ) {
       $alb_sg = $alb_security_groups->[0];
 
-      $self->log_warn( 'http-service: could not find a security group for ALB [%s] with 443 ingress, using [%s]',
-        $alb_name, $alb_sg );
+      $self->log_warn( 'http-service: could not find a security group for ALB [%s] with port [%s] ingress, using [%s]',
+        $alb_name, $listener_port, $alb_sg );
     }
 
     $security_groups->{alb}->{group_id}   = $alb_sg;
@@ -468,8 +479,6 @@ sub create_alb {
 
   # --create-alb forces creation of a new ALB
   if ( !$self->get_create_alb && !$alb->{create} ) {
-    my $alb_type = $alb->{type};
-
     $self->log_error( 'http-service: WARNING - no ALB ARN defined in configuration...looking for %s ALB', $alb_type );
 
     my ( $alb_arn, $security_group_id ) = eval { return $elb->find_alb($alb_type); };
@@ -509,7 +518,7 @@ sub create_alb {
 
       $is_valid_alb = $elb->validate_alb(
         arn    => $alb_arn,
-        scheme => $self->is_https ? 'internet-facing' : 'internal'
+        scheme => $scheme
       );
     }
 
@@ -561,7 +570,6 @@ sub create_alb {
       'http-service: no ALB defined in your configuration and no usable ALB found...an ALB will be created...%s', $dryrun );
   }
 
-  my $alb_type = $self->is_https ? 'public' : 'private';
   my $subnets  = $self->select_alb_subnets($alb_type);
 
   my $alb_sg = $self->create_alb_security_group;
@@ -581,7 +589,7 @@ sub create_alb {
     my $alb_info = $elb->create_load_balancer(
       name            => $alb_name,
       subnets         => $subnets,
-      scheme          => $alb_type eq 'public' ? 'internet-facing' : 'internal',
+      scheme          => $scheme,
       security_groups => [$alb_sg],
       tags            => { CreatedBy => owner_tag($config) },
     );

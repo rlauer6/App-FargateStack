@@ -182,6 +182,10 @@
     ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Constants.pm
 
+# ./lib/App/FargateStack/Builder/Utils.pm.in
+./lib/App/FargateStack/Builder/Utils.pm: \
+    ./lib/App/FargateStack/Constants.pm
+
 # ./lib/App/FargateStack/Builder/WafV2.pm.in
 ./lib/App/FargateStack/Builder/WafV2.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \

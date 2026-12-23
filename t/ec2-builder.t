@@ -19,7 +19,13 @@ use Test::More;
     push @{ $self->{calls} }, \%args;
     return { Return => JSON::true };
   }
-  sub is_sg_authorized { return 1; }
+  sub is_sg_authorized {
+    my ( $self, $group, $source, $port ) = @_;
+
+    push @{ $self->{checked_ports} }, $port;
+
+    return !$self->{missing_ports};
+  }
   sub check_result { return 1; }
   sub get_error { return q{}; }
   sub describe_security_group_rules {
@@ -62,12 +68,14 @@ use Test::More;
       efs => bless({}, 'Local::EFS'),
       config => {
         app => { name => 'test' },
+        tasks => { web => { type => 'http' } },
         alb => { port => 443, redirect_80 => 1 },
         security_groups => { fargate => { group_id => 'sg-task' } },
       },
     }, $class;
   }
 
+  sub get_http { return 'web'; }
   sub get_config { return shift->{config}; }
   sub get_dryrun { return 0; }
   sub fetch_ec2 { return shift->{ec2}; }
@@ -108,6 +116,21 @@ subtest 'reuse ALB security group' => sub {
   $ec2->{calls} = [];
   App::FargateStack::Builder::HTTPService::build_http_service($builder);
   is_deeply $ec2->{calls}, [], 'already authorized ALB ingress not recreated';
+};
+
+subtest 'backend ingress ports' => sub {
+  $builder->{config}->{tasks}->{web} = {
+    type => 'http', container_port => 8080, health_check => { enabled => 1, port => 8081 },
+  };
+  $ec2->{missing_ports} = 1;
+  $ec2->{checked_ports} = [];
+  $ec2->{calls} = [];
+
+  App::FargateStack::Builder::HTTPService::build_http_service($builder);
+  is_deeply $ec2->{checked_ports}, [8080, 8081], 'check both backend ports';
+  is_deeply $ec2->{calls}, [
+    map { { group_id => 'sg-task', source_group => 'sg-existing', port => $_ } } (8080, 8081)
+  ], 'authorize application and health check ports';
 };
 
 subtest 'EFS group discovery and revocation' => sub {

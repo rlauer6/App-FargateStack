@@ -14,6 +14,8 @@ EXPOSE 80
 RUN mkdir /var/www/html/examples
 RUN mkdir /var/www/html/css
 
+COPY app-fargatestack-docs.css /var/www/html/css
+
 COPY examples.tar.gz /
 RUN tar xfvz examples.tar.gz -C /var/www/html
 

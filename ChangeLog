@@ -1,4 +1,47 @@
 Wed Dec 23 2026
+	[1.1.1-31]:
+
+	[code]:
+	* lib/App/FargateStack/Builder.pm.in
+	(configure_alb)
+	- separate ALB visibility from listener protocol
+	- warn on public HTTP
+	- initialize HTTPS redirect before security group creation
+	(_delete_alb_security_group)
+	- revoke backend and health check ports
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(create_alb)
+	- use configured ALB scheme for creation and reuse
+	- discover security group using listener port
+	(build_http_service, create_target_group)
+	- use resolved backend and health check ports
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(define_port_mapping)
+	- use same host and container port
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(backend_port, backend_ingress_ports)
+	- resolve and validate backend ports
+	* lib/App/FargateStack/Builder/Certificate.pm.in
+	(build_certificate, _submit_certificate_validation, _certificate_validation_zone)
+	- use public validation DNS for private HTTPS
+	* lib/App/FargateStack/Init.pm.in
+	(_init_tasks)
+	- validate backend ports before provisioning
+	(_init_route53)
+	- discover and validate zones by ALB visibility
+
+	[tests]:
+	* t/http-configuration.t: new
+	* t/ec2-builder.t, t/http-teardown.t
+	- test nonstandard backend and health check ingress
+	* t/route53-safety.t, t/acm-route53.t
+	- test independent application and validation DNS zones
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document ALB visibility, backend ports and validation DNS
+
+Wed Dec 23 2026
 	[1.1.1-30]:
 
 	[code]:

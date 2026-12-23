@@ -1970,8 +1970,8 @@ Set a task's type to `http` or `https` to provision an ECS service behind
 an Application Load Balancer (ALB). A stack can expose one such service.
 Other daemon and one-off tasks can coexist in the same stack.
 
-The task type determines the supported default ALB scheme, listener
-protocol and Route 53 hosted zone. TLS terminates at the ALB; the backend
+The task type determines the default listener protocol, ALB scheme and
+Route 53 hosted zone. TLS terminates at the ALB; the backend
 container receives HTTP traffic.
 
 ## Behavior by Task Type
@@ -1981,20 +1981,21 @@ container receives HTTP traffic.
     https    internet-facing  HTTPS 443            public
                               HTTP 80 redirect
 
-An HTTP service needs a domain and a private hosted zone associated with
-the VPC from which clients resolve its name. An HTTPS service needs a
-public hosted zone for its domain. You do not need both types of hosted
-zone unless your deployments require both.
+A service needs a domain and a hosted zone matching `alb.type`.
+Private zones must be associated with the VPC from which clients resolve
+the name. New ACM public certificates require public DNS validation even
+for a private HTTPS service.
 
 The Fargate service runs in private subnets. A new internet-facing ALB
 uses public subnets; a new internal ALB uses private subnets. Provide
 suitable subnets in different Availability Zones for the ALB. The
 framework selects private task subnets in the ALB's Availability Zones.
 
-The `alb.type` field accepts `public` or `private`, but ALB creation,
-discovery and hosted-zone selection currently follow the task type.
-Do not rely on this field alone to create a public HTTP or private HTTPS
-service. Avoid exposing unencrypted HTTP services to the public internet.
+The `alb.type` field controls ALB creation, discovery and hosted-zone
+selection independently of the listener protocol. Set it to `private`
+for a private HTTPS service or `public` for a public HTTP service.
+An explicitly supplied ALB must match this setting. Public HTTP produces
+a warning because traffic is unencrypted.
 
 ## Architecture
 
@@ -2075,11 +2076,12 @@ The `alb.port` option controls the main listener port. HTTPS also
 creates a port 80 redirect to the HTTPS listener by default. Set
 `alb.redirect_80: false` to omit that redirect when provisioning.
 
-The container normally listens on port 80. Task `port` and
-`container_port` settings are distinct from the ALB listener port.
-If you use a nonstandard backend port, verify the ECS port mapping,
-target group and security group ingress; the automatic ALB-to-task
-ingress rule currently uses port 80.
+The task `container_port` setting defaults to 80 and is independent
+of the ALB listener port. It controls both ECS port mappings, the target
+group port, and ALB-to-task security group ingress. The legacy `port`
+and `host_port` settings are accepted but must agree if specified.
+An explicit health check port also receives ALB-to-task ingress.
+Existing target groups are not recreated when the port changes.
 
 ### Target Health Checks
 
@@ -2119,7 +2121,11 @@ a wildcard.
 
 New certificates use DNS validation. The ARN is saved before waiting
 for issuance, and the framework attempts to create the required DNS
-validation record. If validation does not complete in the polling
+validation record. For a private HTTPS service, the application alias
+remains in the private hosted zone; the validation CNAME is written to a
+separately discovered public zone. Set `route53.validation_zone_id`
+to select the public zone explicitly. An already issued certificate does
+not need a validation DNS write. If validation does not complete in the polling
 window, correct any DNS or permission problems and run `apply` again
 to resume the request. An issued certificate is required for HTTPS.
 

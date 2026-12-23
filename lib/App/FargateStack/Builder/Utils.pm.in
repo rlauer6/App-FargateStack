@@ -11,6 +11,7 @@ BEGIN {
 }
 
 use Carp;
+use App::FargateStack::Constants qw($DEFAULT_PORT);
 use CLI::Simple::Utils qw(choose);
 use Data::Dumper;
 use Date::Parse qw(str2time);
@@ -32,6 +33,8 @@ __PACKAGE__->follow_best_practice;
 __PACKAGE__->mk_accessors(qw(_var_pool));
 
 our @EXPORT = qw(
+  backend_port
+  backend_ingress_ports
   choose
   common_args
   confirm
@@ -63,6 +66,42 @@ our @EXPORT = qw(
   fetch_api
   fetch_wafv2
 );
+
+########################################################################
+sub backend_port {
+########################################################################
+  my ($task) = @_;
+
+  my @ports = grep { defined $_ } @{$task}{qw(container_port port host_port)};
+  my $port = $ports[0] // $DEFAULT_PORT;
+
+  foreach my $value (@ports) {
+    croak 'ERROR: invalid task port (expected 1-65535)'
+      if $value !~ /\A[0-9]+\z/xsm || $value < 1 || $value > 65535;
+
+    croak 'ERROR: container_port, port and host_port must agree for Fargate'
+      if $value != $port;
+  }
+
+  return 0 + $port;
+}
+
+########################################################################
+sub backend_ingress_ports {
+########################################################################
+  my ($task) = @_;
+
+  my $port = backend_port($task);
+  my $health_port = ( $task->{health_check} // {} )->{port} // $port;
+
+  return ($port)
+    if $health_port eq 'traffic-port';
+
+  croak 'ERROR: invalid health check port (expected 1-65535 or traffic-port)'
+    if $health_port !~ /\A[0-9]+\z/xsm || $health_port < 1 || $health_port > 65535;
+
+  return $health_port == $port ? ($port) : ($port, 0 + $health_port);
+}
 
 ########################################################################
 sub fetch_application_autoscaling { return shift->fetch_api( 'Application-Autoscaling', @_ ); }

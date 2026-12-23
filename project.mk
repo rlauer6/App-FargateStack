@@ -10,6 +10,6 @@ include examples/examples.mk
 	$(NO_ECHO)markdown-render $< > $@
 
 %.html: %.md
-	$(NO_ECHO)markdown-render -r $< > $@
+	$(NO_ECHO)markdown-render -r $$CSS $< > $@
 
 

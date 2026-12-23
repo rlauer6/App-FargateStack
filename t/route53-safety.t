@@ -184,16 +184,26 @@ sub respond {
     $builder->{config}->{alb}->{type} = 'private';
     $builder->{config}->{route53}->{zone_id} = undef;
     $builder->{cache} = 1;
-    local *Local::Builder::is_https = sub { return 0; };
     @calls = ();
     App::FargateStack::Init::_init_route53($builder);
-    is $builder->{config}->{route53}->{zone_id}, 'ZPRIVATE', 'private zone discovered';
+    is $builder->{config}->{route53}->{zone_id}, 'ZPRIVATE', 'private HTTPS zone discovered';
     ok scalar(grep { $_->[0] eq 'GetHostedZone' } @calls), 'discovered private zone association checked despite cache';
 
     @calls = ();
     App::FargateStack::Init::_init_route53($builder);
     ok scalar(grep { $_->[0] eq 'GetHostedZone' } @calls), 'cached private zone association checked';
 
+    $builder->{config}->{alb}->{type} = 'public';
+    $builder->{config}->{route53}->{zone_id} = undef;
+    {
+      local *Local::Builder::is_https = sub { return 0; };
+      App::FargateStack::Init::_init_route53($builder);
+    }
+    is $builder->{config}->{route53}->{zone_id}, 'ZCHILD', 'public HTTP zone discovered';
+
+    $builder->{config}->{alb}->{type} = 'private';
+    $builder->{config}->{route53}->{zone_id} = 'ZPRIVATE';
+    $route53->set_hosted_zone_id('ZPRIVATE');
     $builder->{command} = 'destroy';
     @calls = ();
     App::FargateStack::Init::_init_route53($builder);

@@ -72,6 +72,7 @@ use Test::More;
     my ( $self, %args ) = @_;
 
     push @{ $self->{calls} }, [ revoke => $args{group_id}, $args{source_group} ];
+    push @{ $self->{revoked_ports} }, $args{port};
 
     return;
   }
@@ -175,6 +176,16 @@ subtest 'report distinguishes ALB deletion and remaining security group' => sub 
   like $EVAL_ERROR, qr/security group deletion failure/sm, 'failure propagates';
   is $report->{ALB}->{'arn:alb'}->{Status}, 'Removed', 'ALB deletion was accepted';
   is $report->{'ALB security group'}->{$sg}->{Status}, 'Remaining', 'group not reported as removed';
+};
+
+subtest 'nonstandard backend cleanup' => sub {
+  my $builder = Local::Builder->new;
+  $builder->{config}->{tasks}->{web}->{container_port} = 8080;
+  $builder->{config}->{tasks}->{web}->{health_check} = { enabled => 1, port => 8081 };
+
+  $builder->_delete_alb_security_group('web');
+
+  is_deeply $builder->{revoked_ports}, [8080, 8081], 'revoke backend and health check ingress';
 };
 
 done_testing;

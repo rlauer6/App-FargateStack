@@ -5,7 +5,7 @@ use warnings;
 
 use App::FargateStack::Constants;
 use App::FargateStack::Ownership qw(owner_tag has_owner_tag retain_resource certificate_arn arn_in_scope);
-use App::FargateStack::Builder::Utils qw(log_die confirm dmp);
+use App::FargateStack::Builder::Utils qw(log_die confirm dmp backend_ingress_ports);
 
 use CLI::Simple::Constants qw(:booleans);
 use Carp;
@@ -512,17 +512,14 @@ sub configure_alb {
   $alb_config->{type} //= $is_secure ? 'public' : 'private';
   $alb_config->{port} //= $is_secure ? '443'    : '80';
 
-  # if it was already defined as public w/o a port, then 443 and
-  # redirect 80 -> 443
-  if ( $alb_config->{type} eq 'public' && !$alb_config->{port} ) {
-    $alb_config->{port} = '443';
-    if ( !defined $alb_config->{redirect_80} ) {
-      $alb_config->{redirect_80} = $TRUE;
-    }
-  }
-
   croak "invalid alb type, must be 'public' or 'private'\n"
-    if $alb_config->{type} !~ /^public|private$/xsm;
+    if $alb_config->{type} !~ /\A(?:public|private)\z/xsm;
+
+  $alb_config->{redirect_80} //= $TRUE
+    if $is_secure;
+
+  $self->log_warn('WARNING: public HTTP service exposes unencrypted traffic; consider HTTPS')
+    if !$is_secure && $alb_config->{type} eq 'public';
 
   $config->{alb} = $alb_config;
 
@@ -1813,7 +1810,7 @@ sub _delete_alb_security_group {
 ########################################################################
   my ( $self, $task_name ) = @_;
 
-  my ( $security_groups, $dryrun ) = $self->common_args(qw(security_groups dryrun));
+  my ( $security_groups, $dryrun, $tasks ) = $self->common_args(qw(security_groups dryrun tasks));
 
   my $alb_sg = ( $security_groups->{alb} // {} )->{group_id};
 
@@ -1831,17 +1828,19 @@ sub _delete_alb_security_group {
   my $fargate_sg = $security_groups->{fargate}->{group_id};
 
   if ($fargate_sg) {
-    $ec2->revoke_security_group_ingress(
-      group_id     => $fargate_sg,
-      source_group => $alb_sg,
-      port         => $DEFAULT_PORT,
-      protocol     => 'tcp',
-    );
-    $ec2->check_result(
-      message => 'ERROR: could not revoke ingress from ALB security group: [%s]',
-      params  => [$alb_sg],
-      regexp  => qr/notfound/xsmi,
-    );
+    foreach my $port ( backend_ingress_ports( $tasks->{$task_name} // {} ) ) {
+      $ec2->revoke_security_group_ingress(
+        group_id     => $fargate_sg,
+        source_group => $alb_sg,
+        port         => $port,
+        protocol     => 'tcp',
+      );
+      $ec2->check_result(
+        message => 'ERROR: could not revoke ingress from ALB security group: [%s]',
+        params  => [$alb_sg],
+        regexp  => qr/notfound/xsmi,
+      );
+    }
   }
 
   my $tries = 0;

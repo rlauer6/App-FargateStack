@@ -225,6 +225,28 @@ sub respond {
 
   local *App::FargateStack::Builder::Certificate::sleep = sub { return; };
 
+  subtest 'private HTTPS certificate validation' => sub {
+    my $builder = Local::Builder->new( $acm, $route53 );
+    $builder->{config}->{alb} = { type => 'private' };
+    $builder->{config}->{route53} = { zone_id => 'ZPRIVATE' };
+    $route53->set_hosted_zone_id('ZPRIVATE');
+
+    @calls = ();
+    $builder->_submit_certificate_validation($validation);
+
+    is $calls[-1]->[0], 'ChangeResourceRecordSets', 'validation submitted';
+    is $calls[-1]->[1]->{HostedZoneId}, $zone_id, 'public zone used for ACM';
+    is $route53->get_hosted_zone_id, 'ZPRIVATE', 'private alias zone unchanged';
+    is $builder->{config}->{route53}->{validation_zone_id}, $zone_id, 'validation zone saved';
+
+    $builder->{config}->{route53}->{validation_zone_id} = 'ZPRIVATE';
+    @calls = ();
+    eval { $builder->_submit_certificate_validation($validation); };
+    like $EVAL_ERROR, qr/not compatible/sm, 'private validation zone rejected';
+    ok !scalar(grep { $_->[0] eq 'ChangeResourceRecordSets' } @calls), 'no DNS mutation';
+    $route53->set_hosted_zone_id($zone_id);
+  };
+
   subtest 'certificate builder DNS validation' => sub {
     my $builder = Local::Builder->new( $acm, $route53 );
 

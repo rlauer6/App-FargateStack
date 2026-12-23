@@ -4,7 +4,7 @@ use strict;
 use warnings;
 
 use App::FargateStack::Constants;
-use App::FargateStack::Builder::Utils qw(log_die dmp);
+use App::FargateStack::Builder::Utils qw(log_die dmp backend_ingress_ports);
 
 use Carp;
 use Data::Dumper;
@@ -221,6 +221,9 @@ sub _init_tasks {
   if ($http_service) {
     $self->configure_alb();
 
+    backend_ingress_ports( $tasks->{$http_service} )
+      if $self->command =~ /\A(?:plan|apply)\z/xsm;
+
     log_die( $self, "ERROR: when provisioning an http task, domain is required\n" )
       if !$config->{domain};
   }
@@ -415,14 +418,13 @@ sub _init_route53 {
   return
     if !$self->get_http && $command =~ /apply|plan|list-zones|destroy/xsm;
 
-  my $alb_type     = $config->{alb}->{type};
+  my $alb_type     = $config->{alb}->{type} // ( $self->is_https ? 'public' : 'private' );
   my $provisioning = $command eq 'apply' || $command eq 'plan';
 
   if ( !$zone_id ) {
-    my $zone_type = $self->is_https ? 'public' : 'private';
+    my $zone_type = $alb_type;
 
-    $self->log_warn( 'init-route53: zone_id is required when creating a task of type: [%s]',
-      $self->is_https ? 'https' : 'http' );
+    $self->log_warn( 'init-route53: zone_id is required for a [%s] ALB', $zone_type );
 
     $self->log_warn( 'init-route53: ...attempting to find a [%s] hosted zone', $zone_type );
 
@@ -442,9 +444,9 @@ sub _init_route53 {
       if !$provisioning || $alb_type ne 'private';
   }
 
-  # Check private DNS visibility even when the zone was discovered or cached.
+  # Validate explicit zones on every plan/apply, including cached configurations.
   return
-    if $self->get_cache && !( $provisioning && $alb_type eq 'private' );
+    if $self->get_cache && !$provisioning;
 
   $self->log_info( 'init-route53: validating hosted zone id: [%s]...', $zone_id );
 

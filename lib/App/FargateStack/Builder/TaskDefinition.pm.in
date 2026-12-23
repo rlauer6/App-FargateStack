@@ -4,7 +4,7 @@ use strict;
 use warnings;
 
 use App::FargateStack::Constants;
-use App::FargateStack::Builder::Utils qw(log_die);
+use App::FargateStack::Builder::Utils qw(log_die backend_port);
 use CLI::Simple::Utils qw(choose);
 use Carp;
 use Data::Dumper;
@@ -137,14 +137,12 @@ sub define_port_mapping {
   return
     if !$type || $type !~ /^http/xsm;
 
-  # use port or specify container_port, host_port - pick your poison
-  my $port           = $task->{port}           // $DEFAULT_PORT;
-  my $container_port = $task->{container_port} // $DEFAULT_PORT;
+  my $port = backend_port($task);
 
   return [
     { protocol      => 'tcp',
-      containerPort => 0 + $container_port,
-      hostPort      => 0 + $port,
+      containerPort => $port,
+      hostPort      => $port,
     }
   ];
 }
