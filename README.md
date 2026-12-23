@@ -1102,6 +1102,17 @@ Use `--dryrun` to review the resources to be removed without deleting
 resources or purging configuration. If a deletion fails, correct the
 problem and repeat the command using the updated configuration.
 
+Individual workload deletion and `destroy` report removed or already
+absent resources, intentionally retained resources (with reasons), and
+remaining resources whose deletion was not confirmed. Dry runs report
+proposed removals rather than successful deletions. A partial failure
+still produces a summary and returns the original error.
+
+The summary is based on the configuration and the results of operations
+performed during teardown, not a fresh AWS inventory. A successful
+deletion request may still be completing asynchronously. Verify
+remaining resources and any continuing AWS charges.
+
 ### disable-scheduled-task
 
     disable-scheduled-task task-name

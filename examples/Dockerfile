@@ -12,10 +12,16 @@ RUN apt-get update \
 EXPOSE 80
 
 RUN mkdir /var/www/html/examples
+RUN mkdir /var/www/html/css
+
 COPY examples.tar.gz /
 RUN tar xfvz examples.tar.gz -C /var/www/html
 
 # apache shuts down gracefully on SIGWINCH
 STOPSIGNAL SIGWINCH
+
+RUN printf 'AddDefaultCharset UTF-8\nAddCharset UTF-8 .md .css .js\n' \
+      > /etc/apache2/conf-available/utf8.conf \
+ && a2enconf utf8
 
 CMD ["/bin/sh", "-c", ". /etc/apache2/envvars && exec apache2 -D FOREGROUND"]

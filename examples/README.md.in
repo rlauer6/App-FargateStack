@@ -154,6 +154,8 @@ app-fargatestack -c task.yml destroy
 
 Individual delete commands remove only the selected workload, even if it is the last task in the configuration. Use `destroy` to remove shared infrastructure. The configuration remains reusable unless you specify `--purge-config`, which removes deleted task entries.
 
+Review the teardown summary for removed or already absent resources, retained resources and remaining resources whose removal was not confirmed. Dry runs show proposed removals. If teardown fails, use the summary and the reported error to determine what requires attention before retrying.
+
 Verify that resources have been removed. Some resources, such as buckets, queues and reused ALBs, are intentionally retained. Certificates are retained by default. ALBs with external or unknown ownership, shared ALBs and ALBs explicitly configured for retention are preserved.
 
 AWS charges may continue for infrastructure even after the containers have stopped.

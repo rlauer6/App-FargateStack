@@ -21,6 +21,199 @@ use Term::ANSIColor;
 
 use Role::Tiny;
 
+# Localized for the duration of a teardown command, never persisted.
+our $TEARDOWN_REPORT;
+
+########################################################################
+sub _teardown_record {
+########################################################################
+  my ( $resource, $identifier, $status, $reason ) = @_;
+
+  return
+    if !$TEARDOWN_REPORT || !defined $identifier || !length $identifier;
+
+  $TEARDOWN_REPORT->{$resource}->{$identifier} = {
+    Resource => $resource,
+    Identifier => $identifier,
+    Status => $status,
+    Reason => $reason,
+  };
+
+  return;
+}
+
+########################################################################
+sub _teardown_result {
+########################################################################
+  my ( $resource, $identifier, $dryrun, $deleted ) = @_;
+
+  return _teardown_record( $resource, $identifier, 'Proposed', 'Deletion planned; subject to AWS checks' )
+    if $dryrun;
+
+  return _teardown_record( $resource, $identifier, 'Removed', 'Deletion request accepted' )
+    if $deleted;
+
+  return _teardown_record( $resource, $identifier, 'Absent', 'Already absent' );
+}
+
+########################################################################
+sub _teardown_inventory {
+########################################################################
+  my ( $self, $selected ) = @_;
+
+  my $config = $self->get_config;
+  my $tasks = $config->{tasks};
+  my $scope = defined $selected ? 'Retained' : 'Remaining';
+  my $reason = defined $selected ? 'Shared stack resource; use destroy' : 'Deletion not confirmed';
+
+  _teardown_record( 'ECS cluster', ( $config->{cluster} // {} )->{name}, $scope, $reason );
+
+  my $logs = $config->{log_group} // {};
+  my $log_name = $logs->{name} // ( split /:/xsm, $logs->{arn} // q{} )[-1];
+  _teardown_record( 'Log group', $log_name, $scope, $reason );
+
+  foreach my $key (qw(role task_role events_role)) {
+    my $role = $config->{$key} // {};
+    my $name = $role->{name} // $role->{arn};
+    _teardown_record( 'IAM role', $name, $scope, $reason );
+    _teardown_record( 'IAM inline policy', sprintf('%s/%s', $name // q{}, $role->{policy_name}), $scope, $reason )
+      if $role->{policy_name};
+  }
+
+  my $groups = $config->{security_groups} // {};
+  _teardown_record( 'Task security group', ( $groups->{fargate} // {} )->{group_id}, $scope, $reason );
+
+  foreach my $id ( keys %{ ( $groups->{fargate} // {} )->{efs_ingress} // {} } ) {
+    _teardown_record( 'EFS filesystem', $id, 'Retained', 'Not deleted by teardown' );
+  }
+
+  foreach my $key (qw(bucket queue)) {
+    my $resource = $config->{$key} // {};
+    _teardown_record( $key eq 'bucket' ? 'S3 bucket' : 'SQS queue', $resource->{name} // $resource->{arn},
+      'Retained', 'Not deleted by teardown' );
+  }
+
+  my $dlq = $config->{dlq} // {};
+  _teardown_record( 'SQS dead-letter queue', $dlq->{name} // $dlq->{arn}, 'Retained', 'Not deleted by teardown' );
+
+  my $alb = $config->{alb} // {};
+  my $waf = $alb->{waf} // {};
+  _teardown_record( 'WAF web ACL', $waf->{name} // $waf->{arn}, 'Retained', 'Not deleted by teardown' );
+
+  my $http = 0;
+
+  my @names = sort keys %{$tasks};
+  if ( defined $selected && exists $tasks->{$selected} ) {
+    @names = grep { $_ ne $selected } @names;
+    push @names, $selected;
+  }
+
+  foreach my $name (@names) {
+    my $task = $tasks->{$name};
+    my $type = $task->{type};
+    my $included = !defined $selected || $selected eq $name;
+    my $status = $included ? 'Remaining' : 'Retained';
+    my $why = $included ? 'Deletion not confirmed' : 'Other workload not selected';
+
+    _teardown_record( 'Task definition family', $task->{family} // $name, $status, $why );
+
+    if ( defined $task->{schedule} ) {
+      my $bus = $task->{event_bus_name} // 'default';
+      my $rule = $self->create_default( 'rule-name', $name );
+      my $target = $self->create_default( 'rule-id', $name );
+      _teardown_record( 'EventBridge rule', "$bus/$rule", $status, $why );
+      _teardown_record( 'EventBridge target', "$bus/$rule/$target", $status, $why );
+    }
+
+    _teardown_record( 'ECS service', $name, $status, $why )
+      if $type =~ /\A(?:daemon|https?)\z/xsm;
+
+    if ( $type =~ /\Ahttps?\z/xsm ) {
+      $http = 1 if $included;
+      _teardown_record( 'DNS alias', $config->{domain}, $status, $why );
+      _teardown_record( 'Target group', $task->{target_group_arn}, $status, $why );
+      _teardown_record( 'ACM certificate', certificate_arn( $config, $task ), $status, $why );
+    }
+
+    _teardown_record( 'EFS filesystem', ( $task->{efs} // {} )->{id}, 'Retained', 'Not deleted by teardown' );
+  }
+
+  my $http_status = $http ? 'Remaining' : 'Retained';
+  my $http_reason = $http ? 'Deletion not confirmed' : 'No HTTP workload selected for deletion';
+
+  _teardown_record( 'ALB', $alb->{arn}, $http_status, $http_reason );
+  _teardown_record( 'ALB security group', ( $groups->{alb} // {} )->{group_id}, $http_status, $http_reason );
+
+  _teardown_record( 'ACM certificate', certificate_arn( $config, {} ), $http_status, $http_reason )
+    if !$http;
+
+  return;
+}
+
+########################################################################
+sub _show_teardown_report {
+########################################################################
+  my ($self) = @_;
+
+  my @rows = map { values %{ $TEARDOWN_REPORT->{$_} } } keys %{$TEARDOWN_REPORT};
+
+  $self->log_info('Teardown summary (configured or observed resources; not a live inventory)');
+
+  foreach my $group (
+    [ $self->get_dryrun ? 'Already Absent Resources (dryrun)' : 'Removed or Already Absent Resources', qw(Removed Absent) ],
+    [ 'Proposed Removals (dryrun)', 'Proposed' ],
+    [ 'Retained Resources', 'Retained' ],
+    [ 'Remaining Resources (not confirmed)', 'Remaining' ],
+    ) {
+    my ( $title, @statuses ) = @{$group};
+    my @data = sort { $a->{Resource} cmp $b->{Resource} || $a->{Identifier} cmp $b->{Identifier} }
+      grep { my $row = $_; any { $_ eq $row->{Status} } @statuses } @rows;
+
+    next if !@data;
+
+    my $table = easy_table(
+      columns => [qw(Resource Identifier Status Reason)],
+      data => \@data,
+      table_options => { headingText => $title },
+    );
+
+    if ( $title =~ /\ARemaining/xsm ) {
+      $self->log_warn("\n$table");
+    }
+    else {
+      $self->log_info("\n$table");
+    }
+  }
+
+  return;
+}
+
+########################################################################
+sub _report_teardown {
+########################################################################
+  my ( $self, $selected, $action ) = @_;
+
+  local $TEARDOWN_REPORT = {};
+
+  my $inventoried = eval { $self->_teardown_inventory($selected); $TRUE; };
+  if (!$inventoried) {
+    $self->log_warn( 'ERROR: teardown report inventory incomplete: %s', $EVAL_ERROR );
+  }
+
+  my $ok = eval { $action->(); $TRUE; };
+  my $error = $EVAL_ERROR;
+
+  # A reporting failure must not mask the original teardown exception.
+  my $reported = eval { $self->_show_teardown_report; $TRUE; };
+  $self->log_warn( 'ERROR: could not render teardown report: %s', $EVAL_ERROR )
+    if !$reported;
+
+  die $error
+    if !$ok;
+
+  return $SUCCESS;
+}
+
 ########################################################################
 sub build {
 ########################################################################
@@ -472,11 +665,16 @@ sub remove_listener_rules {
       next
         if !@targets && ( @{ $rule->{Actions} // [] } != 1 || ( $rule->{Actions}->[0]->{Type} // q{} ) ne 'redirect' );
 
+      _teardown_record( 'ALB listener rule', $rule->{RuleArn}, 'Remaining', 'Deletion not confirmed' );
       $self->log_warn( 'elbv2: listener rule [%s] will be deleted...%s', $rule->{RuleArn}, $dryrun );
 
       if ( !$dryrun ) {
         $elb->delete_rule( $rule->{RuleArn} );
-        $elb->check_result( message => 'ERROR: could not delete rule [%s]', $rule->{RuleArn} );
+        my $deleted = $elb->check_result( message => 'ERROR: could not delete rule [%s]', $rule->{RuleArn} );
+        _teardown_result( 'ALB listener rule', $rule->{RuleArn}, $dryrun, $deleted );
+      }
+      else {
+        _teardown_result( 'ALB listener rule', $rule->{RuleArn}, $dryrun );
       }
     }
   }
@@ -680,6 +878,14 @@ sub destroy_stack {
 ########################################################################
   my ($self) = @_;
 
+  return $self->_report_teardown( undef, sub { return $self->_destroy_stack; } );
+}
+
+########################################################################
+sub _destroy_stack {
+########################################################################
+  my ($self) = @_;
+
   my ( $tasks, $dryrun ) = $self->common_args(qw(tasks dryrun));
 
   $self->validate_teardown;
@@ -768,6 +974,17 @@ sub delete_task_resources {
 ########################################################################
   my ( $self, $task_name, $destroy ) = @_;
 
+  return $self->_report_teardown( $task_name, sub { return $self->_delete_workload($task_name); } )
+    if !$destroy;
+
+  return $self->_delete_workload( $task_name, $destroy );
+}
+
+########################################################################
+sub _delete_workload {
+########################################################################
+  my ( $self, $task_name, $destroy ) = @_;
+
   my ( $config, $tasks, $dryrun ) = $self->common_args(qw(config tasks dryrun));
   croak sprintf 'ERROR: unknown task [%s]', $task_name
     if !exists $tasks->{$task_name};
@@ -829,11 +1046,13 @@ sub _delete_certificate {
     if !$arn;
 
   if ( retain_resource( $config->{certificate} // {}, $TRUE ) ) {
+    _teardown_record( 'ACM certificate', $arn, 'Retained', 'Retention enabled' );
     $self->log_warn( 'acm: certificate [%s] retained by configuration...%s', $arn, $dryrun );
     return;
   }
 
   if ( !arn_in_scope( $config, $arn, 'acm' ) ) {
+    _teardown_record( 'ACM certificate', $arn, 'Retained', 'Outside stack account or region' );
     $self->log_warn( 'acm: certificate [%s] outside stack account or region...retaining', $arn );
     return;
   }
@@ -853,6 +1072,7 @@ sub _delete_certificate {
 
     my $domain = $config->{domain} // $task->{domain};
     if ( !$domain || ( $cert->{DomainName} // q{} ) ne $domain ) {
+      _teardown_record( 'ACM certificate', $arn, 'Retained', 'Domain does not match' );
       $self->log_warn( 'acm: certificate [%s] does not match stack domain...retaining', $arn );
       return;
     }
@@ -861,11 +1081,13 @@ sub _delete_certificate {
     $acm->check_result( message => 'ERROR: could not list tags for certificate [%s]', $arn );
 
     if ( !has_owner_tag( $config, $tags ) ) {
+      _teardown_record( 'ACM certificate', $arn, 'Retained', 'Ownership not established' );
       $self->log_warn( 'acm: certificate [%s] ownership cannot be established...retaining', $arn );
       return;
     }
 
     if ( @{ $cert->{InUseBy} // [] } ) {
+      _teardown_record( 'ACM certificate', $arn, 'Retained', 'Certificate still in use' );
       $self->log_warn( 'acm: certificate [%s] is still in use...retaining', $arn );
       return;
     }
@@ -875,8 +1097,10 @@ sub _delete_certificate {
 
     $self->log_warn( 'acm: certificate [%s] will be deleted...%s', $arn, $dryrun );
 
-    return
-      if $dryrun;
+    if ($dryrun) {
+      _teardown_result( 'ACM certificate', $arn, $dryrun );
+      return;
+    }
 
     $acm->delete_certificate($arn);
 
@@ -887,11 +1111,14 @@ sub _delete_certificate {
     );
 
     if ( !$deleted && $acm->get_error =~ /ResourceInUseException/xsm ) {
+      _teardown_record( 'ACM certificate', $arn, 'Retained', 'Certificate still in use' );
       $self->log_warn( 'acm: certificate [%s] is still in use...retaining', $arn );
       return;
     }
+    _teardown_result( 'ACM certificate', $arn, $dryrun, $deleted );
   }
   else {
+    _teardown_result( 'ACM certificate', $arn, $FALSE, $FALSE );
     $self->log_warn( 'acm: certificate [%s] no longer exists', $arn );
   }
 
@@ -928,6 +1155,7 @@ sub _delete_cluster {
 
     if ( !$self->_teardown_cluster ) {
       $self->log_warn( 'cluster: [%s] does not exist or is INACTIVE...skipping deletion', $cluster_name );
+      _teardown_result( 'ECS cluster', $cluster_name, $FALSE, $FALSE );
       delete $config->{cluster}
         if !$dryrun;
       return;
@@ -937,7 +1165,7 @@ sub _delete_cluster {
 
     if ( !$dryrun ) {
       my $result = $ecs->delete_cluster($cluster_name);
-      $ecs->check_result(
+      my $deleted = $ecs->check_result(
         message => 'ERROR: could not delete cluster: [%s]',
         params  => [$cluster_name],
         regexp  => qr/nosuchentity|ClusterNotFoundException/xmsi,
@@ -946,7 +1174,11 @@ sub _delete_cluster {
 
       $self->log_warn( 'cluster: [%s] deleted successfully...status: [%s]', $cluster_name, ( $result // {} )->{cluster}->{status} // 'absent' );
 
+      _teardown_result( 'ECS cluster', $cluster_name, $dryrun, $deleted );
       delete $config->{cluster};
+    }
+    else {
+      _teardown_result( 'ECS cluster', $cluster_name, $dryrun );
     }
   }
   else {
@@ -988,7 +1220,10 @@ sub _delete_service {
 
   my $cluster = $self->_teardown_cluster;
 
-  return if !$cluster;
+  if (!$cluster) {
+    _teardown_result( 'ECS service', $service_name, $FALSE, $FALSE );
+    return;
+  }
 
   my $cluster_name = $cluster->{clusterName};
   my $ecs = $self->fetch_ecs;
@@ -997,6 +1232,7 @@ sub _delete_service {
   $ecs->check_result( message => 'ERROR: could not list services for cluster: [%s]', $cluster_name );
 
   if ( !any { m{/\Q$service_name\E\z}xsm } @{ $services // [] } ) {
+    _teardown_result( 'ECS service', $service_name, $FALSE, $FALSE );
     $self->log_warn( 'service: [%s] not found in cluster [%s]...skipping deletion', $service_name, $cluster_name );
     return;
   }
@@ -1012,12 +1248,16 @@ sub _delete_service {
 
       $ecs->delete_service( $cluster_name, $service_name, $FALSE );
 
-      $ecs->check_result(
+      my $deleted = $ecs->check_result(
         message => 'ERROR: could not delete ECS service: [%s]',
         params  => [$service_name],
         regexp  => qr/notfound/xsmi,
         warn    => $TRUE,
       );
+      _teardown_result( 'ECS service', $service_name, $dryrun, $deleted );
+    }
+    else {
+      _teardown_result( 'ECS service', $service_name, $dryrun );
     }
   }
   else {
@@ -1041,6 +1281,7 @@ sub _delete_task_definitions {
 
     my $family = $tasks->{$task_name}->{family} // $task_name;
 
+    my $count = 0;
     foreach my $status (qw(INACTIVE ACTIVE)) {
       my $definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns', $status );
       $ecs->check_result( message => 'ERROR: could not list task definitions for: [%s]', $task_name );
@@ -1049,12 +1290,21 @@ sub _delete_task_definitions {
 
       next if !@definitions;
 
+      $count += scalar @definitions;
+
       $self->log_warn( 'task: %s definitions for [%s] will be deleted...%s', $status, $task_name, $dryrun );
 
       if ( !$dryrun ) {
         $ecs->delete_task_definitions( \@definitions, $status eq 'INACTIVE' );
         $ecs->check_result( message => 'ERROR: could not delete task definitions' );
       }
+    }
+
+    if ($count) {
+      _teardown_result( 'Task definition family', $family, $dryrun, $count );
+    }
+    else {
+      _teardown_record( 'Task definition family', $family, 'Absent', 'No ACTIVE or INACTIVE revisions found' );
     }
 
     delete $tasks->{$task_name}->{arn}
@@ -1080,14 +1330,21 @@ sub _delete_scheduled_task {
   my $confirmed = $confirm_all ? confirm_teardown( 'Delete scheduled task: [%s]', $task_name ) : $TRUE;
 
   if ($confirmed) {
-    return if !$self->_teardown_rule($task_name);
+    my $bus = $tasks->{$task_name}->{event_bus_name} // 'default';
+    my $rule_name = $self->create_default( 'rule-name', $task_name );
+    my $rule_id = $self->create_default( 'rule-id', $task_name );
+    my $rule_key = "$bus/$rule_name";
+    my $target_key = "$rule_key/$rule_id";
+
+    if ( !$self->_teardown_rule($task_name) ) {
+      _teardown_result( 'EventBridge rule', $rule_key, $FALSE, $FALSE );
+      _teardown_result( 'EventBridge target', $target_key, $FALSE, $FALSE );
+      return;
+    }
 
     # -- delete target event
     my $events = $self->fetch_events;
     $events->set_event_bus_name( $tasks->{$task_name}->{event_bus_name} // 'default' );
-
-    my $rule_name = $self->create_default( 'rule-name', $task_name );
-    my $rule_id   = $self->create_default( 'rule-id',   $task_name );
 
     $self->log_warn( 'scheduled task: [%s] will be deleted...%s', $task_name, $dryrun );
 
@@ -1097,7 +1354,7 @@ sub _delete_scheduled_task {
     if ( !$dryrun ) {
       $self->log_warn( 'scheduled task: deleting target for rule: [%s:%s]', $rule_name, $rule_id );
       $events->remove_targets( $rule_name, $rule_id );
-      $events->check_result(
+      my $target_deleted = $events->check_result(
         message => 'ERROR: could not remove target for rule: [%s], id: [%s]',
         params  => [ $rule_name, $rule_id ],
         regexp  => qr/\bResourceNotFoundException\b/xsm
@@ -1106,11 +1363,17 @@ sub _delete_scheduled_task {
       ####################################################################
       # -- delete rule
       ####################################################################
+      _teardown_result( 'EventBridge target', $target_key, $dryrun, $target_deleted );
       $self->log_warn( 'scheduled task: deleting rule: [%s]', $rule_name );
       $events->delete_rule($rule_name);
-      $events->check_result( message => 'ERROR: could not remove rule: [%s]', params => [$rule_name], regexp => qr/ResourceNotFoundException/xsm );
+      my $rule_deleted = $events->check_result( message => 'ERROR: could not remove rule: [%s]', params => [$rule_name], regexp => qr/ResourceNotFoundException/xsm );
+      _teardown_result( 'EventBridge rule', $rule_key, $dryrun, $rule_deleted );
 
       $self->log_warn( 'schedule task: scheduled task: [%s] successfully deleted...', $task_name );
+    }
+    else {
+      _teardown_result( 'EventBridge rule', $rule_key, $dryrun );
+      _teardown_result( 'EventBridge target', $target_key, $dryrun );
     }
   }
   else {
@@ -1154,14 +1417,18 @@ sub _delete_roles {
       ####################################################################
       $self->log_warn( 'iam: role: [%s] and policy: [%s] will be deleted...%s', $role_name, $policy_name, $dryrun );
 
+      my $role_key = $role_name // $role_arn;
+      my $policy_key = sprintf '%s/%s', $role_key, $policy_name // q{};
+
       if ( !$dryrun ) {
         if ($policy_name) {
           $iam->delete_role_policy( $role_name, $policy_name );
-          $iam->check_result(
+          my $deleted = $iam->check_result(
             message => 'ERROR: could not delete role policy: [%s]',
             params  => [$policy_name],
             regexp  => qr/nosuchentity/xsmi
           );
+          _teardown_result( 'IAM inline policy', $policy_key, $dryrun, $deleted );
         }
 
         delete $role->{policy_name};
@@ -1170,14 +1437,20 @@ sub _delete_roles {
         # -- delete role
         ####################################################################
         $iam->delete_role($role_name);
-        $iam->check_result(
+        my $deleted = $iam->check_result(
           message => 'ERROR: could not delete role: [%s]',
           params  => [$role_name],
           regexp  => qr/nosuchentity/xsmi
         );
 
+        _teardown_result( 'IAM role', $role_key, $dryrun, $deleted );
         delete $role->{name};
         delete $role->{arn};
+      }
+      else {
+        _teardown_result( 'IAM role', $role_key, $dryrun );
+        _teardown_result( 'IAM inline policy', $policy_key, $dryrun )
+          if $policy_name;
       }
     }
   }
@@ -1216,17 +1489,20 @@ sub _delete_log_group {
 
   $self->log_warn( 'logs: log group: [%s] will be deleted...%s', $log_group, $dryrun );
 
-  return
-    if $dryrun;
+  if ($dryrun) {
+    _teardown_result( 'Log group', $log_group, $dryrun );
+    return;
+  }
 
   $logs->delete_log_group($log_group);
 
-  $logs->check_result(
+  my $deleted = $logs->check_result(
     message => 'ERROR: could not delete log group: %s',
     params  => [$log_group],
     regexp  => qr/notfound/xsmi
   );
 
+  _teardown_result( 'Log group', $log_group, $dryrun, $deleted );
   delete $config->{log_group};
 
   return;
@@ -1260,6 +1536,7 @@ sub _delete_security_group {
     );
 
     if ( $alb && any { $_ eq $sg_id } @{ $alb->{SecurityGroups} // [] } ) {
+      _teardown_record( 'Task security group', $sg_id, 'Retained', 'Attached to retained ALB' );
       $self->log_warn( 'ec2: security group [%s] is attached to retained ALB [%s]...retaining', $sg_id, $alb_arn );
       return;
     }
@@ -1288,10 +1565,11 @@ sub _delete_security_group {
     if ( !$dryrun ) {
 
       my $tries = 0;
+      my $deleted;
       while ($TRUE) {
         $ec2->delete_security_group($sg_id);
 
-        $ec2->check_result(
+        $deleted = $ec2->check_result(
           message => 'ERROR: could not delete security_group: %s',
           params  => [$sg_id],
           regexp  => qr/notfound|dependency/xsmi
@@ -1307,7 +1585,11 @@ sub _delete_security_group {
         $self->log_info('ec2: waiting for ENI to release security group...');
       }
 
+      _teardown_result( 'Task security group', $sg_id, $dryrun, $deleted );
       delete $security_groups->{fargate};
+    }
+    else {
+      _teardown_result( 'Task security group', $sg_id, $dryrun );
     }
 
   }
@@ -1341,10 +1623,14 @@ sub _delete_target_group {
 
     if ( !$dryrun ) {
       $elbv2->delete_target_group($target_group_arn);
-      $elbv2->check_result( message => 'ERROR: could not delete target group: [%s]', params => [$target_group_arn], regexp => qr/TargetGroupNotFound/xsm );
+      my $deleted = $elbv2->check_result( message => 'ERROR: could not delete target group: [%s]', params => [$target_group_arn], regexp => qr/TargetGroupNotFound/xsm );
 
+      _teardown_result( 'Target group', $target_group_arn, $dryrun, $deleted );
       delete $tasks->{$task_name}->{target_group_arn};
       delete $tasks->{$task_name}->{target_group_name};
+    }
+    else {
+      _teardown_result( 'Target group', $target_group_arn, $dryrun );
     }
   }
   else {
@@ -1365,6 +1651,8 @@ sub _delete_http {
   my $alb_arn    = $alb_config->{arn};
 
   if ( !$alb_arn && !$alb_config->{delete_pending} ) {
+    _teardown_record( 'ALB security group', ( $security_groups->{alb} // {} )->{group_id},
+      'Remaining', 'No ALB in configuration; security group not deleted' );
     $self->log_warn('elbv2: no ALB in config...skipping ALB teardown');
     return $FALSE;
   }
@@ -1372,6 +1660,7 @@ sub _delete_http {
   my $type = $tasks->{$task_name}->{type};
 
   if ( !$alb_arn || !$self->alb_exists($alb_arn) ) {
+    _teardown_result( 'ALB', $alb_arn, $FALSE, $FALSE );
     $self->log_warn( 'elbv2: ALB: [%s] no longer exists', $alb_arn // q{} );
 
     # Only recover a security group after a verified deletion was started.
@@ -1384,6 +1673,10 @@ sub _delete_http {
         if !$confirmed;
 
       $self->_delete_alb_security_group($task_name);
+    }
+    else {
+      _teardown_record( 'ALB security group', ( $security_groups->{alb} // {} )->{group_id},
+        'Remaining', 'No verified ALB deletion; security group not deleted' );
     }
 
     if ( !$dryrun ) {
@@ -1399,6 +1692,7 @@ sub _delete_http {
   my $target_group_arn = $tasks->{$task_name}->{target_group_arn};
 
   if ( !$target_group_arn && !$alb_config->{delete_pending} ) {
+    _teardown_record( 'ALB', $alb_arn, 'Remaining', 'No target group in configuration; deletion skipped' );
     $self->log_warn('elbv2: no target group in config...skipping ALB teardown');
     return $FALSE;
   }
@@ -1414,6 +1708,8 @@ sub _delete_http {
 
   if ( !$owned || $retain || $shared ) {
     my $reason = !$owned ? 'ownership not established' : $retain ? 'retention enabled' : 'shared by other services';
+    _teardown_record( 'ALB', $alb_arn, 'Retained', $reason );
+    _teardown_record( 'ALB security group', ( $security_groups->{alb} // {} )->{group_id}, 'Retained', 'ALB retained' );
     $self->log_warn( 'elbv2: ALB [%s] retained (%s)', $alb_arn, $reason );
 
     $confirmed = $confirm_all ? confirm_teardown( 'elbv2: delete listener rules on ALB: [%s]?', $alb_arn ) : $TRUE;
@@ -1459,12 +1755,16 @@ sub _delete_http {
     $alb_config->{delete_pending} = $TRUE;
 
     $elbv2->delete_load_balancer($alb_arn);
-    $elbv2->check_result( message => 'could not delete load balancer: [%s]', params => [$alb_arn], regexp => qr/LoadBalancerNotFound/xsm );
+    my $deleted = $elbv2->check_result( message => 'could not delete load balancer: [%s]', params => [$alb_arn], regexp => qr/LoadBalancerNotFound/xsm );
 
     log_die( $self, 'elbv2: deletion of ALB: [%s] may have failed or has not completed yet.', $alb_arn )
       if !$self->wait_for_alb_delete();
 
+    _teardown_result( 'ALB', $alb_arn, $dryrun, $deleted );
     $self->log_warn( 'elbv2: successfully deleted ALB: [%s]', $alb_arn );
+  }
+  else {
+    _teardown_result( 'ALB', $alb_arn, $dryrun );
   }
 
   $self->_delete_alb_security_group($task_name);
@@ -1493,8 +1793,10 @@ sub _delete_alb_security_group {
 
   $self->log_warn( 'elbv2: security group for ALB on task: [%s] will be removed...%s', $task_name, $dryrun );
 
-  return
-    if $dryrun;
+  if ($dryrun) {
+    _teardown_result( 'ALB security group', $alb_sg, $dryrun );
+    return;
+  }
 
   my $ec2        = $self->fetch_ec2;
   my $fargate_sg = $security_groups->{fargate}->{group_id};
@@ -1514,9 +1816,10 @@ sub _delete_alb_security_group {
   }
 
   my $tries = 0;
+  my $deleted;
   while ($TRUE) {
     $ec2->delete_security_group($alb_sg);
-    $ec2->check_result(
+    $deleted = $ec2->check_result(
       message => 'ERROR: could not delete security group: [%s]',
       params  => [$alb_sg],
       regexp  => qr/notfound|dependency/xsmi,
@@ -1530,6 +1833,7 @@ sub _delete_alb_security_group {
     sleep 2;
   }
 
+  _teardown_result( 'ALB security group', $alb_sg, $dryrun, $deleted );
   delete $security_groups->{alb};
 
   return;
@@ -1639,6 +1943,7 @@ sub remove_alias_record {
   my $zone_id = $config->{route53}->{zone_id};
 
   if ( !$alb_arn ) {
+    _teardown_record( 'DNS alias', $domain, 'Remaining', 'No ALB ARN; alias not verified' );
     $self->log_warn( 'route53: no ALB ARN for [%s]...skipping alias deletion', $domain );
     return;
   }
@@ -1651,6 +1956,7 @@ sub remove_alias_record {
   );
 
   if ( !$alb || !$alb->{DNSName} ) {
+    _teardown_record( 'DNS alias', $domain, 'Remaining', 'No ALB DNS name; alias not verified' );
     $self->log_warn( 'route53: no ALB DNS name for [%s]...skipping alias deletion', $domain );
     return;
   }
@@ -1664,19 +1970,23 @@ sub remove_alias_record {
   $route53->check_result( message => 'ERROR: could not find alias record for [%s]', $domain );
 
   if ( !$records || !@{$records} ) {
+    _teardown_record( 'DNS alias', $domain, 'Absent', 'Matching ALB alias not found' );
     $self->log_warn( 'route53: matching alias record for [%s] not found...skipping deletion', $domain );
     return;
   }
 
   if ( @{$records} > 1 ) {
+    _teardown_record( 'DNS alias', $domain, 'Remaining', 'Multiple matching records; deletion skipped' );
     $self->log_warn( 'route53: multiple matching alias records for [%s]...skipping deletion', $domain );
     return;
   }
 
   $self->log_warn( 'route53: alias record for: [%s] will be deleted...%s', $domain, $dryrun );
 
-  return
-    if $dryrun;
+  if ($dryrun) {
+    _teardown_result( 'DNS alias', $domain, $dryrun );
+    return;
+  }
 
   my $change_batch = {
     ChangeBatch => {
@@ -1689,12 +1999,14 @@ sub remove_alias_record {
   };
 
   $route53->change_resource_record_sets( $zone_id, $change_batch );
-  $route53->check_result(
+  my $deleted = $route53->check_result(
     message => 'ERROR: could not delete alias record for domain: [%s]',
     params  => [$domain],
     regexp  => qr/not\sfound/xsmi,
     warn    => $TRUE,
   );
+
+  _teardown_result( 'DNS alias', $domain, $dryrun, $deleted );
 
   return;
 }

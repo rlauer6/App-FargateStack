@@ -1,9 +1,4 @@
-
-%.md: %.md.in
-	$(NO_ECHO)markdown-render $< > $@
-
-%.html: %.md
-	$(NO_ECHO)markdown-render -r $< > $@
+#-*- mode: makefile; -*-
 
 EXAMPLE_README = $(shell find examples -name 'README.md.in')
 

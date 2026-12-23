@@ -154,6 +154,29 @@ subtest 'legacy and shared resources' => sub {
   is $builder->{config}->{alb}->{arn}, 'arn:alb', 'retained ALB ARN available for reuse';
 };
 
+subtest 'report distinguishes ALB deletion and remaining security group' => sub {
+  my $builder = Local::Builder->new;
+
+  local $App::FargateStack::Builder::TEARDOWN_REPORT = {};
+  my $report = $App::FargateStack::Builder::TEARDOWN_REPORT;
+
+  $builder->{shared} = 1;
+  $builder->_delete_http(0, 'web');
+  is $report->{ALB}->{'arn:alb'}->{Status}, 'Retained', 'shared ALB retained';
+  is $report->{ALB}->{'arn:alb'}->{Reason}, 'shared by other services', 'reason recorded';
+
+  $builder = Local::Builder->new;
+  $builder->{fail_group} = 1;
+  my $sg = $builder->{config}->{security_groups}->{alb}->{group_id};
+
+  App::FargateStack::Builder::_teardown_record( 'ALB security group', $sg, 'Remaining', 'Deletion not confirmed' );
+
+  eval { $builder->_delete_http(0, 'web'); };
+  like $EVAL_ERROR, qr/security group deletion failure/sm, 'failure propagates';
+  is $report->{ALB}->{'arn:alb'}->{Status}, 'Removed', 'ALB deletion was accepted';
+  is $report->{'ALB security group'}->{$sg}->{Status}, 'Remaining', 'group not reported as removed';
+};
+
 done_testing;
 
 1;

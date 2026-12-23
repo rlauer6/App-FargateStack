@@ -88,6 +88,34 @@ Wed Dec 23 2026
 	* examples/examples.mk: new
 	* examples/Dockerfile: new
 
+	[1.1.1-26c]:
+	* project.mk
+	- move pattern rules here
+	* examples/examples.mk: remove pattern fules
+	[code]:
+	* lib/App/FargateStack/Builder.pm.in
+	(_teardown_record, _teardown_result, _teardown_inventory, _show_teardown_report, _report_teardown): new
+	- summarize removed, absent, retained and remaining resources
+	- distinguish dry-run proposals
+	(destroy_stack, delete_task_resources)
+	- report results including interrupted teardown
+	(_destroy_stack, _delete_workload): new
+	(_delete_certificate, _delete_cluster, _delete_service, _delete_task_definitions, _delete_scheduled_task,
+	 _delete_roles, _delete_log_group, _delete_security_group, _delete_target_group, _delete_http,
+	 _delete_alb_security_group, remove_alias_record, remove_listener_rules)
+	- record resource deletion outcomes
+
+	[tests]:
+	* t/stack-teardown.t: test teardown reporting and partial failures
+	* t/resource-teardown.t: test certificate retention reporting
+	* t/http-teardown.t: test ALB retention and incomplete cleanup reporting
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in, examples/README.md.in: document teardown summary
+	* examples/Dockerfile
+	- add utf8 configuratiaon
+	- create a css dir to hold future CSS
+
 Wed Dec 23 04:51:27 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-25]:

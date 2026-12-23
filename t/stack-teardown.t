@@ -238,6 +238,98 @@ subtest 'declined deletion aborts' => sub {
   is_deeply $builder->{calls}, [], 'no deletion or save';
 };
 
+{
+  package Local::Reporting;
+
+  use parent -norequire, 'Local::Teardown';
+
+  sub _show_teardown_report {
+    my ($self) = @_;
+
+    $self->{report} = Storable::dclone($App::FargateStack::Builder::TEARDOWN_REPORT);
+
+    return $self->SUPER::_show_teardown_report;
+  }
+
+  sub _delete_task_definitions {
+    return App::FargateStack::Builder::_delete_task_definitions(@_);
+  }
+}
+
+subtest 'teardown outcomes for individual deletion' => sub {
+  my $builder = Local::Reporting->new;
+  $builder->{config}->{bucket} = { name => 'example-bucket' };
+  $builder->{config}->{dlq} = { name => 'example-dlq' };
+  $builder->{definitions}->{ACTIVE} = ['arn:task-definition/job:2'];
+  $builder->{purge} = 1;
+
+  my @tables;
+  {
+    no warnings 'redefine';
+    local *App::FargateStack::Builder::easy_table = sub {
+      my %args = @_;
+
+      push @tables, $args{table_options}->{headingText};
+
+      return 'table';
+    };
+
+    $builder->delete_task_resources('job');
+  }
+
+  my $report = $builder->{report};
+  is $report->{'Task definition family'}->{job}->{Status}, 'Removed', 'accepted deletion recorded after purge';
+  is $report->{'Task definition family'}->{cron}->{Status}, 'Retained', 'other task retained';
+  is $report->{'ECS service'}->{daemon}->{Status}, 'Retained', 'other service retained';
+  is $report->{'ECS cluster'}->{example}->{Status}, 'Retained', 'shared cluster retained';
+  is $report->{'S3 bucket'}->{'example-bucket'}->{Status}, 'Retained', 'bucket retained';
+  is $report->{'SQS dead-letter queue'}->{'example-dlq'}->{Status}, 'Retained', 'DLQ retained';
+
+  is_deeply \@tables, [ 'Removed or Already Absent Resources', 'Retained Resources' ], 'outcome tables';
+  ok !defined $App::FargateStack::Builder::TEARDOWN_REPORT, 'report does not persist between commands';
+};
+
+subtest 'report distinguishes dry run and absence' => sub {
+  my $builder = Local::Reporting->new;
+  $builder->{dryrun} = '(dryrun)';
+  $builder->{purge} = 1;
+  $builder->{definitions}->{ACTIVE} = ['arn:task-definition/job:2'];
+  my $before = dclone $builder->{config};
+
+  $builder->delete_task_resources('job');
+
+  is $builder->{report}->{'Task definition family'}->{job}->{Status}, 'Proposed', 'not reported as removed';
+  is_deeply $builder->{config}, $before, 'report does not alter dry run configuration';
+
+  delete $builder->{definitions};
+  $builder->delete_task_resources('job');
+
+  is $builder->{report}->{'Task definition family'}->{job}->{Status}, 'Absent', 'missing revisions distinguished from proposed deletion';
+};
+
+subtest 'report preserves original failure and unconfirmed resources' => sub {
+  my $builder = Local::Reporting->new;
+  $builder->{definitions}->{ACTIVE} = ['arn:task-definition/job:2'];
+
+  # Failure after the cron task's family has been checked, before job cleanup.
+  $builder->{fail} = 'service';
+  eval { $builder->destroy_stack; };
+
+  like $EVAL_ERROR, qr/simulated failure/sm, 'original exception propagates';
+  my $report = $builder->{report};
+  is $report->{'Task definition family'}->{cron}->{Status}, 'Absent', 'completed family check reported';
+  is $report->{'Task definition family'}->{job}->{Status}, 'Remaining', 'unvisited task reported';
+  is $report->{'ECS cluster'}->{example}->{Status}, 'Remaining', 'shared deletion not attempted';
+
+  $builder = Local::Reporting->new;
+  $builder->{service}->{runningCount} = 1;
+  eval { $builder->destroy_stack; };
+
+  like $EVAL_ERROR, qr/still running/sm, 'preflight exception propagates';
+  is $builder->{report}->{'ECS cluster'}->{example}->{Status}, 'Remaining', 'preflight failure retains unconfirmed inventory';
+  is_deeply $builder->{calls}, [], 'report does not perform deletion or save';
+};
+
 done_testing;
 
 1;

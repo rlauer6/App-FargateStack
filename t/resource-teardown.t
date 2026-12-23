@@ -193,6 +193,27 @@ subtest 'security group still attached to retained ALB' => sub {
   is $builder->{config}->{security_groups}->{fargate}->{group_id}, 'sg-task', 'attached security group retained';
 };
 
+subtest 'certificate report retention and outcomes' => sub {
+  my $builder = Local::ResourceBuilder->new;
+  my $arn = $builder->{config}->{certificate}->{arn};
+
+  local $App::FargateStack::Builder::TEARDOWN_REPORT = {};
+  my $report = $App::FargateStack::Builder::TEARDOWN_REPORT;
+
+  App::FargateStack::Builder::_delete_certificate( $builder, 'web' );
+  is $report->{'ACM certificate'}->{$arn}->{Status}, 'Retained', 'certificate retained';
+  is $report->{'ACM certificate'}->{$arn}->{Reason}, 'Retention enabled', 'reason recorded';
+
+  $builder->{config}->{certificate}->{retain} = 0;
+  $builder->{dryrun} = 1;
+  App::FargateStack::Builder::_delete_certificate( $builder, 'web' );
+  is $report->{'ACM certificate'}->{$arn}->{Status}, 'Proposed', 'dry run not reported as deletion';
+
+  $builder->{dryrun} = 0;
+  App::FargateStack::Builder::_delete_certificate( $builder, 'web' );
+  is $report->{'ACM certificate'}->{$arn}->{Status}, 'Removed', 'successful request reported';
+};
+
 done_testing;
 
 1;
