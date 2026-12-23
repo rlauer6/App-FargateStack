@@ -1,0 +1,40 @@
+# Minimal multi-task example
+---
+app:
+  name: multi-stack
+domain: multi-stack.example.com
+tasks:
+  multi-stack-http:
+    type: http
+    image: app-fargatestack-http-test:latest
+  multi-stack-job:
+    type: task
+    image: app-fargatestack-helloworld:latest
+    schedule: 'cron(00 23 * * ? *)'
+    environment:
+      RUN_ONCE: "1"
+    # size: tiny
+  multi-stack-daemon:
+    type: daemon
+    image: app-fargatestack-helloworld:latest
+    # desired_count: 2
+
+# Additional stack options to consider:
+# profile: sandbox
+# region: us-east-1
+# vpc_id: vpc-0123456789abcdef0
+
+# To reuse a particular ALB, specify its ARN:
+# alb:
+#   arn: arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/example/EXAMPLE
+# Alternatively, force creation of a new ALB:
+# alb:
+#   create: true
+#
+# To override hosted zone discovery or use a separate DNS account:
+# route53:
+#   profile: dns-admin
+#   zone_id: Z0123456789EXAMPLE
+
+# Consult the official App::FargateStack documentation for a complete
+# description of the configuration options available for this deployment type.

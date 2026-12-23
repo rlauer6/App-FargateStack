@@ -1,0 +1,39 @@
+# Minimal https example
+---
+app:
+  name: https-test
+domain: https-test.example.com
+tasks:
+  https-test:
+    type: https
+    image: app-fargatestack-http-test:latest
+
+    # Additional task options to consider:
+    # size: tiny
+    # desired_count: 2
+    # health_check:
+    #   enabled: true
+    #   path: /             # or your application health endpoint
+    #   matcher: "200"
+
+# Additional stack options to consider:
+# profile: sandbox
+# region: us-east-1
+# vpc_id: vpc-0123456789abcdef0
+
+# To reuse a particular ALB, specify its ARN:
+# alb:
+#   arn: arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/example/EXAMPLE
+# Alternatively, force creation of a new ALB:
+# alb:
+#   create: true
+#
+# To override hosted zone discovery or use a separate DNS account:
+# route53:
+#   profile: dns-admin
+#   zone_id: Z0123456789EXAMPLE
+
+# To use an existing ACM certificate:
+# certificate_arn: arn:aws:acm:us-east-1:123456789012:certificate/CERTIFICATE-ID
+
+# Consult the official App::FargateStack documentation for a complete description of the configuration options available for this deployment type.

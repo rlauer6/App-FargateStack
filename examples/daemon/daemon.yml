@@ -1,0 +1,19 @@
+# Minimal daemon example
+---
+app:
+  name: my-daemon
+tasks:
+  my-daemon:
+    type: daemon
+    image: app-fargatestack-helloworld:latest
+
+    # Additional task options to consider:
+    # size: tiny
+    # desired_count: 2
+
+# Additional stack options to consider:
+# profile: sandbox
+# region: us-east-1
+# vpc_id: vpc-0123456789abcdef0
+
+# Consult the official App::FargateStack documentation for a complete description of the configuration options available for this deployment type.

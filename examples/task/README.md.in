@@ -1,0 +1,46 @@
+# One-shot Task
+
+This example provisions an ECS Fargate task that can be executed on demand and terminates when its work is complete.
+
+Typical use cases include batch processing, data imports and exports, report generation, database maintenance and administrative utilities.
+
+## Provision
+
+Review `task.yml` and adjust the configuration for your AWS environment as needed.
+
+```bash
+app-fargatestack -c task.yml plan
+app-fargatestack -c task.yml apply
+```
+
+The task definition and supporting AWS resources are provisioned, but the container is not started.
+
+## Execute
+
+```bash
+app-fargatestack -c task.yml run-task my-one-shot
+```
+
+The example container prints `Hello World!` and exits. By default, `run-task` waits for the container to terminate, retrieves its CloudWatch logs and propagates the container's exit code.
+
+```bash
+echo $?
+```
+
+The task can be executed repeatedly without reprovisioning the stack.
+
+## View Logs
+
+```bash
+app-fargatestack -c task.yml logs my-one-shot 15m
+```
+
+## Remove Resources
+
+```bash
+app-fargatestack -c task.yml destroy
+```
+
+Terminating a task does not remove its supporting infrastructure.
+
+Consult the official [App::FargateStack documentation](https://metacpan.org/pod/App::FargateStack::Pod) for a complete description of the configuration options available for this deployment type.

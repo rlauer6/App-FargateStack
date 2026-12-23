@@ -1,3 +1,37 @@
+Wed Dec 23 04:51:27 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-25]:
+
+	[docker]:
+	* docker/helloworld/HelloWorld.pl: new
+
+	[examples]: reorganized, updated
+	* examples/README.md.in: renamed
+	* examples/daemon/README.md.in: new
+	* examples/daemon/daemon.yml: renamed
+	* examples/http/README.md.in: new
+	* examples/http/http.yml: renamed
+	* examples/https/README.md.in: new
+	* examples/https/https.yml: renamed
+	* examples/minimal-multi-tasks.yml: deleted
+	* examples/multi-task/README.md.in: new
+	* examples/multi-task/multi-task.yml: renamed
+	* examples/my-cron-job.yml: deleted
+	* examples/scheduled-task/README.md.in: new
+	* examples/scheduled-task/scheduled-task.yml: renamed
+	* examples/task/README.md.in: new
+	* examples/task/task.yml: renamed
+	* examples/README.md.in: modified
+	* examples/daemon/daemon.yml: modified
+	* examples/http/http.yml: modified
+	* examples/https/https.yml: modified
+	* examples/multi-task/multi-task.yml: modified
+	* examples/scheduled-task/scheduled-task.yml: modified
+	* examples/task/task.yml: modified
+
+	[code]:
+	* lib/App/FargateStack/Pod.pm.in: update version
+
 Wed Dec 23 02:10:11 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-24]:

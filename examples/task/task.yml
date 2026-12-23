@@ -1,0 +1,21 @@
+# Minimal task example
+---
+app:
+  name: my-one-shot
+tasks:
+  my-one-shot:
+    type: task
+    image: app-fargatestack-helloworld:latest
+    environment:
+      RUN_ONCE: "1"
+
+    # Additional task options to consider:
+    # size: small
+    # command: /bin/true
+
+# Additional stack options to consider:
+# profile: sandbox
+# region: us-east-1
+# vpc_id: vpc-0123456789abcdef0
+
+# Consult the official App::FargateStack documentation for a complete description of the configuration options available for this deployment type.

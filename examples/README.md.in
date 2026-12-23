@@ -1,0 +1,159 @@
+# App::FargateStack Examples
+
+## Target Audience
+
+App::FargateStack is intended for developers and system administrators who want to deploy containerized applications to AWS without maintaining complex infrastructure orchestration frameworks.
+
+These examples assume a working knowledge of AWS accounts, credentials and IAM permissions; VPCs, subnets, security groups and basic networking; Docker images and containers; DNS and TLS certificates for web services; and Linux command-line tools and YAML configuration files.
+
+Familiarity with Perl is not required to use App::FargateStack.
+
+App::FargateStack simplifies the provisioning and management of AWS resources. It is not a substitute for understanding the infrastructure being provisioned.
+
+## Disclaimer
+
+App::FargateStack is provided as free software, without warranty or guarantees of any kind. See the accompanying LICENSE file for licensing terms.
+
+Running these examples may provision AWS resources that incur charges. Users are responsible for reviewing configurations, securing their environments, monitoring costs and removing resources when no longer needed.
+
+Evaluate App::FargateStack in a non-production AWS account before using it to manage production infrastructure.
+
+@TOC@
+
+## Available Examples
+
+| Example | Description |
+| --- | --- |
+| [One-shot task](task/README.md) | Run a task on demand |
+| [Scheduled task](scheduled-task/README.md) | Execute a task on an EventBridge schedule |
+| [Daemon service](daemon/README.md) | Maintain a continuously running worker |
+| [Internal HTTP service](http/README.md) | Deploy an internal web application |
+| [Public HTTPS service](https/README.md) | Deploy a TLS-secured public web application |
+| [Multi-task stack](multi-task/README.md) | Combine independent workloads in one stack |
+
+@TOC_BACK@
+
+## Prerequisites
+
+- An AWS account with suitable IAM permissions and VPC networking.
+- App::FargateStack installed from CPAN, or the App::FargateStack Docker CLI image.
+- Docker if building, publishing or running container images locally.
+- A suitable Route 53 hosted zone for the HTTP and HTTPS examples.
+
+The current framework discovers public and private subnets during initialization. For a web application, supply subnets spanning at least two Availability Zones and the appropriate hosted zone.
+
+@TOC_BACK@
+
+## AWS Credentials
+
+Use an AWS profile for a non-production environment:
+
+```bash
+export AWS_PROFILE=sandbox
+export AWS_REGION=us-east-1
+```
+
+If Route 53 records are managed in a different account, specify the appropriate profile in the `route53` section of the configuration.
+
+@TOC_BACK@
+
+## Preflight Environment Check
+
+Before planning a deployment, run the read-only environment checker:
+
+```bash
+perl -MApp::FargateStack::Checker \
+    -e 'exit App::FargateStack::Checker->main' -- \
+    --profile sandbox --region us-east-1
+```
+
+For a Docker installation, the supplied wrapper is:
+
+```bash
+app-FargateStack-checker-docker --profile sandbox --region us-east-1
+```
+
+The checker provides PASS/WARN/FAIL results for credentials, networking and common IAM permissions, plus a deployment capability summary. It is advisory and does not validate every permission required by a specific stack. Review warnings and failures before continuing.
+
+@TOC_BACK@
+
+## Example Docker Images
+
+Two sample images are used:
+
+- `app-fargatestack-helloworld` — prints messages using Log4perl.
+- `app-fargatestack-http-test` — Apache HTTP Server listening on port 80.
+
+The HelloWorld application uses the `RUN_ONCE` environment variable. Setting it to `"1"` makes this particular application exit after a single run. Omitting it allows the application to continue running. This is an image convention, not an ECS or App::FargateStack option.
+
+The example configurations refer to images in your AWS ECR registry. Build and tag the sample images from the repository root:
+
+```bash
+make -C docker helloworld http-test
+docker tag helloworld:latest app-fargatestack-helloworld:latest
+docker tag http-test:latest app-fargatestack-http-test:latest
+```
+
+Alternatively, once the sample images have been published to Docker Hub, pull and tag them locally:
+
+```bash
+docker pull rlauer/app-fargatestack-helloworld:latest
+docker pull rlauer/app-fargatestack-http-test:latest
+docker tag rlauer/app-fargatestack-helloworld:latest app-fargatestack-helloworld:latest
+docker tag rlauer/app-fargatestack-http-test:latest app-fargatestack-http-test:latest
+```
+
+Publish the images used by your example to your account's ECR registry with the locally installed CLI and Docker:
+
+```bash
+app-fargatestack deploy-image app-fargatestack-helloworld:latest
+app-fargatestack deploy-image app-fargatestack-http-test:latest
+```
+
+The framework does not require the AWS CLI for these operations.
+
+@TOC_BACK@
+
+## Running the Examples
+
+Copy the YAML file to a working directory and adjust it for your AWS environment. Review the accompanying README.
+
+The typical workflow is:
+
+```bash
+app-fargatestack -c task.yml plan
+app-fargatestack -c task.yml apply
+```
+
+The plan inventories existing and required resources. Review it before applying. Provisioning creates supporting infrastructure; follow the individual example for starting or scheduling the workload.
+
+If using the Docker CLI wrapper, substitute the installed `app-FargateStack-docker` wrapper for the native executable.
+
+@TOC_BACK@
+
+## Configuration and Provisioned State
+
+App::FargateStack enriches the YAML configuration with discovered defaults and provisioned resource identifiers. Keep the updated file for subsequent operations and teardown. The sample YAML files are starting points, not snapshots of existing infrastructure.
+
+@TOC_BACK@
+
+## Removing Resources
+
+Stop services and disable scheduled tasks before performing teardown. Review proposed deletions using `--dryrun destroy`.
+
+```bash
+app-fargatestack -c task.yml --dryrun destroy
+app-fargatestack -c task.yml destroy
+```
+
+Verify that resources have been removed. Some resources, such as buckets, queues and reused ALBs, are intentionally retained. Review the HTTPS example's certificate ownership warning before destroying a stack that uses an existing certificate.
+
+AWS charges may continue for infrastructure even after the containers have stopped.
+
+@TOC_BACK@
+
+## Further Documentation
+
+Consult the official [App::FargateStack documentation](https://metacpan.org/pod/App::FargateStack::Pod) for a complete configuration reference and descriptions of available commands.
+
+@TOC_BACK@

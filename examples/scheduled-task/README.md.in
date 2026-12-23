@@ -1,0 +1,102 @@
+# Scheduled Task
+
+This example provisions an ECS Fargate task that executes automatically according to an Amazon EventBridge schedule and terminates when its work is complete.
+
+Typical use cases include nightly batch processing, periodic data synchronization, scheduled reports, database backups and routine maintenance.
+
+## Configure the Schedule
+
+The example uses the following schedule:
+
+```yaml
+schedule: 'cron(00 15 * * ? *)'
+```
+
+The task executes daily at 15:00 UTC. EventBridge cron expressions differ from traditional Unix cron expressions. Consult the AWS EventBridge documentation for supported syntax.
+
+For testing, you may want to use a more frequent schedule:
+
+```yaml
+schedule: 'cron(0/5 * * * ? *)'
+```
+
+This executes the task every five minutes.
+
+## Provision
+
+```bash
+app-fargatestack -c scheduled-task.yml plan
+app-fargatestack -c scheduled-task.yml apply
+```
+
+The task definition, EventBridge rule and supporting AWS resources are provisioned. The task executes automatically according to its schedule.
+
+## Manage the Schedule
+
+Disable scheduled execution:
+
+```bash
+app-fargatestack -c scheduled-task.yml disable-scheduled-task my-cron-job
+```
+
+Resume scheduled execution:
+
+```bash
+app-fargatestack -c scheduled-task.yml enable-scheduled-task my-cron-job
+```
+
+Disabling the schedule does not terminate tasks that are already running.
+
+## Monitor Execution
+
+List completed tasks:
+
+```bash
+app-fargatestack -c scheduled-task.yml list-tasks stopped
+```
+
+View recent container logs:
+
+```bash
+app-fargatestack -c scheduled-task.yml logs my-cron-job 15m
+```
+
+## Troubleshooting
+
+**The schedule is enabled, but nothing happens.**
+
+The scheduled time has passed, no tasks appear in ECS, no container logs appear in CloudWatch, and the EventBridge rule appears correctly configured and enabled.
+
+This can occur when EventBridge attempts to launch a task but AWS rejects the request before the container starts. Use CloudTrail to investigate:
+
+```bash
+app-fargatestack -c scheduled-task.yml \
+    show cloudtrail-events my-cron-job 1h
+```
+
+Example output (abridged and anonymized from smoke testing):
+
+```text
++---------------------+--------------+------------------------------------------+------------+---------------+
+| EventTime           | ErrorCode    | ErrorMessage                             | LastStatus | Task          |
++---------------------+--------------+------------------------------------------+------------+---------------+
+| Dec 22 12:09:14     | AccessDenied | Not authorized to perform iam:PassRole   |            |               |
+|                     |              | on FargateMyCronJobTaskRole              |            |               |
+| Dec 22 12:10:14     | AccessDenied | Not authorized to perform iam:PassRole   |            |               |
+| Dec 22 12:11:15     |              |                                          | STOPPED    | my-cron-job:1 |
+| Dec 22 12:12:15     |              |                                          | STOPPED    | my-cron-job:1 |
++---------------------+--------------+------------------------------------------+------------+---------------+
+```
+
+Here, AWS rejected the first two requests because the EventBridge invocation role could not pass the required ECS task role. No containers started, so no container logs were generated. After correcting the permissions, later tasks launched and terminated.
+
+`STOPPED` is normal for a completed one-shot task; inspect the container logs and exit status to determine success. CloudTrail events may take several minutes to become available. The full report also includes task start and stop timestamps.
+
+## Remove Resources
+
+```bash
+app-fargatestack -c scheduled-task.yml disable-scheduled-task my-cron-job
+app-fargatestack -c scheduled-task.yml destroy
+```
+
+Consult the official [App::FargateStack documentation](https://metacpan.org/pod/App::FargateStack::Pod) for a complete description of the configuration options available for this deployment type.

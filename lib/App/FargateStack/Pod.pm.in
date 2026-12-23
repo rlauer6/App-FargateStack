@@ -61,27 +61,20 @@ B<App::FargateStack> is ideal for developers who want the power of ECS
 and Fargate without diving into the deep end of Terraform,
 CloudFormation, or the AWS Console.
 
-=head2 Current Status of App::FargateStack
+=head1 VERSION
 
-I<This is a work in progress.> Versions prior to 1.1.0 are considered usable
-but may still contain issues related to edge cases or uncommon configuration
-combinations.
+This documentation corresponds to version @PACKAGE_VERSION@.
 
-This documentation corresponds to version 1.0.55.
+=head1 CURRENT STATUS OF C<App::FargateStack>
 
-The release of version I<1.1.0> will mark the first production-ready release.
-Until then, you're encouraged to try it out and provide feedback. Issues or
-feature requests can be submitted via
+The release of version I<1.1.x> marks the first production-ready release.
+
+Issues or feature requests can be submitted via
 L<GitHub|https://github.com/rlauer6/App-FargateStack/issues>.
 
 =head2 Caveats
 
 =over 4
-
-=item * The documentation may be incomplete or inaccurate.
-
-=item * Features may change, and new ones will be added. See the
-L</ROADMAP> for details.
 
 =item * Deploying resources using this framework may result in AWS charges.
 
@@ -90,7 +83,7 @@ Use at your own risk.
 
 =back
 
-=head2 Features
+=head1 FEATURES
 
 =over 4
 

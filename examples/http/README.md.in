@@ -1,0 +1,91 @@
+# Internal HTTP Service
+
+This example provisions an HTTP service behind an internal Application Load Balancer (ALB), providing a stable DNS name for an application within your AWS network.
+
+Typical use cases include internal web applications, REST APIs, administration tools, development environments and internal microservices.
+
+## Prerequisites
+
+- Private subnets in at least two Availability Zones.
+- A Route 53 private hosted zone associated with the VPC.
+- A means of accessing the service from within the private network.
+
+The example uses Apache HTTP Server listening on port 80.
+
+App::FargateStack deploys web application containers in private subnets. Internal HTTP services use an internal ALB; public HTTPS services use an internet-facing ALB in public subnets. Clients connect through the ALB rather than directly to containers.
+
+Exposing unencrypted HTTP via a public ALB is generally discouraged. Use the HTTPS example for publicly accessible applications.
+
+## Configure
+
+Replace the domain in `http.yml` with a name appropriate for your environment.
+
+```yaml
+domain: http-test.example.com
+```
+
+App::FargateStack attempts to discover the hosted zone and an existing internal ALB. You can explicitly identify an ALB or request a new one.
+
+## Provision
+
+```bash
+app-fargatestack -c http.yml plan
+app-fargatestack -c http.yml apply
+```
+
+In addition to standard Fargate resources, the framework provisions or configures the ALB, listener and rules, target group, security groups and Route 53 alias record.
+
+## Deploy
+
+```bash
+app-fargatestack -c http.yml deploy-service http-test
+app-fargatestack -c http.yml status http-test
+```
+
+## Verify
+
+From a host with access to the private network:
+
+```bash
+curl -i http://http-test.example.com/
+```
+
+You should receive an HTTP 200 response and the Apache default web page.
+
+## Scale
+
+```bash
+app-fargatestack -c http.yml start-service http-test 2
+```
+
+The ALB distributes requests across healthy targets. The DNS name remains unchanged as containers are added, removed or replaced.
+
+## Troubleshooting
+
+### DNS name does not resolve
+
+```bash
+dig http-test.example.com
+```
+
+Verify that the alias exists, the private hosted zone is associated with the correct VPC, and your DNS resolver can resolve records in that zone.
+
+### HTTP 503 — Service Unavailable
+
+A new service may temporarily return HTTP 503 while containers start and pass ALB health checks. If the problem persists, verify that the service has running containers, the application listens on the configured port, the target group has healthy targets, the health check path returns the expected status and security groups permit ALB-to-container traffic.
+
+```bash
+app-fargatestack -c http.yml status http-test
+app-fargatestack -c http.yml logs http-test 5m
+```
+
+## Remove Resources
+
+```bash
+app-fargatestack -c http.yml stop-service http-test
+app-fargatestack -c http.yml destroy
+```
+
+An ALB that was reused rather than provisioned by App::FargateStack will not be deleted.
+
+Consult the official [App::FargateStack documentation](https://metacpan.org/pod/App::FargateStack::Pod) for a complete description of the configuration options available for this deployment type.

@@ -1,0 +1,124 @@
+# Multi-task Stack
+
+This example demonstrates how independent Fargate workloads can be provisioned and managed using a single configuration file.
+
+An application may require a web interface, background processing and scheduled maintenance. These workloads share infrastructure while retaining independent deployment lifecycles.
+
+## Architecture
+
+```text
+                 Internal ALB
+                      |
+    +-----------------+---------------------+
+    |            ECS Fargate cluster        |
+    |      HTTP     Scheduled     Daemon    |
+    |      web         job        worker    |
+    |                                       |
+    | Shared IAM roles, SG and log group    |
+    +---------------------------------------+
+```
+
+| Task | Type | Purpose |
+| --- | --- | --- |
+| multi-stack-http | HTTP | Internal web application |
+| multi-stack-job | Scheduled task | Daily batch processing |
+| multi-stack-daemon | Daemon | Continuous background processing |
+
+Each workload has its own task definition. The stack shares an ECS cluster, IAM roles, security group and log group.
+
+## Configure
+
+Review `multi-task.yml` and specify a domain appropriate for your private hosted zone. Each task can specify its own image, CPU and memory requirements, environment variables and task-specific options.
+
+## Provision
+
+```bash
+app-fargatestack -c multi-task.yml plan
+app-fargatestack -c multi-task.yml apply
+```
+
+```bash
+app-fargatestack -c multi-task.yml tasks
+```
+
+## Deploy
+
+```bash
+app-fargatestack -c multi-task.yml deploy-service multi-stack-http
+app-fargatestack -c multi-task.yml deploy-service multi-stack-daemon
+```
+
+The scheduled task executes automatically according to its schedule.
+
+## Manage Individual Workloads
+
+Scale each service independently:
+
+```bash
+app-fargatestack -c multi-task.yml start-service multi-stack-http 2
+app-fargatestack -c multi-task.yml start-service multi-stack-daemon 3
+```
+
+Redeploy the worker independently:
+
+```bash
+app-fargatestack -c multi-task.yml redeploy multi-stack-daemon
+```
+
+Disable the scheduled task without affecting either service:
+
+```bash
+app-fargatestack -c multi-task.yml disable-scheduled-task multi-stack-job
+```
+
+## Monitor
+
+```bash
+app-fargatestack -c multi-task.yml status multi-stack-http
+app-fargatestack -c multi-task.yml status multi-stack-daemon
+```
+
+Although workloads share a log group, logs can be retrieved individually:
+
+```bash
+app-fargatestack -c multi-task.yml logs multi-stack-http 15m
+app-fargatestack -c multi-task.yml logs multi-stack-job 15m
+app-fargatestack -c multi-task.yml logs multi-stack-daemon 15m
+```
+
+## Design Considerations
+
+- A stack currently supports one load-balanced HTTP or HTTPS service.
+- Multiple daemon, scheduled and one-shot tasks can coexist.
+- Workloads share a task IAM role. Use separate stacks when distinct permission boundaries are needed.
+
+### Communication Between Workloads
+
+Each Fargate task has its own private IP address, which may change when a task is replaced. Containers in the same ECS task can communicate over localhost, but independent tasks cannot communicate that way.
+
+| Mechanism | Example | Supported |
+| --- | --- | --- |
+| HTTP endpoint | Worker calling an internal REST API | Yes |
+| Message queue | Web application submitting work to an SQS consumer | Yes |
+| Shared database | Application and worker connecting to RDS | Yes, using an existing database |
+| Shared filesystem | Workloads accessing an existing EFS filesystem | Yes |
+| Multi-container task | Application accessing local Redis | Roadmap |
+| Service discovery | Independent services using private DNS names | Roadmap |
+
+A web application can submit work to SQS for a daemon to process, while the web application, daemon and scheduled maintenance task use an existing database. This pattern needs neither direct container-to-container communication nor a service mesh.
+
+Multi-container task definitions and Cloud Map service discovery are on the roadmap.
+
+## Remove Resources
+
+```bash
+app-fargatestack -c multi-task.yml disable-scheduled-task multi-stack-job
+app-fargatestack -c multi-task.yml stop-service multi-stack-http
+app-fargatestack -c multi-task.yml stop-service multi-stack-daemon
+app-fargatestack -c multi-task.yml --dryrun destroy
+app-fargatestack -c multi-task.yml destroy
+```
+
+Verify that both task-specific and shared infrastructure have been removed. In the current release, multi-task teardown may retain shared resources when deleted task configuration skeletons are retained; inspect the account to confirm cleanup.
+
+Consult the official [App::FargateStack documentation](https://metacpan.org/pod/App::FargateStack::Pod) for a complete description of the configuration options available for this deployment type.

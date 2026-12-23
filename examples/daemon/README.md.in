@@ -1,0 +1,94 @@
+# Daemon Service
+
+This example provisions a continuously running ECS Fargate service without a load balancer or DNS record. ECS maintains the desired number of containers and replaces containers that terminate unexpectedly.
+
+Typical use cases include SQS consumers, background workers, event processing, data collection and continuous monitoring.
+
+## Provision
+
+```bash
+app-fargatestack -c daemon.yml plan
+app-fargatestack -c daemon.yml apply
+```
+
+The task definition and supporting AWS resources are provisioned, but the ECS service is not yet created.
+
+## Deploy
+
+```bash
+app-fargatestack -c daemon.yml deploy-service my-daemon
+```
+
+This creates the ECS service and starts a container. The example container runs continuously.
+
+## Monitor
+
+```bash
+app-fargatestack -c daemon.yml status my-daemon
+```
+
+Once the service has stabilized, you should see:
+
+```text
+Running:[1] Pending:[0] Desired:[1]
+```
+
+```bash
+app-fargatestack -c daemon.yml logs my-daemon 5m
+```
+
+## Scale
+
+```bash
+app-fargatestack -c daemon.yml start-service my-daemon 2
+app-fargatestack -c daemon.yml status my-daemon
+```
+
+```text
+Running:[2] Pending:[0] Desired:[2]
+```
+
+Your application should support concurrent instances before increasing its desired count.
+
+## Redeploy
+
+```bash
+app-fargatestack -c daemon.yml redeploy my-daemon
+```
+
+This is useful when a new image has been pushed to ECR using the same tag. ECS replaces the containers using the existing task definition.
+
+## Stop and Restart
+
+```bash
+app-fargatestack -c daemon.yml stop-service my-daemon
+```
+
+The service remains provisioned, with its desired task count set to zero.
+
+```bash
+app-fargatestack -c daemon.yml start-service my-daemon
+```
+
+## Troubleshooting
+
+If the service does not reach its desired task count, inspect recent ECS service events:
+
+```bash
+app-fargatestack -c daemon.yml --max-events 10 status my-daemon
+```
+
+Common causes include image retrieval failures, insufficient IAM permissions, missing network connectivity, insufficient CPU or memory and unexpected container termination.
+
+If the container starts but immediately terminates, check its CloudWatch logs and confirm the application is intended to run continuously.
+
+## Remove Resources
+
+```bash
+app-fargatestack -c daemon.yml stop-service my-daemon
+app-fargatestack -c daemon.yml destroy
+```
+
+Stopping a service alone does not remove its supporting infrastructure.
+
+Consult the official [App::FargateStack documentation](https://metacpan.org/pod/App::FargateStack::Pod) for a complete description of the configuration options available for this deployment type.

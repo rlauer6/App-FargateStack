@@ -1,0 +1,118 @@
+# Public HTTPS Service
+
+This example provisions a publicly accessible web application behind an internet-facing ALB secured with a TLS certificate. The containers run in private subnets, while the ALB resides in public subnets.
+
+Typical use cases include public websites, SaaS applications, public REST APIs and customer-facing applications.
+
+## Prerequisites
+
+- Public and private subnets across at least two Availability Zones.
+- A public Route 53 hosted zone for a domain you control.
+- Permissions to manage ACM certificates and DNS records.
+
+## Configure
+
+Replace the example domain in `https.yml` with a name appropriate for your environment.
+
+```yaml
+domain: https-test.example.com
+```
+
+App::FargateStack discovers the network resources, hosted zone and eligible load balancers.
+
+### TLS Certificates
+
+App::FargateStack supports three approaches:
+
+- Specify an existing ACM certificate ARN.
+- Discover an existing certificate for the configured domain.
+- Provision a new certificate automatically if no existing certificate is found.
+
+To explicitly specify a certificate:
+
+```yaml
+certificate_arn: arn:aws:acm:us-east-1:123456789012:certificate/CERTIFICATE-ID
+```
+
+The certificate must be available in the ALB's region and cover the configured domain. When provisioning a certificate, the framework requests it from ACM, creates the Route 53 DNS validation record and waits for issuance.
+
+### HTTP and HTTPS
+
+By default, the ALB accepts HTTPS on port 443, redirects HTTP on port 80 to HTTPS, and forwards requests to containers in private subnets. TLS terminates at the ALB in this example; ALB-to-container traffic uses HTTP.
+
+Exposing unencrypted HTTP applications directly to the public internet is discouraged.
+
+## Provision
+
+```bash
+app-fargatestack -c https.yml plan
+app-fargatestack -c https.yml apply
+```
+
+Certificate issuance and ALB provisioning may take several minutes. If certificate validation times out, rerun `apply` to resume the existing request.
+
+## Deploy
+
+```bash
+app-fargatestack -c https.yml deploy-service https-test
+app-fargatestack -c https.yml status https-test
+```
+
+## Verify
+
+```bash
+curl -i https://https-test.example.com/
+```
+
+You should receive an HTTP 200 response and the Apache default web page.
+
+Verify HTTP redirection:
+
+```bash
+curl -I http://https-test.example.com/
+```
+
+Typical response:
+
+```http
+HTTP/1.1 301 Moved Permanently
+Location: https://https-test.example.com:443/
+```
+
+## Troubleshooting
+
+### Certificate remains pending validation
+
+Verify the ACM validation record exists in the correct public hosted zone and DNS delegation is correct. Do not repeatedly request new certificates: App::FargateStack retains the request ARN.
+
+### DNS resolves externally but not within the VPC
+
+Compare your configured resolver and a public resolver:
+
+```bash
+dig https-test.example.com
+dig @1.1.1.1 https-test.example.com
+```
+
+If public DNS resolves but your VPC resolver does not, check whether a private hosted zone for the same domain is associated with your VPC. Private DNS may take precedence within the VPC (split-horizon DNS).
+
+### HTTP 503 — Service Unavailable
+
+Allow time for containers to start and pass ALB health checks. If the problem persists, inspect ECS service events, target group health and logs:
+
+```bash
+app-fargatestack -c https.yml status https-test
+app-fargatestack -c https.yml logs https-test 5m
+```
+
+## Remove Resources
+
+```bash
+app-fargatestack -c https.yml stop-service https-test
+app-fargatestack -c https.yml --dryrun destroy
+app-fargatestack -c https.yml destroy
+```
+
+Review resources identified for deletion. **The current implementation may delete an existing certificate matching the configured domain, even when it was supplied or discovered rather than created by the framework.** Do not proceed with destruction if a certificate you need to retain would be removed.
+
+Consult the official [App::FargateStack documentation](https://metacpan.org/pod/App::FargateStack::Pod) for a complete description of the configuration options available for this deployment type.
