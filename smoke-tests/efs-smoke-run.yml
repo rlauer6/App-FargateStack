@@ -1,0 +1,41 @@
+---
+account: 311974035819
+app:
+  name: lps-smoke-efs
+config_name: efs-smoke-run.yml
+efs:
+  name: lps-smoke-efs-data
+  readonly: 0
+  retain: false
+id: 73c6d382700229e4ebf74adb073a3c3e
+last_updated: Wed Dec 23 17:23:11 2026
+profile: sandbox
+region: us-east-1
+role: {}
+route53:
+  profile: sandbox
+security_groups: {}
+subnets:
+  private:
+    - subnet-c0a6f0ff
+    - subnet-08b5e355
+task_role: {}
+tasks:
+  lps-smoke-efs:
+    command: /usr/local/bin/EFSProbe.pl
+    cpu: 256
+    efs:
+      mount_point: /mnt/efs
+      readonly: true
+    environment:
+      EFS_SMOKE_MODE: read
+      EFS_SMOKE_TOKEN: lps-efs-smoke-v1
+      HAS_EFS_MOUNT: /mnt/efs
+    family: lps-smoke-efs
+    image: helloworld:latest
+    image_digest: sha256:e67065047af8ab871ee62d9601fd09ea8b386ef017f442b13423d0bd2ffbe2d6
+    memory: 512
+    name: lps-smoke-efs
+    size: tiny
+    type: task
+vpc_id: vpc-9526f0ee

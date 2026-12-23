@@ -189,7 +189,7 @@ sub run_task {
   $network = decode_json($network)
     if defined $network && !ref $network;
 
-  return $self->_request(
+  return $self->_request_with_role_retry(
     'RunTask',
     { cluster              => $args{cluster},
       taskDefinition       => $args{task_definition},
@@ -197,6 +197,47 @@ sub run_task {
       launchType           => 'FARGATE',
     }
   );
+}
+
+########################################################################
+sub _request_with_role_retry {
+########################################################################
+  my ( $self, $operation, $parameters ) = @_;
+
+  my $result = $self->_request( $operation, $parameters );
+
+  foreach my $delay ( 5, 10, 20, 40 ) {
+    return $result
+      if defined $result;
+
+    my $error = $self->get_error // q{};
+
+    # Retry only an explicit ECS rejection, never an ambiguous launch failure.
+    return $result
+      if $error !~ /API[ ]ERROR\(400\)/xsm
+      || $error !~ /"__type"\s*:\s*"ClientException"/xsm
+      || $error !~ /ECS[ ]was[ ]unable[ ]to[ ]assume[ ]the[ ]role/xsm;
+
+    $self->get_logger->warn(
+      sprintf 'ecs: %s could not assume role; possible IAM propagation delay, retrying in %d seconds',
+      $operation, $delay
+    );
+
+    $self->_role_retry_wait($delay);
+    $result = $self->_request( $operation, $parameters );
+  }
+
+  return $result;
+}
+
+########################################################################
+sub _role_retry_wait {
+########################################################################
+  my ( $self, $delay ) = @_;
+
+  sleep $delay;
+
+  return;
 }
 
 ########################################################################
@@ -359,7 +400,7 @@ sub create_service {
     ];
   }
 
-  return $self->_request(
+  return $self->_request_with_role_retry(
     'CreateService',
     { cluster              => $cluster_name,
       serviceName          => $service_name,

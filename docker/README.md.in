@@ -7,7 +7,7 @@ Dockerfile and build context.
 
 | Image | Directory | Purpose |
 |---|---|---|
-| helloworld | helloworld/ | One-shot, scheduled and daemon smoke tests |
+| helloworld | helloworld/ | One-shot, scheduled, daemon and EFS smoke tests |
 | http-test | http-test/ | HTTP and HTTPS smoke tests |
 | app-fargatestack-dev | dev/ | Development environment for contributors |
 | app-fargatestack | cli/ | Distributable command-line application |

@@ -1,4 +1,60 @@
 Wed Dec 23 2026
+	[1.1.1-38a]:
+
+	[code]:
+	* lib/App/ECS.pm.in
+	(run_task, create_service)
+	- retry explicit ECS role assumption failures
+	(_request_with_role_retry, _role_retry_wait): new
+	- bounded backoff for IAM propagation
+	[tests]:
+	* t/ecs.t
+	- cover recovery, retry exhaustion and unrelated errors
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in
+	- document IAM propagation retry
+
+Wed Dec 23 2026
+	[1.1.1-38]:
+
+	[examples]:
+	* smoke-tests/resources-smoke.yml, smoke-tests/resource-probe: new
+	- verify S3 and SQS retention, nonempty safeguards and deletion
+	* smoke-tests/README.md
+	- document resource lifecycle smoke test
+
+Wed Dec 23 2026
+	[1.1.1-37a]:
+
+	[code]:
+	* lib/App/FargateStack/Ownership.pm.in
+	(resource_boolean): new
+	- generalize resource Boolean normalization
+	(retain_resource)
+	- use shared Boolean parser
+	* lib/App/FargateStack/Builder/EFS.pm.in
+	(add_volumes)
+	- normalize readonly flag and report mount mode
+
+	[tests]:
+	* t/ownership.t, t/efs-secrets.t
+	- cover omitted, numeric, YAML and JSON Boolean values
+
+Wed Dec 23 2026
+	[1.1.1-37]:
+
+	[examples]:
+	* docker/helloworld/EFSProbe.pl: new
+	- write and verify a persistent EFS marker
+	- verify read-only mount
+	* docker/helloworld/Dockerfile, docker/Makefile
+	- package EFS probe in HelloWorld image
+	* smoke-tests/efs-smoke.yml: new
+	- test EFS provisioning and lifecycle
+	* smoke-tests/README.md, docker/README.md.in
+	- document EFS smoke test
+
+Wed Dec 23 2026
 	[1.1.1-36b]:
 
 	[code]:

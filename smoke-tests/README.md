@@ -101,3 +101,156 @@ App::FargateStack updates the YAML configuration during provisioning; keep
 it for subsequent `status`, `apply` and `destroy` commands. To investigate
 an interrupted HTTPS deployment, rerun `apply` using the same configuration
 to resume certificate validation rather than requesting a new certificate.
+
+## EFS lifecycle smoke test
+
+This test uses a disposable stack and a newly provisioned filesystem.
+It is intentionally separate from the lps-smoke-*.yml batch: it needs
+two deployments with a full teardown between them.
+
+Build and publish the updated HelloWorld image from the project root:
+
+```bash
+make -C docker helloworld
+app-fargatestack --profile sandbox --region us-east-1 deploy-image helloworld:latest
+```
+
+The new EFSProbe.pl executable writes a single marker containing an
+explicit test token, not the container environment. The second run
+checks the marker's contents and verifies that the read-only mount
+rejects a write open.
+
+From smoke-tests, copy the configuration so the original remains a
+fresh fixture:
+
+```bash
+cp efs-smoke.yml efs-smoke-run.yml
+./smoke-test efs-smoke-run.yml --destroy
+```
+
+The write-mode task must exit zero and log EFS marker written. Destroy
+must retain the filesystem, mount targets and EFS security group.
+Record the filesystem ID from the updated configuration:
+
+```bash
+fs_id=$(perl -MYAML=LoadFile -e 'print LoadFile($ARGV[0])->{efs}->{id}' efs-smoke-run.yml)
+test -n "$fs_id"
+printf '%s\n' "$fs_id"
+```
+
+Edit efs-smoke-run.yml and change only these task values:
+
+```yaml
+environment:
+  EFS_SMOKE_MODE: read
+efs:
+  readonly: true
+```
+
+These are partial task settings: keep HAS_EFS_MOUNT, EFS_SMOKE_TOKEN,
+mount_point and the top-level EFS configuration unchanged. In
+particular, retain must still be true.
+
+```bash
+./smoke-test efs-smoke-run.yml
+test "$fs_id" = "$(perl -MYAML=LoadFile -e 'print LoadFile($ARGV[0])->{efs}->{id}' efs-smoke-run.yml)"
+```
+
+The read-mode task must exit zero and log EFS marker recovered;
+read-only mount verified. The filesystem ID must be unchanged. This
+demonstrates data persistence across destruction and reprovisioning,
+not merely the existence of an EFS mount.
+
+Finally, change the **top-level** efs.retain to false. This authorizes
+permanent deletion of the disposable filesystem, including its marker.
+Review the plan, then destroy:
+
+```bash
+app-fargatestack -c efs-smoke-run.yml --dryrun destroy
+app-fargatestack -c efs-smoke-run.yml destroy
+```
+
+The report should confirm removal of the mount targets, filesystem and
+dedicated security group. Verify the filesystem is absent using
+App::EFS (no AWS CLI):
+
+```bash
+perl -MApp::EFS -e '
+  my $efs = App::EFS->new(profile => "sandbox", region => "us-east-1");
+  my $filesystems = $efs->describe_file_systems($ARGV[0], "FileSystems");
+  my $found = $efs->check_result(
+    message => "Could not verify EFS deletion",
+    regexp => qr/FileSystemNotFound/xsm,
+  );
+  die "Filesystem still exists or inventory is invalid\n"
+    if $found && (ref $filesystems ne "ARRAY" || @$filesystems);
+  print "EFS deletion verified\n";
+' "$fs_id"
+```
+
+A failed run leaves resources for inspection. The marker is created
+exclusively; a second write run cannot overwrite it. If the write
+succeeded before a later failure, resume with the read phase after
+confirming the retained filesystem ID. Do not use this fixture with an
+existing production filesystem.
+
+## S3 and SQS lifecycle smoke test
+
+This test uses the existing HelloWorld image; no image rebuild is needed.
+Use only the disposable smoke test resources. The probe uses the same AWS
+profile as App::FargateStack, verifies resource ownership and deletes only
+its test marker and message. It does not purge a queue or empty a bucket.
+
+From smoke-tests:
+
+```bash
+cp resources-smoke.yml resources-smoke-run.yml
+./resource-probe resources-smoke-run.yml absent
+./smoke-test resources-smoke-run.yml
+./resource-probe resources-smoke-run.yml seed
+./resource-probe resources-smoke-run.yml check
+```
+
+Both queues should exist, with the main queue's redrive policy pointing
+to the DLQ. The main queue is empty; the DLQ contains one test message.
+Allow at least a minute for approximate SQS message counts to settle.
+
+With both retain flags true, destroy the stack and verify the data survived:
+
+```bash
+app-fargatestack -c resources-smoke-run.yml destroy
+./resource-probe resources-smoke-run.yml check
+./smoke-test resources-smoke-run.yml
+./resource-probe resources-smoke-run.yml check
+```
+
+Now set **bucket.retain** and **queue.retain** to false in
+resources-smoke-run.yml. Keep all other settings, including the DLQ
+configuration. Do not add dlq.retain.
+
+```bash
+app-fargatestack -c resources-smoke-run.yml --dryrun destroy
+app-fargatestack -c resources-smoke-run.yml destroy
+./resource-probe resources-smoke-run.yml check
+```
+
+The teardown report must show the bucket retained because it contains
+an object and both queues retained because the DLQ contains a message.
+The remaining stack resources should be removed. Do not purge the
+configuration.
+
+After verifying the safeguards, remove only the test data and repeat
+destroy using the same configuration:
+
+```bash
+./resource-probe resources-smoke-run.yml empty
+sleep 60
+app-fargatestack -c resources-smoke-run.yml destroy
+sleep 60
+./resource-probe resources-smoke-run.yml absent
+```
+
+Expect the three-minute SQS observation period, then deletion of the
+main queue followed by the DLQ. The bucket should also be deleted.
+If a probe fails, inspect the disposable resources before repeating
+any write or cleanup operation. Never rerun seed after a partial seed.

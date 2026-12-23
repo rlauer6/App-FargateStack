@@ -243,6 +243,31 @@ sub respond {
     is $builder->{config}->{efs}->{arn}, $fs_arn, 'ARN stored with managed filesystem';
   };
 
+  subtest 'EFS readonly normalization' => sub {
+    my @cases = (
+      [ {}, JSON::false, 'omitted' ],
+      [ { readonly => 0 }, JSON::false, 'numeric zero' ],
+      [ { readonly => 'false' }, JSON::false, 'YAML false' ],
+      [ { readonly => JSON::false }, JSON::false, 'JSON false' ],
+      [ { readonly => 1 }, JSON::true, 'numeric one' ],
+      [ { readonly => 'true' }, JSON::true, 'YAML true' ],
+      [ { readonly => JSON::true }, JSON::true, 'JSON true' ],
+    );
+
+    foreach my $case (@cases) {
+      my ( $flags, $expected, $label ) = @{$case};
+
+      my $task = { efs => { id => $fs_id, mount_point => '/mnt/site', %{$flags} } };
+      my ( $volumes, $mounts ) = App::FargateStack::Builder::EFS::add_volumes( $builder, $task );
+
+      is_deeply $mounts->[0]->{readOnly}, $expected, $label;
+    }
+
+    my $task = { efs => { id => $fs_id, mount_point => '/mnt/site', readonly => 'maybe' } };
+    eval { App::FargateStack::Builder::EFS::add_volumes( $builder, $task ); };
+    like $EVAL_ERROR, qr/readonly must be true or false/sm, 'invalid readonly rejected';
+  };
+
   subtest 'native secret lookup' => sub {
     is $sm->find_secret_arn($secret_name), $secret_arn, 'exact rather than prefix match';
     is_deeply $calls[-1], [

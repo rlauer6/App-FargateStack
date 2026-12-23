@@ -7,7 +7,7 @@ use Carp;
 use Exporter qw(import);
 use List::Util qw(any);
 
-our @EXPORT_OK = qw(owner_tag has_owner_tag retain_resource certificate_arn arn_in_scope);
+our @EXPORT_OK = qw(owner_tag has_owner_tag resource_boolean retain_resource certificate_arn arn_in_scope);
 
 ########################################################################
 sub owner_tag {
@@ -33,22 +33,30 @@ sub has_owner_tag {
 }
 
 ########################################################################
+sub resource_boolean {
+########################################################################
+  my ( $resource, $field, $default ) = @_;
+
+  my $value = $resource->{$field};
+
+  return $default
+    if !defined $value;
+
+  return 1
+    if "$value" =~ /\A(?:1|true)\z/xsmi;
+
+  return 0
+    if "$value" =~ /\A(?:0|false)\z/xsmi;
+
+  croak sprintf 'ERROR: %s must be true or false', $field;
+}
+
+########################################################################
 sub retain_resource {
 ########################################################################
   my ( $resource, $default ) = @_;
 
-  my $retain = $resource->{retain};
-
-  return $default
-    if !defined $retain;
-
-  return 1
-    if "$retain" =~ /\A(?:1|true)\z/xsmi;
-
-  return 0
-    if "$retain" =~ /\A(?:0|false)\z/xsmi;
-
-  croak 'ERROR: retain must be true or false';
+  return resource_boolean( $resource, 'retain', $default );
 }
 
 ########################################################################

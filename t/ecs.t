@@ -188,6 +188,96 @@ my $error;
     ] } ], 'tag resource';
   };
 
+  subtest 'IAM propagation retry' => sub {
+    my ( @delays, @attempts, @errors );
+
+    local *App::ECS::_role_retry_wait = sub {
+      my ( $self, $delay ) = @_;
+
+      push @delays, $delay;
+
+      return;
+    };
+
+    foreach my $operation (qw(RunTask CreateService)) {
+      no strict 'refs'; ## no critic
+      local *{"Amazon::API::ECS::$operation"} = sub {
+        my ( $self, $parameters ) = @_;
+
+        push @attempts, $parameters;
+
+        my $failure = shift @errors;
+        die $failure
+          if defined $failure;
+
+        return { launched => 1 };
+      };
+
+      my $role_error = sprintf qq{API ERROR(400): Amazon::API::ECS->%s\n}, $operation;
+      $role_error .= <<'ERROR';
+{
+  "__type":"ClientException",
+  "message":"ECS was unable to assume the role 'arn:aws:iam::123456789012:role/TaskRole' that was provided for this task."
+}
+ERROR
+
+      my $launch = sub {
+        return $ecs->run_task(
+          cluster => 'test-cluster', task_definition => 'family:1',
+          network_configuration => { awsvpcConfiguration => {} },
+        ) if $operation eq 'RunTask';
+
+        return $ecs->create_service(
+          service_name => 'web', task_definition => 'family:1',
+          subnets => ['subnet-1'], security_groups => ['sg-1'],
+        );
+      };
+
+      @errors = ( $role_error, $role_error );
+      @delays = @attempts = ();
+
+      is_deeply $launch->(), { launched => 1 }, "$operation succeeds after propagation";
+      is_deeply \@delays, [ 5, 10 ], 'backoff stops on success';
+      is scalar @attempts, 3, 'three requests';
+      is_deeply $attempts[1], $attempts[0], 'same request on retry';
+      is_deeply $attempts[2], $attempts[0], 'same request on final attempt';
+      is $ecs->get_error, q{}, 'stale error cleared on success';
+
+      @errors = ($role_error) x 5;
+      @delays = @attempts = ();
+
+      ok !defined $launch->(), "$operation fails after bounded retries";
+      is_deeply \@delays, [ 5, 10, 20, 40 ], 'all four delays';
+      is scalar @attempts, 5, 'no further attempts';
+      is $ecs->get_error, $role_error, 'AWS error preserved';
+      is $ecs->get_error_code, 1, 'failure status preserved';
+
+      my $denied = qq{API ERROR(403): Amazon::API::ECS->$operation\n{"__type":"AccessDeniedException","message":"iam:PassRole denied"}\n};
+      @errors = ($denied);
+      @delays = @attempts = ();
+
+      ok !defined $launch->(), "$operation does not retry access denial";
+      is_deeply \@delays, [], 'no delay';
+      is scalar @attempts, 1, 'only one request';
+      is $ecs->get_error, $denied, 'access denial preserved';
+
+      @errors = ("API ERROR(400): Amazon::API::ECS->$operation\n" .
+        qq{{"__type":"ClientException","message":"Invalid task definition"}\n});
+      @delays = @attempts = ();
+
+      ok !defined $launch->(), "$operation does not retry unrelated ClientException";
+      is scalar @attempts, 1, 'only one request';
+      is_deeply \@delays, [], 'no delay';
+
+      @errors = ("connection timed out\n");
+      @delays = @attempts = ();
+
+      ok !defined $launch->(), "$operation does not retry ambiguous result";
+      is scalar @attempts, 1, 'no repeat launch after timeout';
+      is_deeply \@delays, [], 'no delay';
+    }
+  };
+
   subtest 'error handling' => sub {
     $error = "simulated ECS failure\n";
 

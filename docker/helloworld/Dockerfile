@@ -24,6 +24,7 @@ RUN apt-get update \
 
 COPY --from=builder /usr/src/app/local /usr/src/app/local
 COPY HelloWorld.pl /usr/local/bin/HelloWorld.pl
+COPY EFSProbe.pl /usr/local/bin/EFSProbe.pl
 
 ENV PERL5LIB=/usr/src/app/local/lib/perl5
 

@@ -841,6 +841,10 @@ multiple tasks, include a count argument:
 
   app-fargatestack deploy-service service-name 2
 
+If ECS rejects service creation because it cannot assume the task role,
+the command retries the request for up to 75 seconds of backoff.
+Other errors are reported immediately. See L</run-task>.
+
 =head3 delete-daemon
 
  delete-daemon task-name
@@ -1053,6 +1057,12 @@ wait timeout, or missing container exit code returns a nonzero status.
 A timeout does not stop the running task. An unsuccessful log retrieval
 also returns a nonzero status, preserving a nonzero container exit code.
 Without waiting, a successful launch returns zero.
+
+New IAM roles may take time to become available to ECS. If ECS explicitly
+rejects the launch because it cannot assume a role, the command retries
+after delays of 5, 10, 20 and 40 seconds. If the rejection persists, the
+AWS error is reported; check the role trust policy and iam:PassRole
+permissions. Other launch errors are not retried by this mechanism.
 
 The application records an ECR image digest in the YAML and checks
 it against the configured image tag (default C<latest>) or digest

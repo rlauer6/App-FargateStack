@@ -75,7 +75,8 @@ endef
 
 HELLO_WORLD_DEPS = \
     helloworld/Dockerfile \
-    helloworld/HelloWorld.pl
+    helloworld/HelloWorld.pl \
+    helloworld/EFSProbe.pl
 
 .PHONY: helloworld
 helloworld: .cache/helloworld.id

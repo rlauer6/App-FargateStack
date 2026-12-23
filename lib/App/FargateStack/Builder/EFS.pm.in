@@ -8,7 +8,7 @@ use Digest::SHA qw(sha256_hex);
 use JSON;
 use List::Util qw(any uniq);
 use App::FargateStack::Constants;
-use App::FargateStack::Ownership qw(owner_tag has_owner_tag retain_resource arn_in_scope);
+use App::FargateStack::Ownership qw(owner_tag has_owner_tag resource_boolean retain_resource arn_in_scope);
 
 use App::FargateStack::Builder::Utils qw(log_die);
 
@@ -37,7 +37,7 @@ sub add_volumes {
   }
 
   my $arn      = $filesystem->{arn};
-  my $readonly = $efs_config->{readonly};
+  my $readonly = resource_boolean( $efs_config, 'readonly', $FALSE );
 
   log_die( $self, 'ERROR: no id set for EFS volume' )
     if !$id;
@@ -61,6 +61,9 @@ sub add_volumes {
     $self->log_info( 'task: EFS ARN: [%s]', $arn );
   }
 
+  $self->log_info( 'task: EFS [%s] mount [%s] mode: [%s]', $id, $mount_point // '/mnt',
+    $readonly ? 'read-only' : 'read-write' );
+
   return (
     [ { name                   => 'efs-volume',
         efsVolumeConfiguration => {
@@ -72,7 +75,7 @@ sub add_volumes {
     ],
     [ { sourceVolume  => 'efs-volume',
         containerPath => $mount_point // '/mnt',
-        readOnly      => defined $readonly && $readonly ? $JSON::true : $JSON::false,
+        readOnly      => $readonly ? $JSON::true : $JSON::false,
       }
     ]
   );

@@ -1,0 +1,142 @@
+#!/usr/bin/env perl
+
+use strict;
+use warnings;
+
+use Amazon::API::SQS;
+use Amazon::API::STS;
+use Amazon::Credentials;
+use Amazon::S3::Lite 1.3.4;
+use App::SQS;
+use JSON::PP qw(decode_json);
+use List::Util qw(any);
+use YAML qw(LoadFile);
+
+########################################################################
+sub main {
+########################################################################
+  my ( $file, $action ) = @ARGV;
+
+  die "usage: resource-probe config.yml absent|seed|check|empty\n"
+    if @ARGV != 2 || $action !~ /\A(?:absent|seed|check|empty)\z/xsm;
+
+  my $config = LoadFile($file);
+  my ( $account, $region, $profile ) = @{$config}{qw(account region profile)};
+
+  die "Expected disposable resource smoke test configuration\n"
+    if !$account || !$region || !$profile || $config->{app}->{name} ne 'lps-smoke-resources';
+
+  my $bucket = $config->{bucket}->{name};
+  my $queue  = $config->{queue}->{name};
+  my $dlq    = ( $config->{dlq} // {} )->{name} // "$queue-dlq";
+
+  die "Unexpected resource names\n"
+    if $bucket ne "lps-smoke-resources-$account" || $queue ne 'lps-smoke-resources' || $dlq ne "$queue-dlq";
+
+  my %options = ( region => $region, profile => $profile );
+  my $credentials = Amazon::Credentials->new(%options);
+  my %api_options = ( region => $region, credentials => $credentials, raise_error => 1, print_error => 0 );
+
+  my $identity = Amazon::API::STS->new(%api_options)->GetCallerIdentity;
+  die "Incorrect AWS account\n"
+    if ( $identity->{Account} // q{} ) ne $account;
+
+  my $s3     = Amazon::S3::Lite->new( region => $region, credentials => $credentials );
+  my $sqs    = Amazon::API::SQS->new(%api_options);
+  my $lookup = App::SQS->new(%options);
+  my $owner  = 'App::FargateStack:lps-smoke-resources';
+  my $key    = 'afs-smoke-marker.txt';
+  my $token  = 'lps-resource-smoke-v1';
+
+  my $tags = $s3->get_bucket_tagging( $bucket, expected_bucket_owner => $account );
+  my @urls = map { scalar $lookup->queue_exists($_) } ( $queue, $dlq );
+
+  if ( $action eq 'absent' ) {
+    die "Bucket or queues still exist\n"
+      if defined $tags || any { defined $_ } @urls;
+
+    print "Bucket and both queues absent\n";
+    return 0;
+  }
+
+  die "Bucket ownership not verified\n"
+    if !defined $tags || ( $tags->{CreatedBy} // q{} ) ne $owner;
+
+  my @attributes;
+  foreach my $i ( 0 .. $#urls ) {
+    my $url = $urls[$i];
+    die "Queue missing\n"
+      if !$url;
+
+    my $queue_tags = $sqs->ListQueueTags( { QueueUrl => $url } )->{Tags};
+    die "Queue ownership not verified\n"
+      if ( $queue_tags->{CreatedBy} // q{} ) ne $owner;
+
+    my $attributes = $sqs->GetQueueAttributes( { QueueUrl => $url, AttributeNames => ['All'] } )->{Attributes};
+    my $name = $i ? $dlq : $queue;
+    die "Queue identity not verified\n"
+      if ( $attributes->{QueueArn} // q{} ) ne "arn:aws:sqs:$region:$account:$name";
+
+    push @attributes, $attributes;
+  }
+
+  my $redrive = decode_json( $attributes[0]->{RedrivePolicy} // '{}' );
+
+  die "Unexpected redrive configuration\n"
+    if ( $redrive->{deadLetterTargetArn} // q{} ) ne $attributes[1]->{QueueArn};
+
+  my $listing = $s3->list_object_versions( $bucket, expected_bucket_owner => $account, max_keys => 2 );
+  die "Unexpected bucket contents\n"
+    if !$listing || $listing->{is_truncated} || @{ $listing->{delete_markers} };
+
+  my $versions = $listing->{versions};
+  my $dlq_url  = $urls[1];
+
+  if ( $action eq 'seed' ) {
+    die "Bucket is not empty\n"
+      if @{$versions};
+
+    foreach my $attributes (@attributes) {
+      foreach my $field (qw(ApproximateNumberOfMessages ApproximateNumberOfMessagesDelayed ApproximateNumberOfMessagesNotVisible)) {
+        die "Queue is not empty or count unknown\n"
+          if !defined $attributes->{$field} || $attributes->{$field} ne '0';
+      }
+    }
+
+    $s3->put_object( $bucket, $key, $token, headers => { 'If-None-Match' => '*', 'x-amz-expected-bucket-owner' => $account } );
+    $sqs->SendMessage( { QueueUrl => $dlq_url, MessageBody => $token } );
+    print "Bucket marker and DLQ message created\n";
+    return 0;
+  }
+
+  die "Unexpected bucket contents\n"
+    if @{$versions} != 1 || $versions->[0]->{key} ne $key;
+
+  my $object = $s3->get_object( $bucket, $key );
+  die "Marker not verified\n"
+    if !$object || $object->{content} ne $token;
+
+  # Only receive from the DLQ; do not affect the main queue's redrive count.
+  my $response = $sqs->ReceiveMessage( {
+    QueueUrl => $dlq_url, MaxNumberOfMessages => 1, WaitTimeSeconds => 20,
+    VisibilityTimeout => $action eq 'empty' ? 60 : 0,
+  } );
+  my ($message) = @{ $response->{Messages} // [] };
+
+  die "Test message not found; retry the probe\n"
+    if !$message || ( $message->{Body} // q{} ) ne $token;
+
+  if ( $action eq 'empty' ) {
+    $sqs->DeleteMessage( { QueueUrl => $dlq_url, ReceiptHandle => $message->{ReceiptHandle} } );
+    $s3->delete_object( $bucket, $key, version_id => $versions->[0]->{version_id},
+      headers => { 'x-amz-expected-bucket-owner' => $account } );
+
+    print "Test marker and DLQ message removed\n";
+    return 0;
+  }
+
+  print "Bucket marker, main queue, DLQ and test message verified\n";
+  return 0;
+}
+
+exit main();

@@ -1,0 +1,25 @@
+---
+account: 311974035819
+app:
+  name: lps-smoke-resources
+profile: sandbox
+region: us-east-1
+vpc_id: vpc-9526f0ee
+subnets:
+  private:
+    - subnet-c0a6f0ff
+    - subnet-08b5e355
+bucket:
+  name: lps-smoke-resources-311974035819
+  retain: true
+queue:
+  name: lps-smoke-resources
+  max_receive_count: 3
+  retain: true
+tasks:
+  lps-smoke-resources:
+    type: task
+    image: helloworld:latest
+    size: tiny
+    environment:
+      RUN_ONCE: 1

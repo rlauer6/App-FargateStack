@@ -1,0 +1,26 @@
+---
+app:
+  name: lps-smoke-efs
+profile: sandbox
+region: us-east-1
+vpc_id: vpc-9526f0ee
+subnets:
+  private:
+    - subnet-c0a6f0ff
+    - subnet-08b5e355
+efs:
+  name: lps-smoke-efs-data
+  retain: true
+tasks:
+  lps-smoke-efs:
+    type: task
+    image: helloworld:latest
+    size: tiny
+    command: /usr/local/bin/EFSProbe.pl
+    environment:
+      HAS_EFS_MOUNT: /mnt/efs
+      EFS_SMOKE_MODE: write
+      EFS_SMOKE_TOKEN: lps-efs-smoke-v1
+    efs:
+      mount_point: /mnt/efs
+      readonly: false

@@ -3,7 +3,7 @@
 use strict;
 use warnings;
 
-use App::FargateStack::Ownership qw(owner_tag has_owner_tag retain_resource certificate_arn arn_in_scope);
+use App::FargateStack::Ownership qw(owner_tag has_owner_tag resource_boolean retain_resource certificate_arn arn_in_scope);
 use English qw(-no_match_vars);
 use Test::More;
 
@@ -41,6 +41,17 @@ subtest 'certificate configuration compatibility' => sub {
 
   $config->{certificate} = { arn => 'new' };
   is certificate_arn( $config, $task ), 'new', 'explicit new configuration takes precedence';
+};
+
+subtest 'resource booleans' => sub {
+  is resource_boolean( {}, 'readonly', 0 ), 0, 'missing value defaults to false';
+  is resource_boolean( { readonly => 0 }, 'readonly', 1 ), 0, 'numeric false';
+  is resource_boolean( { readonly => 'false' }, 'readonly', 1 ), 0, 'YAML false';
+  is resource_boolean( { readonly => 1 }, 'readonly', 0 ), 1, 'numeric true';
+  is resource_boolean( { readonly => 'true' }, 'readonly', 0 ), 1, 'YAML true';
+
+  eval { resource_boolean( { readonly => 'maybe' }, 'readonly', 0 ); };
+  like $EVAL_ERROR, qr/readonly must be true or false/sm, 'invalid flag rejected';
 };
 
 done_testing;
