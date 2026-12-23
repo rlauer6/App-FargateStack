@@ -235,8 +235,8 @@ sub create_fargate_policy {
 
   push @statement, $self->add_log_group_policy();
 
-  if ( my $secrets = $self->get_secrets ) {
-    push @statement, $self->add_secrets_policy($secrets);
+  if ( my $statement = $self->add_secrets_policy( $self->get_secrets ) ) {
+    push @statement, $statement;
   }
 
   return $role_policy;
@@ -264,8 +264,8 @@ sub create_fargate_task_policy {
     push @statement, $self->add_queue_policy();
   }
 
-  if ( my $secrets = $self->get_secrets ) {
-    push @statement, $self->add_secrets_policy($secrets);
+  if ( my $statement = $self->add_secrets_policy( $self->get_secrets ) ) {
+    push @statement, $statement;
   }
 
   return @statement ? $role_task_policy : $EMPTY;

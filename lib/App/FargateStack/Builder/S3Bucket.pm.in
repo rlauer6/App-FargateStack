@@ -6,6 +6,7 @@ use warnings;
 use Carp;
 use Data::Dumper;
 use English qw(-no_match_vars);
+use Scalar::Util qw(reftype);
 
 use App::S3Api;
 use App::FargateStack::Constants;
@@ -62,23 +63,30 @@ sub add_bucket_policy {
   my ( $readonly, $name, $paths ) = @{$bucket}{qw(readonly name paths)};
 
   $readonly //= $FALSE;
-  $paths    //= [];
+  $paths = ['*']
+    if !exists $bucket->{paths};
+
+  croak 'ERROR: bucket.paths must be an array of object patterns'
+    if !ref $paths || reftype($paths) ne 'ARRAY';
+
+  foreach my $path ( @{$paths} ) {
+    croak 'ERROR: bucket.paths entries must be nonempty object patterns'
+      if !defined $path || ref $path || $path eq q{};
+  }
 
   my $bucket_arn = sprintf $S3_BUCKET_ARN_TEMPLATE, $name;
   my $action     = $readonly ? ['s3:GetObject'] : [ 's3:GetObject', 's3:PutObject' ];
 
-  my @resources = ( $bucket_arn, map { sprintf '%s/%s', $bucket_arn, $_ } @{$paths} );
+  my @resources = map { sprintf '%s/%s', $bucket_arn, $_ } @{$paths};
 
-  # ListBucket needed if using paths with readonly access
-  if ( $readonly && @{$paths} ) {
-    push @{$action}, 's3:ListBucket';
-  }
-
+  # An explicit empty list grants listing only, not object access.
   return [
-    { Effect   => 'Allow',
-      Action   => $action,
-      Resource => \@resources,
-    },
+    @resources ? (
+      { Effect   => 'Allow',
+        Action   => $action,
+        Resource => \@resources,
+      }
+    ) : (),
     { Effect   => 'Allow',
       Action   => 's3:ListBucket',
       Resource => $bucket_arn,

@@ -7,6 +7,8 @@ use App::EFS;
 use App::SecretsManager;
 use App::FargateStack::Builder::EFS;
 use App::FargateStack::Builder::Secrets;
+use App::FargateStack::Builder::IAM;
+use App::FargateStack::Builder::TaskDefinition;
 use English qw(-no_match_vars);
 use JSON;
 use Test::More;
@@ -59,6 +61,34 @@ sub respond {
   sub fetch_efs { return shift->{efs}; }
   sub fetch_secrets { return shift->{secrets_manager}; }
   sub get_cache { return shift->{cache}; }
+  sub get_config { return shift->{config}; }
+  sub get_secrets { return shift->{secrets}; }
+  sub common_args {
+    my ( $self, @keys ) = @_;
+
+    my %args = ( config => $self->{config}, tasks => $self->{config}->{tasks} );
+
+    return @args{@keys};
+  }
+
+  sub add_secrets { return App::FargateStack::Builder::Secrets::add_secrets(@_); }
+  sub add_secrets_policy { return App::FargateStack::Builder::Secrets::add_secrets_policy(@_); }
+  sub resolve_image_name { return $_[1]; }
+  sub add_volumes { return; }
+  sub create_role_arn { return $_[1]; }
+  sub log_trace { return; }
+  sub add_ecr_policy { return; }
+  sub add_efs_policy { return; }
+  sub add_log_group_policy { return; }
+
+  sub write_taskdef {
+    my ( $self, $name, $definition ) = @_;
+
+    $self->{definitions}->{$name} = $definition;
+
+    return;
+  }
+
   sub set_secrets { my ( $self, $value ) = @_; $self->{secrets} = $value; return; }
   sub log_info { return; }
   sub log_error { return; }
@@ -197,7 +227,7 @@ sub respond {
 
     is_deeply App::FargateStack::Builder::Secrets::add_secrets( $builder, $task ),
       $definition, 'only ARN placed in task definition';
-    is_deeply $builder->{secrets}, $definition, 'resolved secrets retained for policy';
+    ok !defined $builder->{secrets}, 'resolving a task does not replace shared IAM input';
 
     $response{ListSecrets} = { SecretList => [] };
     eval { App::FargateStack::Builder::Secrets::add_secrets( $builder, $task ); };
@@ -212,6 +242,72 @@ sub respond {
     $task->{secrets} = [{ "$secret_name:DB_PASSWORD" => $secret_arn }];
     is_deeply App::FargateStack::Builder::Secrets::add_secrets( $builder, $task ), $definition, 'cached ARN retained';
     is scalar @calls, $before, 'cached secret does not call AWS';
+    is_deeply $task->{secrets}, [{ "$secret_name:DB_PASSWORD" => $secret_arn }],
+      'resolved cache entries remain in configuration';
+  };
+
+  subtest 'shared secret permissions' => sub {
+    my $other_name = '/example/email';
+    my $other_arn  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:$other_name-ghijkl";
+    my %task = ( type => 'task', image => 'example:latest', cpu => 256, memory => 512, size => 'small' );
+
+    $builder->{config} = {
+      app       => { name => 'example' },
+      log_group => { name => 'example' },
+      region    => 'us-east-1',
+      role      => { name => 'execution-role' },
+      task_role => { name => 'task-role' },
+      tasks     => {
+        web => { %task, secrets => [{ "$secret_name:DB_PASSWORD" => $secret_arn }] },
+        worker => { %task, secrets => [
+          { "$other_name:EMAIL_KEY" => $other_arn },
+          { "$secret_name:WORKER_PASSWORD" => $secret_arn },
+        ] },
+        other => { %task },
+      },
+    };
+
+    $builder->{cache} = 1;
+    $builder->set_secrets([{ name => 'STALE', valueFrom => 'arn:stale' }]);
+
+    my $before = scalar @calls;
+    App::FargateStack::Builder::TaskDefinition::create_taskdef_files($builder);
+
+    my $definitions = $builder->{definitions};
+
+    is_deeply $definitions->{web}->{containerDefinitions}->[0]->{secrets},
+      [{ name => 'DB_PASSWORD', valueFrom => $secret_arn }], 'web task receives only its own secret';
+    is_deeply $definitions->{worker}->{containerDefinitions}->[0]->{secrets},
+      [{ name => 'EMAIL_KEY', valueFrom => $other_arn }, { name => 'WORKER_PASSWORD', valueFrom => $secret_arn }],
+      'worker retains its own environment names';
+    is_deeply $definitions->{other}->{containerDefinitions}->[0]->{secrets}, [], 'task without secrets receives none';
+
+    my $statement = {
+      Effect   => 'Allow',
+      Action   => 'secretsmanager:GetSecretValue',
+      Resource => [ sort ($secret_arn, $other_arn) ],
+    };
+
+    is_deeply App::FargateStack::Builder::IAM::create_fargate_policy($builder)->{Statement},
+      [$statement], 'execution policy includes distinct ARNs across all tasks';
+    is_deeply App::FargateStack::Builder::IAM::create_fargate_task_policy($builder)->{Statement},
+      [$statement], 'task policy includes same distinct ARNs';
+
+    delete $builder->{config}->{tasks}->{worker}->{secrets};
+    App::FargateStack::Builder::TaskDefinition::create_taskdef_files($builder);
+
+    $statement->{Resource} = [$secret_arn];
+    is_deeply App::FargateStack::Builder::IAM::create_fargate_policy($builder)->{Statement},
+      [$statement], 'removed ARN is not carried forward';
+
+    delete $builder->{config}->{tasks}->{web}->{secrets};
+    App::FargateStack::Builder::TaskDefinition::create_taskdef_files($builder);
+
+    is_deeply $builder->get_secrets, [], 'aggregation reset when no tasks have secrets';
+    is_deeply App::FargateStack::Builder::IAM::create_fargate_policy($builder)->{Statement},
+      [], 'execution policy has no empty secret statement';
+    ok !App::FargateStack::Builder::IAM::create_fargate_task_policy($builder), 'empty task policy can be removed';
+    is scalar @calls, $before, 'repeated builds preserve cached ARN lookup';
   };
 }
 

@@ -169,6 +169,54 @@ my $error;
     $error = undef;
   };
 
+  subtest 'bucket object permissions' => sub {
+    my $builder = Local::Builder->new;
+    my $bucket  = $builder->get_config->{bucket};
+    my $arn     = 'arn:aws:s3:::example-bucket';
+    my $list    = { Effect => 'Allow', Action => 's3:ListBucket', Resource => $arn };
+    my $read    = ['s3:GetObject'];
+    my $write   = [ @{$read}, 's3:PutObject' ];
+
+    is_deeply $builder->add_bucket_policy, [
+      { Effect => 'Allow', Action => $write, Resource => ["$arn/*"] },
+      $list,
+    ], 'omitted paths grant access to all objects in named bucket';
+    ok !exists $bucket->{paths}, 'default does not change configuration';
+
+    $bucket->{readonly} = 1;
+    is_deeply $builder->add_bucket_policy, [
+      { Effect => 'Allow', Action => $read, Resource => ["$arn/*"] },
+      $list,
+    ], 'readonly applies to all objects by default';
+
+    $bucket->{paths} = [qw(images/* reports/*)];
+    is_deeply $builder->add_bucket_policy, [
+      { Effect => 'Allow', Action => $read, Resource => ["$arn/images/*", "$arn/reports/*"] },
+      $list,
+    ], 'restricted readonly access with bucket-wide listing';
+
+    $bucket->{readonly} = 0;
+    is_deeply $builder->add_bucket_policy, [
+      { Effect => 'Allow', Action => $write, Resource => ["$arn/images/*", "$arn/reports/*"] },
+      $list,
+    ], 'restricted read/write access with bucket-wide listing';
+
+    $bucket->{paths} = ['*'];
+    is_deeply $builder->add_bucket_policy, [
+      { Effect => 'Allow', Action => $write, Resource => ["$arn/*"] },
+      $list,
+    ], 'explicit wildcard remains supported';
+
+    $bucket->{paths} = [];
+    is_deeply $builder->add_bucket_policy, [$list], 'empty paths grant listing only';
+
+    foreach my $paths ( undef, '*', {}, [''], [undef], [{}] ) {
+      $bucket->{paths} = $paths;
+      eval { $builder->add_bucket_policy; };
+      like $EVAL_ERROR, qr/bucket[.]paths/sm, 'malformed paths rejected';
+    }
+  };
+
   subtest 'obsolete configuration' => sub {
     my $builder = Local::Builder->new;
 

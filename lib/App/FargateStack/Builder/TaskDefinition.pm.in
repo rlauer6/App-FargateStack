@@ -197,6 +197,8 @@ sub create_taskdef_files {
 
   my ( $config, $services ) = $self->common_args(qw(config tasks));
 
+  my @resolved_secrets;
+
   foreach my $task_name ( keys %{$services} ) {
     my $task = $services->{$task_name};
 
@@ -239,6 +241,7 @@ sub create_taskdef_files {
 
     # -- secrets (from App::Fargate::Builder::Secrets)
     my $secrets = $self->add_secrets($task) // [];
+    push @resolved_secrets, @{$secrets};
 
     # -- efs mounts --
     my ( $volumes, $mount_points ) = $self->add_volumes($task);
@@ -286,6 +289,9 @@ sub create_taskdef_files {
 
     $self->write_taskdef( $task_name, $taskdef );
   }
+
+  # Rebuild the shared IAM input from all task definitions on every pass.
+  $self->set_secrets( \@resolved_secrets );
 
   return $TRUE;
 }

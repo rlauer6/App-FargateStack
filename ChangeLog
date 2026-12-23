@@ -1,4 +1,35 @@
 Wed Dec 23 2026
+	[1.1.1-32]:
+
+	[code]:
+	* lib/App/FargateStack/Builder/S3Bucket.pm.in
+	(add_bucket_policy)
+	- default omitted paths to all objects in named bucket
+	- separate object and bucket permissions
+	- preserve list-only access for empty paths
+	- validate object path list
+	* lib/App/FargateStack/Builder/Secrets.pm.in
+	(add_secrets)
+	- return resolved secrets without replacing shared policy input
+	- preserve cached secret configuration
+	(add_secrets_policy)
+	- deduplicate and sort secret ARNs
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(create_taskdef_files)
+	- aggregate resolved secrets across tasks
+	* lib/App/FargateStack/Builder/IAM.pm.in
+	(create_fargate_policy, create_fargate_task_policy)
+	- omit empty secret statements
+
+	[tests]:
+	* t/s3.t: test default, restricted and list-only bucket access
+	* t/efs-secrets.t: test shared secret policies and per-task injection
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document S3 permission defaults and shared secret policies
+
+Wed Dec 23 2026
 	[1.1.1-31]:
 
 	[code]:

@@ -1568,7 +1568,7 @@ and deployment sections of this manual.
     bucket:
       name:
       readonly:
-      paths: []
+      paths: [] # listing only; omit for all objects
     queue:
       name:
       visibility_timeout:
@@ -1726,10 +1726,11 @@ by the framework.
 
 The container agent retrieves the secret at task startup using the
 execution role. The generated task policy also grants access to
-resolved secret ARNs for programmatic retrieval. In a stack with
-secrets configured for multiple tasks, inspect the generated shared
-policies to ensure all intended secret ARNs are included; do not
-assume they were aggregated.
+resolved secret ARNs for programmatic retrieval. Both shared IAM
+policies include the distinct secret ARNs resolved across all tasks
+in the stack. Each task definition contains only its configured
+secret environment variables. Use separate stacks when workloads
+require independent secret permissions.
 
 ## Environment Variable Best Practices
 
@@ -1910,11 +1911,9 @@ option is no longer supported.
     bucket:
       name: my-app-bucket
 
-This specifies a bucket to provision or reuse. In the current
-implementation, specify object paths explicitly to obtain object
-access. A bare bucket ARN is not sufficient for object operations.
-
-For read/write object access to all keys in this bucket:
+This specifies a bucket to provision or reuse. When paths is omitted,
+the generated task policy grants read/write object access to all keys
+in the named bucket. To specify the same scope explicitly:
 
     bucket:
       name: my-app-bucket
@@ -1937,8 +1936,13 @@ DeleteObject. Quote the wildcard in YAML.
 With readonly enabled, the generated object permissions include
 GetObject but not PutObject. Each path is appended literally to
 the bucket ARN to construct an IAM object resource pattern. Include
-the wildcard as appropriate. With no paths, object-level resource
-ARNs are not generated; this differs from unrestricted object access.
+the wildcard as appropriate. With paths omitted, object access defaults
+to the whole bucket. An explicit empty list (paths: []) grants bucket
+listing only. A null value or a non-list paths value is invalid.
+
+Existing stacks that omitted paths previously received no effective
+object access. Review the proposed IAM policy with plan when upgrading;
+specify paths: [] to preserve list-only access.
 
 ListBucket is granted on the bucket itself and is not restricted by
 the paths list. The paths option restricts object operations, not
