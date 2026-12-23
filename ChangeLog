@@ -1,4 +1,40 @@
 Wed Dec 23 2026
+	[1.1.1-28d]:
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- update limitations, roadmap and FAQ
+	- clarify network, task and scheduled invocation diagnostics
+	- correct image alignment and service deployment guidance
+	- describe managed state and generated artifacts
+
+	[1.1.1-28c]:
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- clarify HTTP/HTTPS deployment, ALB discovery and certificate management
+	- describe YAML-managed WAF rules and drift detection
+	- correct autoscaling options, schedule syntax and reconciliation
+
+	[1.1.1-28b]:
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- expand configuration inputs and distinguish managed state
+	- document actual VPC discovery and subnet selection
+	- clarify IAM roles, EFS ingress and log retention
+	- correct task sizing, environment and secrets examples
+	- document SQS creation behavior and S3 policy scope
+
+	[1.1.1-28a]:
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- align CLI command and option reference with dispatcher
+	- document history, configuration generation and dry-run semantics
+	- clarify task registration, service updates and scheduled job diagnostics
+	- update deployment workflow matrix
+
 	[1.1.1-27]:
 
 	[code]:
