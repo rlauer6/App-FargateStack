@@ -5,6 +5,7 @@ use warnings;
 
 use App::FargateStack::Builder;
 use App::FargateStack::Builder::HTTPService;
+use English qw(-no_match_vars);
 use JSON;
 use Test::More;
 
@@ -54,6 +55,9 @@ use Test::More;
 
     $self->{query} = $query;
 
+    return []
+      if $self->{no_targets};
+
     return [ { NetworkInterfaceId => 'eni-a' }, {}, { NetworkInterfaceId => 'eni-b' } ];
   }
   sub check_result { return 1; }
@@ -77,7 +81,7 @@ use Test::More;
 
   sub get_http { return 'web'; }
   sub get_config { return shift->{config}; }
-  sub get_dryrun { return 0; }
+  sub get_dryrun { return shift->{dryrun} // 0; }
   sub fetch_ec2 { return shift->{ec2}; }
   sub get_ec2 { return shift->{ec2}; }
   sub fetch_efs { return shift->{efs}; }
@@ -99,6 +103,7 @@ use Test::More;
   sub create_alb { return; }
 
   sub get_efs_sgs { return App::FargateStack::Builder::get_efs_sgs(@_); }
+  sub is_efs_ingress_authorized { return App::FargateStack::Builder::is_efs_ingress_authorized(@_); }
 }
 
 my $builder = Local::Builder->new;
@@ -137,6 +142,9 @@ subtest 'EFS group discovery and revocation' => sub {
   my $config = { id => 'fs-test' };
 
   is_deeply $builder->get_efs_sgs($config), [qw(sg-efs-a sg-efs-b)], 'unique EFS security groups';
+  ok !exists $config->{security_groups}, 'discovery does not modify configuration';
+
+  $config->{security_groups} = [qw(sg-efs-a sg-efs-b)];
   is $builder->fetch_efs->{query}, 'MountTargets', 'native mount target collection';
   is_deeply $ec2->{eni_ids}, [qw(eni-a eni-b)], 'mount target ENIs selected';
   my $rule = {
@@ -157,6 +165,60 @@ subtest 'EFS group discovery and revocation' => sub {
   is_deeply $ec2->{revocations}, [
     map { { group_id => $_, protocol => 'tcp', port => 2049, source_group => 'sg-task' } } qw(sg-efs-a sg-efs-b)
   ], 'revoke uses named adapter arguments for each group';
+};
+
+subtest 'EFS ingress authorization' => sub {
+  my $builder = Local::Builder->new;
+  my $ec2     = $builder->get_ec2;
+  my $config  = { id => 'fs-test' };
+
+  App::FargateStack::Builder::authorize_efs_ingress( $builder, 'sg-task', $config );
+  is_deeply $ec2->{calls}, [
+    map { { group_id => $_, protocol => 'tcp', port => 2049, source_group => 'sg-task' } } qw(sg-efs-a sg-efs-b)
+  ], 'discovered mount-target groups authorized';
+  ok !exists $config->{security_groups}, 'discovered groups not persisted';
+
+  $ec2->{calls} = [];
+  $config->{security_groups} = ['sg-efs-b'];
+
+  App::FargateStack::Builder::authorize_efs_ingress( $builder, 'sg-task', $config );
+  is_deeply $ec2->{calls}, [
+    { group_id => 'sg-efs-b', protocol => 'tcp', port => 2049, source_group => 'sg-task' }
+  ], 'only explicitly selected group authorized';
+  is_deeply $config->{security_groups}, ['sg-efs-b'], 'explicit configuration preserved';
+
+  $ec2->{calls} = [];
+  $config->{security_groups} = [qw(sg-efs-a sg-unrelated)];
+
+  eval { App::FargateStack::Builder::authorize_efs_ingress( $builder, 'sg-task', $config ); };
+  like $EVAL_ERROR, qr/security group .*sg-unrelated.*not attached/sm, 'unrelated group rejected';
+  is_deeply $ec2->{calls}, [], 'all groups checked before modifying any rule';
+
+  $config->{security_groups} = [];
+  eval { App::FargateStack::Builder::authorize_efs_ingress( $builder, 'sg-task', $config ); };
+  like $EVAL_ERROR, qr/nonempty array/sm, 'empty explicit list rejected';
+
+  delete $config->{security_groups};
+  $builder->fetch_efs->{no_targets} = 1;
+  eval { App::FargateStack::Builder::authorize_efs_ingress( $builder, 'sg-task', $config ); };
+  like $EVAL_ERROR, qr/no mount-target security groups/sm, 'missing mount targets reported';
+  is_deeply $ec2->{calls}, [], 'no authorization on failed discovery';
+
+  $builder->fetch_efs->{no_targets} = 0;
+  $builder->{dryrun} = 1;
+  App::FargateStack::Builder::authorize_efs_ingress( $builder, 'sg-task', $config );
+  is_deeply $ec2->{calls}, [], 'dryrun does not modify groups';
+
+  $builder->{dryrun} = 0;
+  $ec2->{rules} = [
+    map { {
+      GroupId => $_, IpProtocol => 'tcp', IsEgress => JSON::false,
+      FromPort => 2049, ToPort => 2049, ReferencedGroupInfo => { GroupId => 'sg-task' },
+    } } qw(sg-efs-a sg-efs-b)
+  ];
+
+  App::FargateStack::Builder::authorize_efs_ingress( $builder, 'sg-task', $config );
+  is_deeply $ec2->{calls}, [], 'existing authorization not repeated';
 };
 
 done_testing;

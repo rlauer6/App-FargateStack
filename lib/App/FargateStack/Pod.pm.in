@@ -1386,18 +1386,22 @@ Ensure that mount targets are reachable from the selected task subnets
 and the relevant filesystem permissions permit the intended access.
 
 With authorize_ingress enabled, App::FargateStack discovers the EFS
-mount-target security groups if they were not supplied and adds a TCP
-2049 ingress rule referencing the stack's task security group. This
-requires permission to describe and modify security groups. The
+mount-target security groups and adds a TCP 2049 ingress rule
+referencing the stack's task security group. If security_groups is
+specified, only those groups are authorized and each must be attached
+to a mount target of the filesystem. Authorization fails if no
+mount-target security groups are found. This requires permission to
+describe mount targets and network interfaces and to describe and
+modify security groups. The
 tracked ingress is revoked when removing the stack security group
 during teardown. Without the opt-in, configure access yourself.
 
-The readonly setting controls the container mount, not the generated
-IAM policy. The current execution policy grants EFS ClientMount,
-ClientWrite and ClientRootAccess for configured filesystems; it is not
-narrowed by readonly. The generated volume uses encryption in transit
-but does not configure EFS access points or IAM authorization. Review
-filesystem and network access separately.
+The readonly setting controls the container mount. The generated volume
+uses encryption in transit but does not configure EFS access points or
+IAM authorization, nor does it grant EFS client IAM permissions.
+Access depends on network connectivity, the filesystem policy and POSIX
+permissions. A filesystem that requires IAM-authorized clients is not
+supported by this configuration.
 
 The EFS filesystem and its data are retained when destroying a stack.
 

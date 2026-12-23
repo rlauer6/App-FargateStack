@@ -1,4 +1,31 @@
 Wed Dec 23 2026
+	[1.1.1-36a]:
+
+	[code]:
+	* deps.mk: generated
+	* lib/App/FargateStack/Builder/EFS.pm.in
+	(add_efs_policy): removed
+	- remove unused EFS client permissions
+	* lib/App/FargateStack/Builder/IAM.pm.in
+	(create_fargate_policy)
+	- omit EFS client permissions from execution role
+	* lib/App/FargateStack/Builder.pm.in
+	(get_efs_sgs)
+	- discover mount-target security groups without modifying configuration
+	(authorize_efs_ingress)
+	- validate selected groups before authorizing NFS ingress
+	- report missing mount-target security groups
+	- check existing authorization after discovery
+
+	[tests]:
+	* t/ec2-builder.t, t/efs-secrets.t
+	- cover EFS ingress validation and execution policy
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- clarify EFS network and filesystem permissions
+
+Wed Dec 23 2026
 	[1.1.1-35]:
 
 	[code]:

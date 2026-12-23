@@ -6,7 +6,7 @@ use warnings;
 use App::FargateStack::Constants;
 use App::S3Api;
 use App::FargateStack::Ownership qw(owner_tag has_owner_tag retain_resource certificate_arn arn_in_scope);
-use App::FargateStack::Builder::Utils qw(log_die confirm dmp backend_ingress_ports);
+use App::FargateStack::Builder::Utils qw(log_die confirm backend_ingress_ports);
 
 use CLI::Simple::Constants qw(:booleans);
 use Carp;
@@ -314,16 +314,7 @@ sub build {
   foreach my $task_name ( keys %{$tasks} ) {
     next if !exists $tasks->{$task_name}->{efs} || !$tasks->{$task_name}->{efs}->{authorize_ingress};
     my $efs_config = $tasks->{$task_name}->{efs};
-    my $efs_id     = $efs_config->{id};
-
-    if ( !$self->is_efs_ingress_authorized($efs_config) ) {
-      $self->log_warn( 'efs: authorizing task: [%s] ingress to EFS: [%s]...%s', $task_name, $efs_id, $dryrun );
-
-      $self->authorize_efs_ingress( $config->{security_groups}->{fargate}->{group_id}, $efs_config );
-    }
-    else {
-      $self->log_info( 'efs: ingress for [%s] to [%s]...already authorized...skipping', $task_name, $efs_id );
-    }
+    $self->authorize_efs_ingress( $config->{security_groups}->{fargate}->{group_id}, $efs_config );
 
     $self->benchmark('efs-ingress');
     $self->section_break;
@@ -2431,9 +2422,7 @@ sub get_efs_sgs {
     @sgs = map { $_->{GroupId} } @groups;
   }
 
-  $efs_config->{security_groups} = [ uniq @sgs ];
-
-  return $efs_config->{security_groups};
+  return [ uniq @sgs ];
 }
 
 ########################################################################
@@ -2476,15 +2465,36 @@ sub authorize_efs_ingress {
   my ( $self, $task_sg, $efs_config ) = @_;
 
   my $dryrun = $self->get_dryrun;
+  my $efs_id = $efs_config->{id};
 
-  my $efs_sgs = $efs_config->{security_groups} // $self->get_efs_sgs($efs_config);
+  my $discovered = $self->get_efs_sgs($efs_config);
 
-  dmp efs_config => $efs_config;
+  croak sprintf 'ERROR: no mount-target security groups found for EFS [%s]', $efs_id
+    if !@{$discovered};
 
-  my $ec2 = $self->fetch_ec2;
+  my $efs_sgs = $efs_config->{security_groups} // $discovered;
+
+  croak 'ERROR: EFS security_groups must be a nonempty array'
+    if !ref $efs_sgs || reftype($efs_sgs) ne 'ARRAY' || !@{$efs_sgs};
+
+  my %discovered = map { $_ => 1 } @{$discovered};
+
+  foreach my $group ( @{$efs_sgs} ) {
+    croak sprintf 'ERROR: security group [%s] is not attached to an EFS [%s] mount target', $group // q{}, $efs_id
+      if !defined $group || !$discovered{$group};
+  }
+
+  if ( $self->is_efs_ingress_authorized( { %{$efs_config}, security_groups => $efs_sgs } ) ) {
+    $self->log_info( 'efs: ingress to [%s] already authorized...skipping', $efs_id );
+    return;
+  }
+
+  $self->log_warn( 'efs: authorizing ingress to [%s]...%s', $efs_id, $dryrun ? '(dryrun)' : q{} );
 
   return
     if $dryrun;
+
+  my $ec2 = $self->fetch_ec2;
 
   foreach my $efs_sg ( @{$efs_sgs} ) {
     $ec2->authorize_security_group_ingress(

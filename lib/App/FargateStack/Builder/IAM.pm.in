@@ -231,8 +231,6 @@ sub create_fargate_policy {
 
   push @statement, $self->add_ecr_policy();
 
-  push @statement, $self->add_efs_policy();  # force rebuild of policy
-
   push @statement, $self->add_log_group_policy();
 
   if ( my $statement = $self->add_secrets_policy( $self->get_secrets ) ) {

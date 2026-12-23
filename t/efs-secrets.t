@@ -78,7 +78,6 @@ sub respond {
   sub create_role_arn { return $_[1]; }
   sub log_trace { return; }
   sub add_ecr_policy { return; }
-  sub add_efs_policy { return; }
   sub add_log_group_policy { return; }
 
   sub write_taskdef {
@@ -304,8 +303,10 @@ sub respond {
     App::FargateStack::Builder::TaskDefinition::create_taskdef_files($builder);
 
     is_deeply $builder->get_secrets, [], 'aggregation reset when no tasks have secrets';
+    $builder->{config}->{tasks}->{web}->{efs} = { id => $fs_id };
+
     is_deeply App::FargateStack::Builder::IAM::create_fargate_policy($builder)->{Statement},
-      [], 'execution policy has no empty secret statement';
+      [], 'execution policy has no empty secret statement or unused EFS permissions';
     ok !App::FargateStack::Builder::IAM::create_fargate_task_policy($builder), 'empty task policy can be removed';
     is scalar @calls, $before, 'repeated builds preserve cached ARN lookup';
   };
