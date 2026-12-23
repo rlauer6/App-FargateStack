@@ -3,23 +3,10 @@ package App::FargateStack::Checker;
 use strict;
 use warnings;
 
-use App::FargateStack::Builder::Utils;
-use Carp;
-use Carp::Always;
-use CLI::Simple::Constants qw(:booleans %LOG_LEVELS);
-use CLI::Simple::Utils qw(choose);
-use Data::Dumper;
 use English qw(-no_match_vars);
-use Getopt::Long qw(GetOptions);
-use List::Util qw(any none uniq);
+use List::Util qw(any);
 use Text::ASCIITable::EasyTable;
 use Sub::Util qw(subname);
-
-use parent qw(CLI::Simple);
-
-__PACKAGE__->use_log4perl( log_level => 'info' );
-
-caller or __PACKAGE__->main();
 
 ########################################################################
 sub check_fargate_env {
@@ -27,11 +14,12 @@ sub check_fargate_env {
   my ($self) = @_;
 
   my @rows;
+  my %network;
 
   push @rows, check( $self, \&check_credentials );
   push @rows, check( $self, \&check_service_linked_roles );
-  push @rows, check( $self, \&check_vpc_and_subnets );
-  push @rows, check( $self, \&check_egress );
+  push @rows, check( $self, \&check_vpc_and_subnets, \%network );
+  push @rows, check( $self, \&check_egress, \%network );
   push @rows, check( $self, \&check_ecs_permissions );
   push @rows, check( $self, \&check_elbv2_permissions );
   push @rows, check( $self, \&check_logs_permissions );
@@ -41,29 +29,11 @@ sub check_fargate_env {
 
   if ( $self->get_dns )     { push @rows, check_route53($self); }
   if ( $self->get_https )   { push @rows, check_acm($self); }
-  if ( $self->get_secrets ) { push @rows, check_secrets_hint($self); }
+  if ( $self->get_check_secrets ) { push @rows, check_secrets_hint( $self, \%network ); }
 
   my $exit = render_table( $self, \@rows );
 
-  my ( $caps, $m ) = summarize_capabilities( \@rows );
-  # Temporary debug to stderr
-  my %sets = (
-    'HTTP services' =>
-      [ 'Credentials', 'VPC/Subnets', 'Egress', 'ECS perms', 'ELBv2 perms', 'CloudWatch Logs perms', 'iam:PassRole' ],
-    'HTTPS service' =>
-      [ 'Credentials', 'VPC/Subnets', 'Egress', 'ECS perms', 'ELBv2 perms', 'CloudWatch Logs perms', 'iam:PassRole', 'ACM' ],
-    'Scheduled tasks' =>
-      [ 'Credentials', 'VPC/Subnets', 'Egress', 'ECS perms', 'Events perms', 'CloudWatch Logs perms', 'iam:PassRole' ],
-    'One-shot tasks'  => [ 'Credentials', 'VPC/Subnets', 'Egress', 'ECS perms', 'CloudWatch Logs perms', 'iam:PassRole' ],
-    'Daemon services' => [ 'Credentials', 'VPC/Subnets', 'Egress', 'ECS perms', 'CloudWatch Logs perms', 'iam:PassRole' ],
-  );
-
-  foreach my $cap ( sort keys %sets ) {
-    my @missing = grep { !exists $m->{$_} } @{ $sets{$cap} };
-    if (@missing) {
-      print {*STDERR} sprintf "capability[%s] missing checks: %s\n", $cap, join q{, }, @missing;
-    }
-  }
+  my ($caps) = summarize_capabilities( \@rows, $self->get_dns );
 
   render_capabilities( $caps, $self->get_account, $self->get_region );
 
@@ -73,48 +43,45 @@ sub check_fargate_env {
 ########################################################################
 sub check {
 ########################################################################
-  my ( $self, $sub ) = @_;
+  my ( $self, $sub, @args ) = @_;
 
-  my ( undef, $name ) = split /_/xsm, subname($sub);
+  my $name = subname($sub);
+  $name =~ s/.*::check_//xsm;
 
   $self->get_logger->info( sprintf 'checking %s...', $name );
 
-  return $sub->($self);
+  return $sub->( $self, @args );
 }
-
-my %clients;
 
 ########################################################################
 sub new_client {
 ########################################################################
-  my ( $class, @args ) = @_;
+  my ( $self, $service, %overrides ) = @_;
 
-  return $clients{$class}
-    if $clients{$class};
+  # Use the application's per-instance adapter cache and credential selection.
+  # Supply the current options explicitly so a reused adapter cannot retain a
+  # previous profile, region or ambient-credential setting.
+  my %options = (
+    no_profile => $self->get_no_profile // 0,
+    profile    => $self->get_profile,
+    region     => $self->get_region,
+    log_level  => $self->get_log_level,
+    logger     => $self->get_logger,
+    %overrides,
+  );
 
-  my $class_path = $class;
+  $options{skip_discovery} = 1
+    if $service eq 'EC2';
 
-  my $options = choose {
-    return {@args}
-      if !ref $args[0];
+  return $self->fetch_api( $service, %options );
+}
 
-    return {
-      no_profile => $args[0]->get_no_profile,
-      profile    => $args[0]->get_profile,
-      region     => $args[0]->get_region,
-      log_level  => $args[0]->get_log_level,
-      logger     => $args[0]->get_logger,
-    };
-  };
+########################################################################
+sub dns_profile {
+########################################################################
+  my ($self) = @_;
 
-  $class_path =~ s/::/\//gxsm;
-
-  require "$class_path.pm";
-
-  $options->{skip_discovery} = 1
-    if $class eq "App::EC2";
-
-  return $clients{$class} = $class->new($options);
+  return $self->get_route53_profile // $self->get_profile;
 }
 
 ########################################################################
@@ -122,13 +89,14 @@ sub try_aws {
 ########################################################################
   my ($code_ref) = @_;
 
-  my $err;
+  my $out;
+  my $ok = eval { $out = $code_ref->(); 1; };
+  my $err = $EVAL_ERROR;
 
-  my $out = eval { return ( $code_ref->() ); } or do {
-    $err = $EVAL_ERROR || 'unknown error';
-  };
+  return ( 0, undef, $err || 'AWS request returned no result' )
+    if !$ok || !defined $out;
 
-  return ( !!$out, $out, $err );
+  return ( 1, $out, undef );
 }
 
 ########################################################################
@@ -137,7 +105,8 @@ sub render_table {
   my ( $self, $rows ) = @_;
 
   my $title = sprintf 'Fargate environment preflight (profile: [%s] region: [%s], Route53 profile: [%s])',
-    $self->get_profile, $self->get_region, $self->get_route53_profile;
+    $self->get_no_profile ? 'ambient' : $self->get_profile,
+    $self->get_region, $self->get_no_profile ? 'ambient' : dns_profile($self);
 
   my $exit_code = 0;
 
@@ -170,7 +139,7 @@ sub check_events_permissions {
 ########################################################################
   my ($opt) = @_;
 
-  my $events = new_client( 'App::Events', $opt );
+  my $events = new_client( $opt, 'Events' );
 
   # Read-only probe; no mutation. Either of these is fine:
   # list-event-buses  => broad, minimal perms
@@ -189,11 +158,12 @@ sub check_credentials {
 ########################################################################
   my ($opt) = @_;
 
-  my $sts = new_client( 'App::STS', $opt );
+  $opt->set_account(undef);
+  my $sts = new_client( $opt, 'STS' );
 
   my ( $ok, $out, $err ) = try_aws( sub { $sts->get_caller_identity() } );
 
-  if ( !$ok || !$out ) {
+  if ( !$ok || ref $out ne 'HASH' ) {
     return row_fail( 'Credentials', 'Cannot call STS GetCallerIdentity' );
   }
 
@@ -214,29 +184,26 @@ sub check_service_linked_roles {
 ########################################################################
   my ($opt) = @_;
 
-  my $iam = new_client( 'App::IAM', $opt );
+  my $iam = new_client( $opt, 'IAM' );
 
   my @required = ('AWSServiceRoleForECS');  # core ECS control plane
   my @advisory = ('AWSServiceRoleForElasticLoadBalancing');  # only if you use ALB/NLB
 
   # If you intend to use service autoscaling, include this:
-  if ( $opt->{check_scaling} ) {
-    push @advisory, 'AWSServiceRoleForApplicationAutoScaling_ECSService';
-  }
 
   my @missing_req;
   my @missing_adv;
 
   foreach my $r (@required) {
-    my ($ok) = try_aws( sub { $iam->role_exists($r) } );
-    if ( !$ok ) {
+    my ( $ok, $role ) = try_aws( sub { $iam->role_exists($r) } );
+    if ( !$ok || !$role ) {
       push @missing_req, $r;
     }
   }
 
   foreach my $r (@advisory) {
-    my ($ok) = try_aws( sub { $iam->role_exists($r) } );
-    if ( !$ok ) {
+    my ( $ok, $role ) = try_aws( sub { $iam->role_exists($r) } );
+    if ( !$ok || !$role ) {
       push @missing_adv, $r;
     }
   }
@@ -254,15 +221,15 @@ sub check_service_linked_roles {
     return row_warn( 'Service-linked roles', 'Advisory missing: ' . join ', ', @missing_adv );
   }
 
-  return row_ok( 'Service-linked roles', 'Present or auto-creatable' );
+  return row_ok( 'Service-linked roles', 'Required and advisory roles visible' );
 }
 
 ########################################################################
 sub check_vpc_and_subnets {
 ########################################################################
-  my ($opt) = @_;
+  my ( $opt, $network ) = @_;
 
-  my $ec2 = new_client( 'App::EC2', $opt );
+  my $ec2 = new_client( $opt, 'EC2' );
 
   my ( $ok_vpc, $vpcs, $err_vpc ) = try_aws(
     sub {
@@ -284,70 +251,81 @@ sub check_vpc_and_subnets {
     return row_fail( 'VPC/Subnets', 'No subnets found' );
   }
 
-  my %az       = map { $_->{AvailabilityZone} => 1 } @{$subs};
-  my $az_count = scalar keys %az;
+  my %accessible = map { $_->{VpcId} => 1 } @{$vpcs};
+  my $candidates = [ grep { $accessible{$_} } @{ candidate_vpcs($subs) } ];
+  $network->{candidates} = $candidates;
 
-  if ( $az_count < 2 ) {
-    return row_fail( 'VPC/Subnets', 'Need at least two subnets across different AZs' );
+  if ( !@{$candidates} ) {
+    return row_fail( 'VPC/Subnets', 'No VPC has subnets in at least two AZs' );
   }
 
-  return row_ok( 'VPC/Subnets', sprintf 'OK (%d AZs)', $az_count );
+  return row_ok( 'VPC/Subnets', sprintf '%d VPC(s) with subnets in at least two AZs', scalar @{$candidates} );
+}
+
+########################################################################
+sub candidate_vpcs {
+########################################################################
+  my ($subnets) = @_;
+
+  my %zones;
+
+  foreach my $subnet ( @{$subnets} ) {
+    next if !$subnet->{VpcId} || !$subnet->{AvailabilityZone};
+    $zones{ $subnet->{VpcId} }->{ $subnet->{AvailabilityZone} } = 1;
+  }
+
+  return [ sort grep { scalar keys %{ $zones{$_} } >= 2 } keys %zones ];
 }
 
 ########################################################################
 sub check_egress {
 ########################################################################
-  my ( $opt, $need_secrets ) = @_;
+  my ( $opt, $network ) = @_;
 
-  my $ec2 = new_client( 'App::EC2', $opt );
+  my $candidates = $network->{candidates} // [];
 
-  my ( $ok_nat, $nat, $err_nat ) = try_aws(
-    sub {
-      $ec2->describe_nat_gateways( state => 'available', query => 'NatGateways' );
-    }
+  return row_warn( 'Egress', 'No candidate VPC to assess' )
+    if !@{$candidates};
+
+  my $ec2 = new_client( $opt, 'EC2' );
+
+  my ( $ok_nat, $nat ) = try_aws(
+    sub { return $ec2->describe_nat_gateways( state => 'available', query => 'NatGateways' ); }
   );
 
-  my ( $ok_ep, $eps, $err_ep ) = try_aws(
-    sub {
-      $ec2->describe_vpc_endpoints('VpcEndpoints');
-    }
-  );
+  my ( $ok_ep, $eps ) = try_aws( sub { return $ec2->describe_vpc_endpoints('VpcEndpoints'); } );
 
-  my $has_nat = $ok_nat && $nat && @{$nat};
-  my $has_eps = $ok_ep  && $eps;
+  my %nat = map { $_->{VpcId} => 1 } grep { $_->{VpcId} && ( $_->{State} // q{} ) eq 'available' } @{ $nat // [] };
+  my %endpoints;
 
-  if ( !$has_nat && !$has_eps ) {
-    return row_fail( 'Egress', 'Private subnets need NAT or VPC endpoints (ECR, Logs, Secrets)' );
+  foreach my $endpoint ( @{ $eps // [] } ) {
+    next if !$endpoint->{VpcId} || !$endpoint->{ServiceName} || ( $endpoint->{State} // q{} ) ne 'available';
+    $endpoints{ $endpoint->{VpcId} }->{ $endpoint->{ServiceName} } = 1;
   }
 
-  my %need = (
-    'com.amazonaws.%s.ecr.api' => 1,
-    'com.amazonaws.%s.ecr.dkr' => 1,
-    'com.amazonaws.%s.logs'    => 1,
-  );
+  $network->{nat} = \%nat;
+  $network->{endpoints} = \%endpoints;
 
-  if ($need_secrets) {
-    $need{'com.amazonaws.%s.secretsmanager'} = 1;
-  }
+  my @services = qw(ecr.api ecr.dkr logs s3);
+  push @services, 'secretsmanager'
+    if $opt->get_check_secrets;
 
-  if ($has_eps) {
-    my %have = map { $_->{ServiceName} => 1 } @{$eps};
-    my @missing;
-    foreach my $tmpl ( keys %need ) {
-      my $svc = sprintf $tmpl, ( $opt->{region} || 'us-east-1' );
-      if ( !$have{$svc} ) {
-        push @missing, $svc;
-      }
+  my @required = map { sprintf 'com.amazonaws.%s.%s', $opt->get_region, $_ } @services;
+
+  foreach my $vpc (@{$candidates}) {
+    if ( $nat{$vpc} ) {
+      return row_ok( 'Egress', "NAT available in $vpc; verify subnet routes" );
     }
-    if ( @missing && !$has_nat ) {
-      return row_fail( 'Egress', 'Missing VPC endpoints: ' . join q{, }, @missing );
-    }
-    if ( @missing && $has_nat ) {
-      return row_ok( 'Egress', 'Using NAT; missing optional endpoints: ' . join q{, }, @missing );
+
+    if ( !any { !$endpoints{$vpc}->{$_} } @required ) {
+      return row_ok( 'Egress', "Common endpoints available in $vpc; verify routes and access" );
     }
   }
 
-  return row_ok( 'Egress', $has_nat ? 'NAT available' : 'Required endpoints present' );
+  return row_warn( 'Egress', 'Could not assess NAT or VPC endpoints completely' )
+    if !$ok_nat || !$ok_ep;
+
+  return row_fail( 'Egress', 'No candidate VPC has available NAT or all common endpoints' );
 }
 
 ########################################################################
@@ -355,7 +333,7 @@ sub check_ecs_permissions {
 ########################################################################
   my ($opt) = @_;
 
-  my $ecs = new_client( 'App::ECS', $opt );
+  my $ecs = new_client( $opt, 'ECS' );
 
   my ( $ok1, $clusters, $err1 ) = try_aws( sub { $ecs->list_clusters('clusterArns') } );
   my ( $ok2, $tds,      $err2 ) = try_aws( sub { $ecs->list_task_definitions( undef, 'taskDefinitionArns' ) } );
@@ -364,7 +342,7 @@ sub check_ecs_permissions {
     return row_fail( 'ECS perms', 'Missing list/describe permissions' );
   }
 
-  return row_ok( 'ECS perms', 'List/Describe OK (create/update assumed during deploy)' );
+  return row_ok( 'ECS perms', 'ListClusters/ListTaskDefinitions OK; write permissions not checked' );
 }
 
 ########################################################################
@@ -372,7 +350,7 @@ sub check_elbv2_permissions {
 ########################################################################
   my ($opt) = @_;
 
-  my $elbv2 = new_client( 'App::ElbV2', $opt );
+  my $elbv2 = new_client( $opt, 'ElbV2' );
 
   my ( $ok, $lbs, $err )
     = try_aws( sub { $elbv2->describe_load_balancers( query => 'LoadBalancers' ) } );
@@ -389,7 +367,7 @@ sub check_logs_permissions {
 ########################################################################
   my ($opt) = @_;
 
-  my $logs = new_client( 'App::Logs', $opt );
+  my $logs = new_client( $opt, 'Logs' );
 
   my ( $ok, $lgs, $err ) = try_aws( sub { $logs->describe_log_groups } );
 
@@ -405,14 +383,7 @@ sub check_route53 {
 ########################################################################
   my ($self) = @_;
 
-  my %options = (
-    profile    => $self->get_route53_profile,
-    region     => $self->get_region,
-    log_level  => $self->get_log_level,
-    no_profile => $self->get_no_profile,
-  );
-
-  my $r53 = new_client( 'App::Route53' => %options );
+  my $r53 = new_client( $self, 'Route53', profile => dns_profile($self) );
 
   my ( $ok, $hzs, $err ) = try_aws( sub { $r53->list_hosted_zones } );
 
@@ -428,7 +399,7 @@ sub check_acm {
 ########################################################################
   my ($opt) = @_;
 
-  my $acm = new_client( 'App::ACM', $opt );
+  my $acm = new_client( $opt, 'ACM' );
 
   my ( $ok, $certs, $err )
     = try_aws( sub { $acm->list_certificates } );
@@ -445,7 +416,7 @@ sub check_ecr_access {
 ########################################################################
   my ($opt) = @_;
 
-  my $ecr = new_client( 'App::ECR', $opt );
+  my $ecr = new_client( $opt, 'ECR' );
 
   my ( $ok, $repos, $err ) = try_aws( sub { $ecr->describe_repositories } );
 
@@ -459,45 +430,38 @@ sub check_ecr_access {
 ########################################################################
 sub check_secrets_hint {
 ########################################################################
-  my ($opt) = @_;
+  my ( $opt, $network ) = @_;
 
-  # The deployer does not need GetSecretValue; tasks use task role.
-  # We only check control-plane reachability here.
-  my $ec2 = new_client( 'App::EC2', $opt );
+  # Only assess network prerequisites, never fetch secret values.
+  my $svc = sprintf 'com.amazonaws.%s.secretsmanager', $opt->get_region;
+  my $nat = $network->{nat} // {};
+  my $endpoints = $network->{endpoints} // {};
 
-  my ( $ok_ep, $eps, $err_ep ) = try_aws(
-    sub {
-      $ec2->describe_vpc_endpoints('VpcEndpoints');
+  foreach my $vpc ( @{ $network->{candidates} // [] } ) {
+    if ( $nat->{$vpc} || ( $endpoints->{$vpc} // {} )->{$svc} ) {
+      return row_ok( 'Secrets Manager', "NAT or endpoint available in $vpc; verify routes and task role" );
     }
-  );
-
-  if ( !$ok_ep ) {
-    return row_warn( 'Secrets Manager', 'Could not confirm VPC endpoints for Secrets Manager' );
   }
 
-  my %have = map { $_->{ServiceName} => 1 } @{ $eps || [] };
-  my $svc  = sprintf 'com.amazonaws.%s.secretsmanager', ( $opt->{region} || 'us-east-1' );
-
-  if ( !$have{$svc} ) {
-    return row_warn( 'Secrets Manager', 'Missing VPC endpoint for Secrets Manager or rely on NAT' );
-  }
-
-  return row_ok( 'Secrets Manager', 'Endpoint present' );
+  return row_warn( 'Secrets Manager', 'NAT or endpoint not confirmed in a candidate VPC' );
 }
+
 ########################################################################
 sub check_passrole {
 ########################################################################
   my ($opt) = @_;
-  my $role_names = $opt->get_role_names;
+  my @role_names = $opt->get_args;
 
-  # role_names: arrayref of the exact role names your framework will create,
-  # e.g., [ 'FargateStack/my-svc/TaskExecutionRole', 'FargateStack/my-svc/TaskRole',
-  #         'FargateStack/my-svc/EventsInvokeRole' ]
+  return row_warn( 'iam:PassRole', 'No target roles specified; skipping simulation' )
+    if !@role_names;
 
-  my $sts = new_client( 'App::STS', $opt );
-  my $iam = new_client( 'App::IAM', $opt );
+  my $sts = new_client( $opt, 'STS' );
+  my $iam = new_client( $opt, 'IAM' );
 
-  my $id         = $sts->get_caller_identity();
+  my ( $ok, $id ) = try_aws( sub { return $sts->get_caller_identity(); } );
+  return row_fail( 'iam:PassRole', 'Cannot resolve caller identity' )
+    if !$ok || ref $id ne 'HASH';
+
   my $acct       = $id->{Account} || q{};
   my $caller_arn = $id->{Arn}     || q{};
 
@@ -507,10 +471,14 @@ sub check_passrole {
 
   my $policy_source_arn = _principal_to_policy_source_arn( $caller_arn, $acct );
   if ( !$policy_source_arn ) {
-    return row_fail( 'iam:PassRole', 'Cannot derive policy-source ARN for simulation' );
+    return row_warn( 'iam:PassRole', 'Cannot derive policy-source ARN for simulation' );
   }
 
-  my $role_arns = _role_arns_from_names( $acct, $role_names || [] );
+  if ( any { !m{\A(?:[[:graph:]]+/)?[A-Za-z0-9_+=,.@-]+\z}xsm || m{\Aarn:}xsm } @role_names ) {
+    return row_fail( 'iam:PassRole', 'Specify IAM role names or paths, not ARNs' );
+  }
+
+  my $role_arns = _role_arns_from_names( $acct, \@role_names );
   if ( !$role_arns || !@{$role_arns} ) {
     return row_warn( 'iam:PassRole', 'No target roles specified; skipping simulation' );
   }
@@ -521,9 +489,9 @@ sub check_passrole {
 
   foreach my $svc (@services) {
     my $result = eval { _simulate_passrole_once( $iam, $policy_source_arn, $role_arns, $svc ) };
-    if ( $EVAL_ERROR || !$result || !@{$result} ) {
+    if ( $EVAL_ERROR || ref $result ne 'ARRAY' || @{$result} != @{$role_arns} || any { !defined $_ || !/\A(?:allowed|explicitDeny|implicitDeny)\z/xsm } @{$result} ) {
       # If org blocks simulation, warn rather than fail
-      return row_warn( 'iam:PassRole', 'Simulation not permitted; verify PassRole manually' );
+      return row_warn( 'iam:PassRole', 'Simulation unavailable or incomplete; verify PassRole manually' );
     }
 
     # result is an arrayref of EvalDecision strings: allowed | explicitDeny | implicitDeny
@@ -541,10 +509,10 @@ sub check_passrole {
     my $dec         = $decisions_by_service{$svc} || [];
     my $svc_summary = sprintf '%s: %s', $svc, ( join q{,}, @{$dec} );
 
-    if ( grep { $_ eq 'explicitDeny' } @{$dec} ) {
+    if ( any { $_ eq 'explicitDeny' } @{$dec} ) {
       $status = 'FAIL';
     }
-    elsif ( $status ne 'FAIL' && grep { $_ eq 'implicitDeny' } @{$dec} ) {
+    elsif ( $status ne 'FAIL' && any { $_ eq 'implicitDeny' } @{$dec} ) {
       $status = 'WARN';
     }
 
@@ -578,8 +546,7 @@ sub _principal_to_policy_source_arn {
     return $sts_arn;
   }
 
-  # Fallback: try to coerce to iam::role if it looks like an sts assumed role
-  return $sts_arn;
+  return q{};
 }
 
 ########################################################################
@@ -613,9 +580,10 @@ sub _gate {
 
   my $result = 'YES';
 
-  foreach ( @{$need} ) {
-    next        if $caps->{$_} =~ /PASS/xsm;
-    return 'NO' if $caps->{$_} eq 'FAIL';
+  foreach my $check (@{$need}) {
+    my $status = $caps->{$check} // 'WARN';
+    next if $status eq 'PASS';
+    return 'NO' if $status eq 'FAIL';
 
     $result = 'MAYBE';
   }
@@ -626,12 +594,12 @@ sub _gate {
 ########################################################################
 sub summarize_capabilities {
 ########################################################################
-  my ($rows) = @_;
+  my ( $rows, $dns ) = @_;
 
   my $m = { map { ( $_->{Check} => $_->{Status} ) } @{$rows} };
 
   my @default_needs = ( 'Credentials', 'VPC/Subnets', 'Egress', 'ECS perms', 'CloudWatch Logs perms', 'iam:PassRole' );
-  my @need_http     = ( @default_needs, 'ELBv2 perms' );
+  my @need_http     = ( @default_needs, 'ELBv2 perms', $dns ? ('Route 53') : () );
   my @need_https    = ( @need_http,     'ACM' );
   my @need_sched    = ( @default_needs, 'Events perms' );
   my @need_oneshot  = @default_needs;
@@ -653,7 +621,7 @@ sub render_capabilities {
 ########################################################################
   my ( $caps, $account, $region ) = @_;
 
-  my $title = sprintf "Capabilities Summary\nAccount [%s] Region: [%s]", $account, $region;
+  my $title = sprintf "Capabilities Summary\nAccount [%s] Region: [%s]", $account // q{unknown}, $region;
 
   my @data;
 
@@ -672,65 +640,22 @@ sub render_capabilities {
 }
 
 ########################################################################
-sub init {
-########################################################################
-  my ($self) = @_;
-
-  $self->set_route53_profile( $self->get_dns_profile // $self->get_profile );
-
-  return;
-}
-
-########################################################################
 sub main {
 ########################################################################
+  # Compatibility for the old Perl and Docker entry points. Only the main
+  # application parses options and initializes logging and credentials.
+  my $module = 'App/FargateStack.pm';
+  require $module;
 
-  my %default_options = (
-    profile   => $ENV{AWS_PROFILE} || q{default},
-    region    => $ENV{AWS_REGION}  || q{us-east-1},
-    log_level => 'info',
-    dns       => $TRUE,
-    secrets   => $TRUE,
-    https     => $TRUE,
+  my %legacy = (
+    '--secrets'    => '--check-secrets',
+    '--no-secrets' => '--no-check-secrets',
+    '--nosecrets'  => '--no-check-secrets',
   );
 
-  my @option_specs = qw(
-    profile=s
-    no-profile
-    region=s
-    https!
-    help|h
-    dns!
-    secrets!
-    dns-profile=s
-    log_level=s
-  );
+  local @ARGV = ( 'check-permissions', map { $legacy{$_} // $_ } @ARGV );
 
-  my %commands = ( default => \&check_fargate_env );
-
-  my $cli = App::FargateStack::Checker->new(
-    commands        => \%commands,
-    default_options => \%default_options,
-    option_specs    => \@option_specs,
-    extra_options   => [qw(account global_options role_names route53_profile)],
-  );
-
-  my @expected_roles = (
-    # Execution role and task role your builder will create
-    'FargateStack/my-svc/TaskExecutionRole',
-    'FargateStack/my-svc/TaskRole',
-    'FargateStack/my-svc/EventsInvokeRole',
-  );
-
-  $cli->set_role_names( \@expected_roles );
-
-  $cli->set_global_options(
-    { profile => $cli->get_profile,
-      region  => $cli->get_region
-    }
-  );
-
-  return $cli->run();
+  return App::FargateStack->main;
 }
 
 1;
@@ -739,178 +664,25 @@ __END__
 
 =pod
 
-=encoding utf8
-
 =head1 NAME
 
-app-FargateStack-env.pl - Preflight checker for ECS Fargate environments
-
-=head1 USAGE
-
-  app-FargateStack-env.pl [options]
+App::FargateStack::Checker - Read-only Fargate environment checks
 
 =head1 DESCRIPTION
 
-Runs read-only checks against the target AWS account and region to verify
-that common ECS Fargate deployment scenarios are feasible. Produces an
-ASCII table with PASS/WARN/FAIL rows and a capabilities summary for:
+Implements the checks and capability summary for the
+C<app-fargatestack check-permissions> command. The main application handles
+option parsing, logging and credentials. See L<App::FargateStack::Pod> for
+command options, examples and exit status.
 
-  - HTTP services
-  - HTTPS service
-  - Scheduled tasks
-  - One-shot tasks
-  - Daemon services
+The former Perl entry point remains available for compatibility:
 
-No resources are created or modified. Intended as a fast “can I deploy here?”
-probe for humans and CI.
+  perl -MApp::FargateStack::Checker -e 'exit App::FargateStack::Checker->main' -- --profile sandbox
 
-=head2 Options
-
-=over 4
-
-=item B<--profile> I<STR>
-
-AWS config/credentials profile to use. Defaults to C<$ENV{AWS_PROFILE}> or the
-SDK’s default behavior if unset.
-
-=item B<--region> I<STR>
-
-AWS region to target (e.g. C<us-east-1>). Defaults to C<$ENV{AWS_REGION}> if set.
-
-=item B<--dns> | B<--no-dns>
-
-Enable or disable Route 53 checks. Default: B<enabled>.
-Use B<--no-dns> (or B<--nodns>) to skip DNS checks.
-
-=item B<--dns-profile> I<STR>
-
-Alternate AWS profile for Route 53 lookups. Useful when DNS is managed in a
-separate account. Falls back to C<--profile> if not provided.
-
-=item B<--https> | B<--no-https>
-
-Enable or disable ACM certificate checks (same region as the load balancer).
-Default: B<disabled>. Turn on if you plan to deploy HTTPS.
-
-=item B<--secrets> | B<--no-secrets>
-
-Enable or disable Secrets Manager reachability checks. Default: B<disabled>.
-When enabled, the checker verifies control-plane reachability (e.g., VPC
-endpoint present or NAT available). It does not validate individual
-C<GetSecretValue> permissions for task roles.
-
-=back
-
-=head1 OUTPUT
-
-The main table includes rows like:
-
-  Credentials
-  Service-linked roles
-  VPC/Subnets
-  Egress
-  ECS perms
-  ELBv2 perms
-  CloudWatch Logs perms
-  ECR
-  Events perms
-  iam:PassRole
-  Route 53
-  ACM
-  Secrets Manager
-
-Each row has a Status of B<PASS>, B<WARN>, or B<FAIL> and a Detail string.
-Typical examples:
-
-  - Egress: PASS with NAT present; missing VPC endpoints are called out as optional.
-  - Events perms: PASS when EventBridge APIs are readable (e.g., list-event-buses).
-  - iam:PassRole: PASS when simulation allows passing target roles to
-    C<ecs-tasks.amazonaws.com> and C<events.amazonaws.com>.
-
-=head2 CAPABILITIES SUMMARY
-
-After the table, a summary lists readiness for common Fargate scenarios:
-
-  YES   = all required checks PASS
-  MAYBE = at least one required check WARN (no FAILs)
-  NO    = at least one required check FAIL or a required check is missing
-
-The gates for each capability are:
-
-  HTTP services    : Credentials, VPC/Subnets, Egress, ECS perms,
-                     ELBv2 perms, CloudWatch Logs perms, iam:PassRole
-  HTTPS service    : HTTP services + ACM
-  Scheduled tasks  : Credentials, VPC/Subnets, Egress, ECS perms,
-                     Events perms, CloudWatch Logs perms, iam:PassRole
-  One-shot tasks   : Credentials, VPC/Subnets, Egress, ECS perms,
-                     CloudWatch Logs perms, iam:PassRole
-  Daemon services  : Credentials, VPC/Subnets, Egress, ECS perms,
-                     CloudWatch Logs perms, iam:PassRole
-
-=head2 EXIT STATUS
-
-  0  All checks PASS
-  1  One or more checks WARN (no FAILs)
-  2  One or more checks FAIL
-
-These exit codes are designed for CI gating.
-
-=head2 NOTES
-
-=over 4
-
-=item * Read-only
-
-The checker performs only C<Describe*/List*> calls and IAM simulation where
-available. It does not create, update, or delete resources.
-
-=item * Service-linked roles (SLRs)
-
-The checker reports on SLRs relevant to ECS/ELB. EventBridge does not have a
-single generic “AWSServiceRoleForEvents”; feature-specific SLRs are outside the
-default scope.
-
-=item * Egress semantics
-
-For private subnets, NAT is sufficient for pulling images and writing logs.
-VPC endpoints for ECR (api+dkr) and Logs are recommended in restricted/air-gapped
-environments; missing endpoints are reported as optional when NAT is present.
-
-=item * iam:PassRole simulation
-
-When role names are known or derivable, the checker simulates C<iam:PassRole>
-for each target role against C<ecs-tasks.amazonaws.com> and
-C<events.amazonaws.com>. If role names are not available, the tool may WARN and
-capabilities depending on PassRole may degrade to MAYBE.
-
-=item * Separate DNS account
-
-If Route 53 is managed in another account, use C<--dns-profile>. The header will
-display the active “Route53 profile” for clarity.
-
-=back
-
-=head1 EXAMPLES
-
-Minimal, default profile/region:
-
-  app-FargateStack-env.pl
-
-Explicit profile/region:
-
-  app-FargateStack-env.pl --profile sandbox --region us-east-1
-
-Skip DNS checks entirely:
-
-  app-FargateStack-env.pl --no-dns
-
-Use a separate Route 53 account, and enable HTTPS + Secrets checks:
-
-  app-FargateStack-env.pl --profile sandbox --region us-east-1 \
-    --dns-profile prod --https --secrets
+It delegates to the main application.
 
 =head1 SEE ALSO
 
-ECS, Fargate, ELBv2, EventBridge, Route 53, ACM, CloudWatch Logs, ECR.
+L<App::FargateStack>, L<App::FargateStack::Pod>
 
 =cut

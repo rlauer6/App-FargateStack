@@ -48,8 +48,8 @@ sub init {
 
   $self->set_config($config);
 
-  # Image publication is independent of stack history and honors AWS_REGION.
-  if ( $command eq 'deploy-image' && !$self->get_region && $ENV{AWS_REGION} ) {
+  # Standalone commands are independent of stack history and honor AWS_REGION.
+  if ( ( $command eq 'deploy-image' || $command eq 'check-permissions' ) && !$self->get_region && $ENV{AWS_REGION} ) {
     $self->set_region( $ENV{AWS_REGION} );
   }
 

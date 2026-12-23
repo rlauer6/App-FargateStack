@@ -115,6 +115,7 @@ object-oriented use. As such, this section is intentionally omitted.
     add-scaling-policy        See Note 12                  adds an autoscaling policy to the configuration
     add-schedule-action       See Note 13                  adds a scheduled scaling action
     apply                                                  reads config and creates resources
+    check-permissions         [role-name ...]              check the AWS environment and read permissions
     create-stack              app-name service-clauses...  creates a new stack configuration
     delete-scaling-policy     task-name                    deletes the autoscaling policy for a task from your configuration
     delete-scheduled-action   action-name                  deletes a named scheduled action from your configuration
@@ -784,6 +785,54 @@ task](#scheduled-tasks)._
 Reads the configuration file and determines what actions to perform
 and what resources will be built.  Builds resources incrementally and
 updates configuration file with resource details.
+
+### check-permissions
+
+    check-permissions [role-name ...]
+
+Run a read-only preflight check of credentials, regional networking,
+common AWS list/describe permissions and IAM PassRole simulation where
+target roles are supplied. No stack configuration is read or required.
+The command does not create, modify or delete AWS resources. It is
+advisory and does not automatically gate `plan` or `apply`.
+
+    app-fargatestack --profile sandbox --region us-east-1 check-permissions
+
+Optional positional arguments are exact IAM role names or paths (not ARNs)
+for PassRole simulation against ECS tasks and EventBridge:
+
+    app-fargatestack --profile sandbox check-permissions FargateExampleRole FargateExampleTaskRole
+
+Without target roles PassRole reports WARN rather than simulating invented
+roles. A denied or incomplete simulation requires review of the actual
+roles and services. Simulation does not guarantee authorization.
+
+Checker-specific options:
+
+- `--no-dns` skips Route 53 checks (enabled by default). Use
+  `--route53-profile` or its alias `--dns-profile` for a separate DNS account.
+- `--no-https` skips ACM checks (enabled by default).
+- `--no-check-secrets` skips Secrets Manager network checks (enabled by
+  default). No secret values are read or task-role secret permissions tested.
+
+The result includes PASS, WARN and FAIL rows and a YES, MAYBE or NO
+capability summary for HTTP, HTTPS, scheduled tasks, one-shot tasks and
+daemons. A skipped required check yields MAYBE rather than YES; an
+explicitly disabled DNS check is excluded from HTTP and HTTPS readiness.
+Regional networking checks are preliminary: they look for candidate VPCs
+and common NAT or endpoint prerequisites within a VPC, not proof that
+individual subnet routes, security groups or endpoint policies permit
+access. A successful list or describe call does not prove write permissions.
+
+Exit codes:
+
+    0  All performed checks PASS
+    1  At least one WARN and no FAIL
+    2  At least one FAIL
+
+Use the same command via `app-FargateStack-docker` for the Docker CLI
+image. The former checker entry point and Docker checker wrapper remain
+available for compatibility.
 
 ### create-stack
 
@@ -1754,11 +1803,11 @@ inspect the deployment plan, and then apply it.
 for using the `app-FargateStack-docker` implementation
 - An appropriately configured **AWS account**
 
-    You can check your current environment's suitablility for building
-    Fargate applications using the `app-FargateChecker` script.
+    You can check your current environment's suitability for building
+    Fargate applications using [check-permissions](#check-permissions).
 
-        app-FargateStack-checker --profile my-profile
-        app-FargateStack-checker-docker --profile my-profile
+        app-fargatestack --profile my-profile check-permissions
+        app-FargateStack-docker --profile my-profile check-permissions
 
     Your profile should allow creation of the resources you wish to
     provision, including the ability to create IAM roles and policies. In

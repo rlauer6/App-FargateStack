@@ -84,6 +84,7 @@
     ./lib/App/FargateStack/Builder/TaskDefinition.pm \
     ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Builder/WafV2.pm \
+    ./lib/App/FargateStack/Checker.pm \
     ./lib/App/FargateStack/CloudTrail.pm \
     ./lib/App/FargateStack/Constants.pm \
     ./lib/App/FargateStack/CreateStack.pm \
@@ -186,10 +187,6 @@
     ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Constants.pm \
     ./lib/App/WafV2.pm
-
-# ./lib/App/FargateStack/Checker.pm.in
-./lib/App/FargateStack/Checker.pm: \
-    ./lib/App/FargateStack/Builder/Utils.pm
 
 # ./lib/App/FargateStack/CloudTrail.pm.in
 ./lib/App/FargateStack/CloudTrail.pm: \

@@ -65,21 +65,27 @@ If Route 53 records are managed in a different account, specify the appropriate 
 
 ## Preflight Environment Check
 
-Before planning a deployment, run the read-only environment checker:
+Before planning a deployment, run the read-only environment checker. No stack configuration is required.
 
 ```bash
-perl -MApp::FargateStack::Checker \
-    -e 'exit App::FargateStack::Checker->main' -- \
-    --profile sandbox --region us-east-1
+app-fargatestack --profile sandbox --region us-east-1 check-permissions
 ```
 
-For a Docker installation, the supplied wrapper is:
+For a Docker installation:
 
 ```bash
-app-FargateStack-checker-docker --profile sandbox --region us-east-1
+app-FargateStack-docker --profile sandbox --region us-east-1 check-permissions
 ```
 
-The checker provides PASS/WARN/FAIL results for credentials, networking and common IAM permissions, plus a deployment capability summary. It is advisory and does not validate every permission required by a specific stack. Review warnings and failures before continuing.
+The checker reports PASS/WARN/FAIL for credentials, networking and common read permissions, plus a deployment capability summary. Exit status is 0 for all checks passing, 1 for warnings without failures, or 2 for any failure.
+
+PassRole simulation is skipped with a warning unless you provide the actual role names as arguments. For example:
+
+```bash
+app-fargatestack --profile sandbox check-permissions FargateExampleRole FargateExampleTaskRole
+```
+
+The checker is advisory and does not validate every permission or subnet route required by a specific stack. Review warnings and failures before continuing. Consult the official documentation for optional checks and separate DNS credentials.
 
 @TOC_BACK@
 

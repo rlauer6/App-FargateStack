@@ -199,7 +199,7 @@ with the AWS API and the module that is essentially the
   lib/App/FargateStack/Pod.pm.in
   lib/App/FargateStack/Route53.pm.in
   ```
-* This module implements the `app-FargateStack-checker` script
+* This module implements the checks for `app-fargatestack check-permissions` and delegates the legacy checker entry point to the main CLI
   ```
   lib/App/FargateStack/Checker.pm.in
   ```

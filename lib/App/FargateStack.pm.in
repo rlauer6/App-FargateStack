@@ -13,6 +13,7 @@ use warnings;
 
 use App::FargateStack::Builder::Utils qw(format_ecs_timestamp dmp confirm);
 use App::FargateStack::Constants;
+use App::FargateStack::Checker ();
 use App::FargateStack::Pod;
 use Carp;
 use CLI::Simple;
@@ -1588,6 +1589,14 @@ sub help {
 }
 
 ########################################################################
+sub cmd_check_permissions {
+########################################################################
+  my ($self) = @_;
+
+  return App::FargateStack::Checker::check_fargate_env($self);
+}
+
+########################################################################
 sub main {
 ########################################################################
 
@@ -1625,9 +1634,12 @@ sub main {
     confirm-all!
     create-alb|C
     dryrun|d
+    dns!
+    https!
+    check-secrets!
     force|f
     history|H!
-    log-level=s
+    log-level|log_level=s
     log-time!
     log-wait!
     log-poll-time=s
@@ -1649,6 +1661,9 @@ sub main {
   );
 
   my %default_options = (
+    dns           => $TRUE,
+    https         => $TRUE,
+    check_secrets => $TRUE,
     wait          => $TRUE,
     unlink        => $TRUE,
     color         => $TRUE,
@@ -1666,6 +1681,7 @@ sub main {
   my %commands = (
     'add-scaling-policy'      => [ \&cmd_add_scaling_policy,   'error', { skip_init => $TRUE, skip_config => $FALSE } ],
     'add-scheduled-action'    => [ \&cmd_add_scheduled_action, 'error', { skip_init => $TRUE, skip_config => $FALSE } ],
+    'check-permissions'       => [ \&cmd_check_permissions, 'info', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
     'create-stack'            => [ \&cmd_create_stack,         'error', { skip_init => $TRUE, skip_config => $TRUE } ],
     'delete-daemon'           => \&cmd_delete_daemon,
     'delete-http-service'     => \&cmd_delete_http_service,

@@ -1,4 +1,41 @@
 Wed Dec 23 2026
+	[1.1.1-27]:
+
+	[code]:
+	* requires: -Carp::Always
+	* deps.mk: update checker dependency
+	* cpanfile: generated
+	* lib/App/FargateStack.pm.in
+	(cmd_check_permissions): new
+	(main)
+	- expose checker command and options
+	* lib/App/FargateStack/Init.pm.in
+	(init)
+	- honor AWS_REGION for checker
+	* lib/App/FargateStack/Checker.pm.in
+	(main)
+	- delegate legacy invocation to main CLI
+	(check_fargate_env, new_client)
+	- reuse application options, logging and AWS adapters
+	- remove process-wide client cache
+	(check_vpc_and_subnets, candidate_vpcs, check_egress, check_secrets_hint)
+	- assess network prerequisites in the same VPC
+	(check_passrole)
+	- simulate actual target role names
+	(_gate, summarize_capabilities)
+	- distinguish skipped checks from passing checks
+	(try_aws)
+	- distinguish empty results from failed requests
+
+	[tests]:
+	* test-requires: +JSON::PP
+	* t/checker.t: new
+	* t/checker-command.t: new
+
+	[documentation]:
+	* lib/App/FargateStack/Checker.pm.in, lib/App/FargateStack/Pod.pm.in
+	* README.md.in, README-HACKING.md.in, examples/README.md.in
+	- document check-permissions
 
 	[1.1.1-26]:
 
