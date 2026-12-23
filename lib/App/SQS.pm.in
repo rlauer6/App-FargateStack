@@ -133,6 +133,19 @@ sub create_queue {
   return { QueueUrl => $url }
     if $url;
 
+  return $self->_request(
+    'CreateQueue',
+    { QueueName  => $queue_name,
+      Attributes => $self->queue_attributes( $attributes, $TRUE ),
+    }
+  );
+}
+
+########################################################################
+sub queue_attributes {
+########################################################################
+  my ( $self, $attributes, $with_defaults ) = @_;
+
   my %defaults = (
     visibility_timeout                => $DEFAULT_SQS_VISIBILITY_TIMEOUT,
     message_retention_period          => $DEFAULT_SQS_MESSAGE_RETENTION_PERIOD,
@@ -144,26 +157,41 @@ sub create_queue {
   my %queue_attributes;
 
   foreach my $attr ( keys %defaults ) {
-    my $param = join q{}, map {ucfirst} split /_/xsm, $attr;
+    my $value = $attributes->{$attr};
 
-    $queue_attributes{$param} = sprintf '%s', $attributes->{$attr} // $self->get($attr) // $defaults{$attr};
+    $value //= $self->get($attr) // $defaults{$attr}
+      if $with_defaults;
+
+    next if !defined $value;
+
+    croak sprintf 'ERROR: queue attribute [%s] must be a nonnegative integer', $attr
+      if ref $value || $value !~ /\A[0-9]+\z/xsm;
+
+    my $param = join q{}, map { ucfirst } split /_/xsm, $attr;
+
+    $queue_attributes{$param} = sprintf '%d', $value;
   }
 
   if ( my $dlq = $attributes->{dlq} ) {
-    croak 'ERROR: you must provide a target ARN when creating a dead letter queue'
+    croak 'ERROR: you must provide a target ARN when configuring a dead letter queue'
       if !$dlq->{arn};
 
     croak 'ERROR: if you want a DLQ you have to set the max_receive_count'
       if !exists $attributes->{max_receive_count};
 
+    my $count = $attributes->{max_receive_count} || $DEFAULT_SQS_MAX_RECEIVE_COUNT;
+
+    croak 'ERROR: max_receive_count must be a positive integer'
+      if ref $count || $count !~ /\A[0-9]+\z/xsm || $count < 1;
+
     $queue_attributes{RedrivePolicy} = encode_json(
       { deadLetterTargetArn => $dlq->{arn},
-        maxReceiveCount     => sprintf( '%s', $attributes->{max_receive_count} || $DEFAULT_SQS_MAX_RECEIVE_COUNT ),
+        maxReceiveCount     => sprintf( '%d', $count ),
       }
     );
   }
 
-  return $self->_request( 'CreateQueue', { QueueName => $queue_name, Attributes => \%queue_attributes } );
+  return \%queue_attributes;
 }
 
 1;

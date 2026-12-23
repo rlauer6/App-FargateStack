@@ -1,4 +1,40 @@
 Wed Dec 23 2026
+	[1.1.1-33]:
+
+	[code]:
+	* lib/App/SQS.pm.in
+	(queue_attributes): new
+	- generate explicit or defaulted queue attributes
+	- validate numeric attributes and redrive policy inputs
+	(create_queue)
+	- use shared attribute generator
+	* lib/App/FargateStack/Builder/SQSQueue.pm.in
+	(build_queue)
+	- detect attribute and redrive drift before queue writes
+	- require force to update existing queues
+	- create missing DLQ before attaching redrive policy
+	- retain omitted attributes and existing redrive settings
+	(inspect_queue, planned_queue_arn): new
+	- resolve live queue identity and attributes
+	- predict ARN for missing queue during planning
+	(queue_attribute_changes, update_queue_attributes, create_stack_queue): new
+	- report and reconcile explicit attribute changes
+	- compare redrive policies semantically
+	(queue_exists)
+	- verify queue identity regardless of cache
+	(apply_queue_defaults, ensure_queue_arn): removed
+	- avoid persisting creation defaults and stale ARNs
+	(add_queue_policy)
+	- skip inactive DLQ configuration
+
+	[tests]:
+	* t/sqs-reconciliation.t: new
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document queue reconciliation and retention risks
+
+Wed Dec 23 2026
 	[1.1.1-32]:
 
 	[code]:

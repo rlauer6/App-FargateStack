@@ -1946,15 +1946,43 @@ overridden in the relevant queue or dlq mapping:
 Time values are in seconds and message size is in bytes.
 The max_receive_count key is optional; if present but zero/empty,
 the default is 5. Do not include that key unless a DLQ is desired.
+Creation defaults are not written back as configured attributes.
 
-=head2 DLQ Design Note
+=head2 Queue Attribute and DLQ Reconciliation
 
-The framework configures the redrive policy when creating a new
-main queue. If an existing queue is found, it is reused; queue
-attributes and redrive settings are not reconciled on every apply.
-Adding a DLQ configuration to an existing queue therefore does not
-guarantee that the redrive policy has been attached. Verify existing
-queue settings separately.
+Plan and apply inspect live queue attributes, including when cached
+queue identifiers are available. Plan reports the current and desired
+values for explicitly configured attributes that differ. Existing
+queues are updated only with --force; creating a new queue does not
+require force. Unspecified attributes retain their live values.
+
+For older configurations, the framework previously recorded creation
+defaults in YAML. These existing keys are treated as configured values.
+Remove any attributes you do not want the framework to manage.
+
+For example, to attach a DLQ to an existing main queue:
+
+ queue:
+   name: my-worker-queue
+   max_receive_count: 5
+
+After reviewing plan, run apply --force. The framework creates a
+missing DLQ before attaching its redrive policy to the main queue.
+It can also update explicitly configured DLQ attributes or retry
+counts. The comparison ignores differences in JSON key order and
+numeric string representation. Plans use the anticipated ARN for a
+queue not yet created; apply discovers the actual ARN.
+
+Removing max_receive_count stops managing the DLQ and its redrive
+policy; the framework does not detach the policy or delete queues.
+A remaining dlq mapping is inactive for provisioning and generated
+DLQ IAM permissions. Changing the DLQ target does not delete the old
+queue.
+
+Reducing message retention can expire existing messages. Review the
+proposed changes and use credentials authorized for GetQueueAttributes
+and SetQueueAttributes before applying them. Changes to several queues
+are not atomic; rerun plan if an update fails partway through.
 
 Queues, including the DLQ, are retained during stack teardown.
 
