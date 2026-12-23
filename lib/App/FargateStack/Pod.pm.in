@@ -201,7 +201,7 @@ object-oriented use. As such, this section is intentionally omitted.
  stop-service             [service-name]                           stop service
  stop-task                task-arn|task-id                         stop running task
  tasks                                                             summarize stack tasks
- update-policy                                                     reconcile IAM policy
+ update-policy                                                     deprecated; use --no-cache
  update-service           [service-name]                           use latest task definition
  update-target            [task-name]                              update scheduled target
  version                                                           display version
@@ -218,7 +218,7 @@ See L</COMMAND LIST> for detailed descriptions.
  --color, --no-color         colorize output (default: color)
  --confirm-all               confirm individual resource deletions
  -C, --create-alb            create rather than discover an ALB
- -d, --dryrun                preview supported operations (see Notes)
+ -d, --dryrun, --dry-run     preview supported operations (see Notes)
  -f, --force                 context-specific override
  -H, --history, --no-history use saved CLI defaults (default: history)
  --log-level LEVEL           trace, debug, info, warn, error
@@ -256,9 +256,17 @@ and response data and may expose secrets.
 
 Use C<plan> for an AWS read-only preview of provisioning. It can update
 local configuration and generate JSON files. Use C<--no-update> when
-you do not wish to update the YAML. Do not use C<apply --dryrun> as a
-substitute for C<plan>: apply explicitly selects the provisioning path.
-Not every mutating command honors C<--dryrun>.
+you do not wish to update the YAML. C<--dry-run> is an alias for
+C<--dryrun>. Dry-run is supported by plan, deploy-image, deploy-service,
+run-task, register-task, update-target, enable-scheduled-task,
+disable-scheduled-task, delete-daemon, delete-http-service,
+delete-schedule, delete-service, delete-task, remove-service and destroy.
+Other commands reject the option before stack initialization.
+Use C<plan> instead of C<apply --dry-run>.
+
+The live STS account is verified before using a stack configuration,
+even when cached discovery is enabled. An account mismatch is an error;
+use a configuration belonging to the selected account.
 
 Cached resource identifiers are not a live inventory. Use
 C<--no-cache plan> to rediscover supported resources when necessary.
@@ -632,8 +640,8 @@ managed separately.
 Delete both AWS scheduled actions associated with the named scaling
 window, then remove that window from the YAML. The name must identify
 the intended schedule; it can be omitted if there is exactly one.
-These two delete commands make live AWS changes; do not rely on
-C<--dryrun> to preview them.
+These two delete commands make live AWS changes and reject
+C<--dry-run>.
 
 =head3 apply
 
@@ -644,9 +652,8 @@ task definition JSON and registers new or changed definitions in ECS.
 Updates the YAML with resource details. HTTP, HTTPS and daemon services
 are deployed separately; scheduled rules are configured during apply.
 
-Use plan to preview changes before apply. Apply explicitly selects
-the provisioning path even if dryrun was provided. It also requires
-configuration updates to be enabled in normal use.
+Use plan to preview changes before apply. Apply rejects C<--dry-run>
+and requires configuration updates to be enabled.
 
 =head3 check-permissions
 
@@ -1048,8 +1055,8 @@ also returns a nonzero status, preserving a nonzero container exit code.
 Without waiting, a successful launch returns zero.
 
 The application records an ECR image digest in the YAML and checks
-it against the image tagged latest before launching a task, even if
-the task specifies a different tag. If they differ,
+it against the configured image tag (default C<latest>) or digest
+before launching a task. If they differ,
 the command aborts unless force is supplied. Run plan and
 register-task to refresh the recorded image baseline when needed.
 This check does not pin a mutable image tag to a digest.
@@ -1123,18 +1130,13 @@ Displays a table that summarizes your stack resources.
 
  update-policy
 
-Forces the framework to re-evaluate resources and align the
-policy. Will not apply changes in C<--dryrun> mode. Under normal
-circumstances you should not need to run this command, however if you
-find that your Fargate policy lacks permissions for resources you have
-configure, this will make sure that all configured resources are
-included in your policy.
+Deprecated. This command displays a message and exits with a nonzero
+status without modifying the stack. Use C<--no-cache> to rediscover
+resources and reconcile policies through the normal plan and apply
+workflow. Review the policy differences before applying changes:
 
-If C<update-policy> identifies a need to update your role policy, you
-can view the changes before they are applied by running the C<plan>
-command at the C<trace> log level.
-
- app-fargatestack --log-level trace plan
+ app-fargatestack --no-cache --log-level trace plan
+ app-fargatestack --no-cache apply
 
 =head3 update-service
 
@@ -1154,10 +1156,12 @@ redeploy to request a fresh deployment.
 
  update-target [task-name]
 
-Update a scheduled EventBridge task target without registering a new
-task definition. This is the skip-register path of register-task.
-If the schedule itself changes in YAML, review with plan and apply;
-update-target is not a substitute for reconciling rule configuration.
+Update an existing scheduled EventBridge target to use the latest
+active ECS task definition revision for its configured family. No
+task definition JSON or registration is required. Other target settings
+are preserved. The recorded task ARN is updated after success.
+C<--dry-run> previews the update without changing the target or saving
+the ARN. Use plan and apply to reconcile changes to the schedule itself.
 
 =head3 version              
 
@@ -1177,7 +1181,7 @@ deleted.
 Individual delete commands remove only the selected workload, even if
 it is the last task in the configuration. Shared resources remain until
 C<destroy>. IAM roles and policies are not rebuilt during deletion;
-review them separately using C<update-policy> if appropriate.
+review them separately using C<--no-cache plan> if appropriate.
 
 =item *
 
@@ -1230,7 +1234,7 @@ Register-task uses previously generated JSON; it does not read edited
 YAML to regenerate it. Explicit registration is useful to refresh
 the recorded image baseline or create a new revision on demand.
 Run-task and deploy-service compare the recorded image digest with
-the image carrying the latest ECR tag and may require explicit registration
+the configured ECR image and may require explicit registration
 or a deliberate force override. Force only bypasses that check; it
 does not pin or change the image.
 
@@ -1316,11 +1320,12 @@ task.
 
 =head2 Policy Management
 
-Plan reports differences in generated inline policies; apply and
-update-policy can replace the managed policies. Changes to the same
+Plan reports differences in generated inline policies; apply can
+replace the managed policies. Changes to the same
 inline policies outside App::FargateStack may be overwritten. If no
-task policy is required, the implementation skips policy creation;
-review previously granted permissions when removing all resources.
+task policy is required, plan reports removal of the obsolete inline
+policy and apply deletes it. Other policies attached to the role are
+not affected.
 
 The check-permissions command is advisory. It probes selected read
 permissions and optionally simulates PassRole for named roles; it
@@ -2703,14 +2708,12 @@ actually running in an ECS container.
 The framework normally registers a tagged ECR image reference, not
 a digest-pinned reference. The recorded digest is bookkeeping used
 by the image-alignment check, not a guarantee of the image ECS pulls.
-The current check looks up the ECR C<latest> tag even when the task
-names another tag. It is most meaningful for deployments using
-C<latest>; do not treat it as verification of arbitrary tag or digest
-references.
+The check resolves the configured ECR tag (default C<latest>) or
+digest, rather than assuming all tasks use the latest tag.
 
 If C<run-task> or C<deploy-service> reports that the recorded image
-does not match the latest ECR image, review the discrepancy before
-using C<--force>. For an updated image under the same C<latest> tag,
+does not match the configured ECR image, review the discrepancy before
+using C<--force>. For an updated image under the same tag,
 refresh the baseline by registering a task definition:
 
  app-fargatestack -c job.yml plan
@@ -2743,8 +2746,7 @@ intended registered revision. Registering a task also updates its
 existing scheduled target. Review the appropriate deployment workflow
 before making changes.
 
-Use versioned images where practical, but note the current
-C<latest>-based alignment-check limitation described above.
+Use versioned images where practical.
 
 =head1 ROADMAP
 

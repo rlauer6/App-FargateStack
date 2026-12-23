@@ -107,7 +107,24 @@ sub create_policy {
   };
 
   if ( !$role_policy ) {
-    $self->log_info( 'iam: policy: [%s] ... not required...skipping', $policy_name );
+    if ( !$policy ) {
+      $self->log_info( 'iam: policy: [%s] ... not required...skipping', $policy_name );
+      return;
+    }
+
+    $self->log_warn( 'iam: policy: [%s] no longer required and will be deleted...%s', $policy_name, $dryrun );
+    $self->inc_required_resources( 'iam:policy' => [$policy_name] );
+
+    return
+      if $dryrun;
+
+    $iam->delete_role_policy( $role_name, $policy_name );
+    $iam->check_result(
+      message => 'ERROR: could not delete role policy [%s]',
+      params  => [$policy_name],
+      regexp  => qr/\bNoSuchEntity\b/xsmi
+    );
+
     return;
   }
 

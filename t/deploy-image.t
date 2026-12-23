@@ -242,6 +242,8 @@ DOCKER
 
   sub new { return bless {}, shift; }
   sub get_version { return; }
+  sub get_dryrun { return 0; }
+  sub set_dryrun { return; }
   sub command { return 'deploy-image'; }
   sub get_config { return; }
   sub get_history { return 1; }
@@ -269,7 +271,7 @@ subtest 'configuration-independent command' => sub {
   local *Local::Dispatch::run = sub { return 0; };
 
   is( App::FargateStack->main, 0, 'dispatcher configured' );
-  is_deeply $commands->{'deploy-image'}->[2], { skip_init => 1, skip_config => 1, skip_history => 1 }, 'no stack initialization, config or history';
+  is_deeply $commands->{'deploy-image'}->[2], { dryrun => 1, skip_init => 1, skip_config => 1, skip_history => 1 }, 'no stack initialization, config or history';
   is $commands->{'deploy-image'}->[0], App::FargateStack->can('cmd_deploy_image'), 'command dispatched to image role';
 
   local $ENV{AWS_REGION} = 'us-west-2';

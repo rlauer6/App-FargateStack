@@ -75,6 +75,7 @@ sub respond {
   sub get_cache { return 0; }
   sub create_default { return $role_name; }
   sub create_fargate_policy { return shift->{policy}; }
+  sub create_fargate_task_policy { return shift->{policy}; }
   sub log_trace { return; }
   sub log_info { return; }
   sub log_warn { return; }
@@ -249,6 +250,39 @@ sub respond {
     eval { App::FargateStack::Builder::IAM::create_policy( $builder, $iam, 'ecs' ); };
     like $EVAL_ERROR, qr/AccessDenied/sm, 'builder rejects denied policy lookup';
     is scalar @calls, $before + 1, 'denied lookup cannot write policy';
+  };
+
+  subtest 'obsolete task policy' => sub {
+    my $builder = Local::IAMBuilder->new( $iam, q{} );
+    $builder->{config}->{task_role} = { name => $role_name, policy_name => $policy_name };
+
+    $response{GetRolePolicy} = { PolicyDocument => $document };
+    my $before = scalar @calls;
+
+    App::FargateStack::Builder::IAM::create_policy( $builder, $iam, 'task' );
+
+    is scalar @calls, $before + 1, 'plan does not remove obsolete policy';
+
+    $builder->{dryrun} = 0;
+    App::FargateStack::Builder::IAM::create_policy( $builder, $iam, 'task' );
+
+    is_deeply $calls[-1], [ DeleteRolePolicy => { RoleName => $role_name, PolicyName => $policy_name } ],
+      'apply deletes only the configured inline policy';
+
+    $response{GetRolePolicy} = "API ERROR(404): GetRolePolicy\nCode: NoSuchEntity\n";
+    $before = scalar @calls;
+
+    App::FargateStack::Builder::IAM::create_policy( $builder, $iam, 'task' );
+
+    is scalar @calls, $before + 1, 'absent policy does not need deletion';
+
+    $response{GetRolePolicy} = "API ERROR(403): GetRolePolicy\nCode: AccessDenied\n";
+    $before = scalar @calls;
+
+    eval { App::FargateStack::Builder::IAM::create_policy( $builder, $iam, 'task' ); };
+
+    like $EVAL_ERROR, qr/AccessDenied/xsm, 'discovery failure propagated';
+    is scalar @calls, $before + 1, 'no delete after discovery failure';
   };
 
   subtest 'PassRole simulation' => sub {

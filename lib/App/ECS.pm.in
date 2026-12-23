@@ -67,12 +67,13 @@ sub delete_service {
   my ( $self, $cluster_name, $service_name, $force ) = @_;
 
   $cluster_name //= $self->get_cluster_name;
-  $force //= 1;
+  $force        //= 1;
 
   croak 'usage: delete_service(cluster-name, service-name)'
     if !$cluster_name || !$service_name;
 
-  return $self->_request( 'DeleteService', { cluster => $cluster_name, service => $service_name, force => $force ? JSON::true : JSON::false } );
+  return $self->_request( 'DeleteService',
+    { cluster => $cluster_name, service => $service_name, force => $force ? JSON::true : JSON::false } );
 }
 
 ########################################################################
@@ -258,7 +259,8 @@ sub list_task_definitions {
 ########################################################################
   my ( $self, $family_prefix, $query, $status ) = @_;
 
-  return $self->_request( 'ListTaskDefinitions', { $family_prefix ? ( familyPrefix => $family_prefix ) : (), $status ? ( status => $status ) : () }, $query );
+  return $self->_request( 'ListTaskDefinitions',
+    { $family_prefix ? ( familyPrefix => $family_prefix ) : (), $status ? ( status => $status ) : () }, $query );
 }
 
 ########################################################################

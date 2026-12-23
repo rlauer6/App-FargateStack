@@ -38,6 +38,16 @@ sub init {
 
   my $cmd_options = reftype($cmd_spec) eq 'ARRAY' ? $cmd_spec->[2] // {} : {};
 
+  my $dryrun = $self->get_dryrun;
+
+  croak sprintf 'ERROR: --dry-run is not supported by %s%s', $command, $command eq 'apply' ? '; use plan instead' : $EMPTY
+    if $dryrun && !$cmd_options->{dryrun};
+
+  $dryrun = $TRUE
+    if $command eq 'plan';
+
+  $self->set_dryrun( $dryrun ? '(dryrun)' : $EMPTY );
+
   if ( $self->get_history && !$cmd_options->{skip_history} ) {
     $self->fetch_option_defaults;
   }
@@ -55,11 +65,11 @@ sub init {
 
   $self->_init_defaults($config);
 
+  $self->_init_account
+    if !$skip_config;
+
   return
     if $skip_init;
-
-  my $dryrun = $self->get_dryrun;
-  $self->set_dryrun( $dryrun ? '(dryrun)' : $EMPTY );
 
   log_die( $self, 'ERROR: when applying changes --no-update is not allowed' )
     if !$dryrun && !$self->get_update && $command eq 'apply';
@@ -68,8 +78,6 @@ sub init {
 
   $self->log_info( '%s %s (c) Copyright 2025 TBC Development Group, LLC', ref $self, $VERSION );
   $self->section_break;
-
-  $self->_init_account;
 
   my $vpc_id = $config->{vpc_id};
 
@@ -276,20 +284,23 @@ sub _init_account {
 
   my $config = $self->get_config;
 
-  if ( $config->{account} && $self->get_cache ) {
-    $self->log_info( 'init-account: reading account value from config...%s', $self->get_cache );
-    $self->set_account( $config->{account} );
-    return;
-  }
-
   my $sts = $self->fetch_sts();
 
   $self->log_info('init-account: determining AWS account value...');
 
   my $result = $sts->get_caller_identity;
-  $sts->check_result( message => 'ERROR: could not determine account for profile:[%s]', $self->get_profile );
+  $sts->check_result( message => 'ERROR: could not determine account for profile:[%s]', params => [ $self->get_profile ] );
 
-  $config->{account} = $result->{Account};
+  my $account = $result->{Account};
+
+  croak 'ERROR: STS did not return an AWS account'
+    if !$account;
+
+  croak sprintf 'ERROR: configured AWS account [%s] does not match caller account [%s] for profile [%s]',
+    $config->{account}, $account, $self->get_profile
+    if $config->{account} && $config->{account} ne $account;
+
+  $config->{account} = $account;
   $self->log_info( 'init-account: AWS account: [%s]...', $config->{account} );
 
   $self->set_account( $config->{account} );

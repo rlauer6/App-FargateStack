@@ -19,7 +19,7 @@ sub check_fargate_env {
   push @rows, check( $self, \&check_credentials );
   push @rows, check( $self, \&check_service_linked_roles );
   push @rows, check( $self, \&check_vpc_and_subnets, \%network );
-  push @rows, check( $self, \&check_egress, \%network );
+  push @rows, check( $self, \&check_egress,          \%network );
   push @rows, check( $self, \&check_ecs_permissions );
   push @rows, check( $self, \&check_elbv2_permissions );
   push @rows, check( $self, \&check_logs_permissions );
@@ -27,8 +27,8 @@ sub check_fargate_env {
   push @rows, check( $self, \&check_events_permissions );
   push @rows, check( $self, \&check_passrole );
 
-  if ( $self->get_dns )     { push @rows, check_route53($self); }
-  if ( $self->get_https )   { push @rows, check_acm($self); }
+  if ( $self->get_dns )           { push @rows, check_route53($self); }
+  if ( $self->get_https )         { push @rows, check_acm($self); }
   if ( $self->get_check_secrets ) { push @rows, check_secrets_hint( $self, \%network ); }
 
   my $exit = render_table( $self, \@rows );
@@ -90,7 +90,7 @@ sub try_aws {
   my ($code_ref) = @_;
 
   my $out;
-  my $ok = eval { $out = $code_ref->(); 1; };
+  my $ok  = eval { $out = $code_ref->(); 1; };
   my $err = $EVAL_ERROR;
 
   return ( 0, undef, $err || 'AWS request returned no result' )
@@ -289,9 +289,7 @@ sub check_egress {
 
   my $ec2 = new_client( $opt, 'EC2' );
 
-  my ( $ok_nat, $nat ) = try_aws(
-    sub { return $ec2->describe_nat_gateways( state => 'available', query => 'NatGateways' ); }
-  );
+  my ( $ok_nat, $nat ) = try_aws( sub { return $ec2->describe_nat_gateways( state => 'available', query => 'NatGateways' ); } );
 
   my ( $ok_ep, $eps ) = try_aws( sub { return $ec2->describe_vpc_endpoints('VpcEndpoints'); } );
 
@@ -303,7 +301,7 @@ sub check_egress {
     $endpoints{ $endpoint->{VpcId} }->{ $endpoint->{ServiceName} } = 1;
   }
 
-  $network->{nat} = \%nat;
+  $network->{nat}       = \%nat;
   $network->{endpoints} = \%endpoints;
 
   my @services = qw(ecr.api ecr.dkr logs s3);
@@ -312,7 +310,7 @@ sub check_egress {
 
   my @required = map { sprintf 'com.amazonaws.%s.%s', $opt->get_region, $_ } @services;
 
-  foreach my $vpc (@{$candidates}) {
+  foreach my $vpc ( @{$candidates} ) {
     if ( $nat{$vpc} ) {
       return row_ok( 'Egress', "NAT available in $vpc; verify subnet routes" );
     }
@@ -433,8 +431,8 @@ sub check_secrets_hint {
   my ( $opt, $network ) = @_;
 
   # Only assess network prerequisites, never fetch secret values.
-  my $svc = sprintf 'com.amazonaws.%s.secretsmanager', $opt->get_region;
-  my $nat = $network->{nat} // {};
+  my $svc       = sprintf 'com.amazonaws.%s.secretsmanager', $opt->get_region;
+  my $nat       = $network->{nat}       // {};
   my $endpoints = $network->{endpoints} // {};
 
   foreach my $vpc ( @{ $network->{candidates} // [] } ) {
@@ -489,7 +487,10 @@ sub check_passrole {
 
   foreach my $svc (@services) {
     my $result = eval { _simulate_passrole_once( $iam, $policy_source_arn, $role_arns, $svc ) };
-    if ( $EVAL_ERROR || ref $result ne 'ARRAY' || @{$result} != @{$role_arns} || any { !defined $_ || !/\A(?:allowed|explicitDeny|implicitDeny)\z/xsm } @{$result} ) {
+    if ( $EVAL_ERROR
+      || ref $result ne 'ARRAY'
+      || @{$result} != @{$role_arns}
+      || any { !defined $_ || !/\A(?:allowed|explicitDeny|implicitDeny)\z/xsm } @{$result} ) {
       # If org blocks simulation, warn rather than fail
       return row_warn( 'iam:PassRole', 'Simulation unavailable or incomplete; verify PassRole manually' );
     }
@@ -580,9 +581,9 @@ sub _gate {
 
   my $result = 'YES';
 
-  foreach my $check (@{$need}) {
+  foreach my $check ( @{$need} ) {
     my $status = $caps->{$check} // 'WARN';
-    next if $status eq 'PASS';
+    next        if $status eq 'PASS';
     return 'NO' if $status eq 'FAIL';
 
     $result = 'MAYBE';

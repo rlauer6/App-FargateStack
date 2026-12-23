@@ -6,12 +6,18 @@ use warnings;
 use App::ECR;
 use English qw(-no_match_vars);
 use JSON;
+use List::Util qw(any);
 use Test::More;
 
 my $latest = {
   imageDigest   => 'sha256:latest',
-  imageTags     => [qw(v2 latest)],
+  imageTags     => [qw(v3 latest)],
   imagePushedAt => 1700000000.125,
+};
+
+my $versioned = {
+  imageDigest => 'sha256:versioned',
+  imageTags   => [qw(v2 1.2.3)],
 };
 
 my $images = {
@@ -20,6 +26,7 @@ my $images = {
     { imageDigest => 'sha256:null',  imageTags => undef },
     { imageDigest => 'sha256:empty', imageTags => [] },
     { imageDigest => 'sha256:other', imageTags => [qw(v1 latest-dev)] },
+    $versioned,
     $latest,
   ],
 };
@@ -56,6 +63,20 @@ my $response = $images;
 
     die $error
       if $error;
+
+    if ( $parameters->{imageIds} && ref $response eq 'HASH' ) {
+      my ($id) = @{ $parameters->{imageIds} };
+
+      my @matches = grep {
+        my $image = $_;
+
+        exists $id->{imageTag}
+          ? any { $_ eq $id->{imageTag} } @{ $image->{imageTags} // [] }
+          : ( $image->{imageDigest} // q{} ) eq $id->{imageDigest}
+      } @{ $response->{imageDetails} };
+
+      return { imageDetails => \@matches };
+    }
 
     return $response;
   };
@@ -113,27 +134,49 @@ my $response = $images;
     is_deeply $credentials[-1], { profile => 'environment-profile', region => 'us-east-1' }, 'environment profile';
   };
 
-  subtest 'latest image selection' => sub {
+  subtest 'configured image selection' => sub {
     my @result = $ecr->get_latest_image('123456789012.dkr.ecr.us-west-2.amazonaws.com/test:latest');
-    is_deeply \@result, [$latest], 'exact latest tag, ignoring absent, null and empty tags';
-    is_deeply $calls[-1], [ DescribeImages => { repositoryName => 'test' } ], 'strip registry and tag';
-    is_deeply decode_json( $ecr->get_last_result ), [$latest], 'filtered JSON result';
+
+    is_deeply \@result, [$latest], 'explicit latest tag';
+    is_deeply $calls[-1], [ DescribeImages => { repositoryName => 'test', imageIds => [ { imageTag => 'latest' } ] } ],
+      'strip registry and request tag';
+    is_deeply decode_json( $ecr->get_last_result ), [$latest], 'JSON result';
+
+    is $clients[-1]->{use_paginator}, 0, 'single image lookup does not paginate';
 
     @result = $ecr->get_latest_image('123456789012.dkr.ecr.us-west-2.amazonaws.com/team/web:v2');
-    is_deeply \@result, [$latest], 'latest selection retains existing tag semantics';
-    is_deeply $calls[-1], [ DescribeImages => { repositoryName => 'team/web' } ], 'preserve repository namespace';
+
+    is_deeply \@result, [$versioned], 'configured tag differs from latest';
+    is_deeply $calls[-1], [ DescribeImages => { repositoryName => 'team/web', imageIds => [ { imageTag => 'v2' } ] } ],
+      'preserve repository namespace and tag';
+
+    @result = $ecr->get_latest_image('test:1.2.3');
+
+    is_deeply \@result, [$versioned], 'versioned shorthand';
+    is_deeply $calls[-1], [ DescribeImages => { repositoryName => 'test', imageIds => [ { imageTag => '1.2.3' } ] } ],
+      'request versioned tag';
 
     is scalar $ecr->get_latest_image('team/web'), 1, 'scalar context returns match count';
-    is_deeply $calls[-1], [ DescribeImages => { repositoryName => 'team/web' } ], 'unqualified repository namespace';
+    is_deeply $calls[-1], [ DescribeImages => { repositoryName => 'team/web', imageIds => [ { imageTag => 'latest' } ] } ],
+      'default to latest';
 
-    $response = { imageDetails => [ { imageTags => ['old'] } ] };
-    @result = $ecr->get_latest_image('test');
-    is_deeply \@result, [], 'no latest tag';
+    @result = $ecr->get_latest_image('123456789012.dkr.ecr.us-west-2.amazonaws.com/team/web@sha256:versioned');
+
+    is_deeply \@result, [$versioned], 'digest reference';
+    is_deeply $calls[-1],
+      [ DescribeImages => { repositoryName => 'team/web', imageIds => [ { imageDigest => 'sha256:versioned' } ] } ],
+      'request digest rather than tag';
+
+    @result = $ecr->get_latest_image('test:missing');
+
+    is_deeply \@result, [], 'missing tag does not fall back to latest';
     is $ecr->get_last_result, '[]', 'empty selection recorded';
     ok $ecr->check_result, 'empty selection is not an API error';
 
     $response = { imageDetails => [] };
+
     is scalar $ecr->get_latest_image('test'), 0, 'empty repository';
+
     $response = $images;
   };
 
@@ -165,8 +208,10 @@ my $response = $images;
 
     $response = $images;
     @warnings = ();
-    $ecr->validate_images('test');
-    is_deeply \@warnings, [], 'valid image produces no warning';
+    $ecr->validate_images('test:1.2.3');
+    is_deeply \@warnings, [], 'valid versioned image produces no warning';
+    is_deeply $calls[-1], [ DescribeImages => { repositoryName => 'test', imageIds => [ { imageTag => '1.2.3' } ] } ],
+      'validation checks configured tag';
 
     my $before = scalar @calls;
     ok !defined $ecr->describe_images( 'test', 'imageDetails[0]' ), 'unsupported query';

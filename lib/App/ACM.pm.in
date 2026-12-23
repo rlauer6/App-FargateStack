@@ -74,11 +74,9 @@ sub request_certificate {
 
   my $method = $validation_method // $self->get_validation_method // 'DNS';
 
-  return $self->_request(
-    'RequestCertificate',
+  return $self->_request( 'RequestCertificate',
     { DomainName => $domain, ValidationMethod => $method, $tags ? ( Tags => $tags ) : () },
-    'CertificateArn',
-  );
+    'CertificateArn', );
 }
 
 1;

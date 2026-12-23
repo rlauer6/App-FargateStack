@@ -4,8 +4,6 @@ use strict;
 use warnings;
 
 use Amazon::API::ECR;
-use JSON;
-use List::Util qw(any);
 
 use parent qw(App::Command);
 
@@ -79,27 +77,28 @@ sub describe_tagged_image {
 ########################################################################
 sub get_latest_image {
 ########################################################################
-  my ( $self, $repository_name ) = @_;
+  my ( $self, $image ) = @_;
 
   # Strip the private ECR registry host, not the repository namespace.
-  $repository_name =~ s{\A\d{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?/}{}xsm;
-  ($repository_name) = split /:/xsm, $repository_name;
+  $image =~ s{\A\d{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?/}{}xsm;
 
-  my $images = $self->describe_images( $repository_name, 'imageDetails' );
+  my ( $repository_name, $digest ) = split /@/xsm, $image, 2;
 
-  my @latest;
+  if ( defined $digest ) {
+    ($repository_name) = split /:/xsm, $repository_name, 2;
 
-  return @latest
-    if !defined $images;
+    my $images
+      = $self->_request( 'DescribeImages', { repositoryName => $repository_name, imageIds => [ { imageDigest => $digest } ] },
+      'imageDetails', 0 );
 
-  @latest = grep {
-    any { $_ eq 'latest' }
-      @{ $_->{imageTags} // [] }
-  } @{$images};
+    return @{ $images // [] };
+  }
 
-  $self->set_last_result( JSON->new->utf8->encode( \@latest ) );
+  my ( $repository, $tag ) = split /:/xsm, $image, 2;
 
-  return @latest;
+  my $images = $self->describe_tagged_image( $repository, $tag // 'latest' );
+
+  return @{ $images // [] };
 }
 
 ########################################################################

@@ -67,9 +67,9 @@ sub build_certificate {
 
   # Persist the ARN before waiting for validation.
   my $previous = $config->{certificate}->{arn};
-  $config->{certificate}->{arn} = $arn;
+  $config->{certificate}->{arn}           = $arn;
   $tasks->{$task_name}->{certificate_arn} = $arn;
-  $config->{certificate_arn} = $arn
+  $config->{certificate_arn}              = $arn
     if exists $config->{certificate_arn};
 
   $self->update_config

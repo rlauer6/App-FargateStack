@@ -1,4 +1,49 @@
 Wed Dec 23 2026
+	[1.1.1-29]:
+
+	[code]:
+	* lib/App/ECR.pm.in
+	(get_latest_image)
+	- resolve configured image tag or digest
+	* lib/App/FargateStack.pm.in
+	(get_latest_image)
+	- preserve configured image reference
+	(check_latest_image, cmd_deploy_service)
+	- clarify image alignment diagnostics
+	(cmd_update_policy, main)
+	- replace update-policy with --no-cache guidance
+	(main)
+	- opt commands in to dry-run support
+	- accept --dry-run alias
+	(cmd_register_task_definition, cmd_update_target, get_latest_task_definition)
+	- update scheduled target to latest active task revision
+	* lib/App/FargateStack/Init.pm.in
+	(init)
+	- reject unsupported dry-run before initialization
+	(_init_account)
+	- verify configured account against live STS identity
+	* lib/App/FargateStack/Builder/IAM.pm.in
+	(create_policy)
+	- remove obsolete inline policy
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(register_task_definition)
+	- refresh digest when registering a new revision
+
+	[tests]:
+	* t/ecr.t: test tag and digest lookups
+	* t/image-alignment.t: new
+	* t/update-policy.t: new
+	* t/init-safety.t: new
+	* t/update-target.t: new
+	* t/deploy-image.t, t/scheduled-task.t: update initialization mocks
+	* t/iam.t: test obsolete policy removal
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document tag-aware image alignment
+	- deprecate update-policy
+	- document dry-run, account checks, policy removal and target updates
+
 	[1.1.1-28d]:
 
 	[documentation]:

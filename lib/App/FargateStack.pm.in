@@ -598,13 +598,13 @@ sub check_latest_image {
   my $tasks = $self->common_args('tasks');
 
   my $latest_image   = $self->get_latest_image($task_name);
-  my $latest_digest  = $latest_image->{imageDigest};
+  my $latest_digest  = $latest_image->{imageDigest}         // $EMPTY;
   my $current_digest = $tasks->{$task_name}->{image_digest} // $EMPTY;
 
   if ( $current_digest && $current_digest ne $latest_digest ) {
-    $self->log_error('run-task: You are not running the latest image!');
+    $self->log_error('run-task: Recorded digest does not match the configured image!');
     $self->log_error( 'run-task: [%s] != [%s]', $latest_digest, $current_digest );
-    $self->log_error('run-task: run "app-FargateStack register-task" to align the latest image with your task');
+    $self->log_error('run-task: run "app-FargateStack register-task" to align the configured image with your task');
 
     log_die( $self, 'run-task: use --force to force service creation or align your task with new image' )
       if !$self->get_force;
@@ -686,7 +686,7 @@ sub cmd_deploy_service {
     $desired_count = $tasks->{$task_name}->{desired_count} // 1;
   }
 
-  $self->log_info('service: checking to see if task and latest image are aligned...');
+  $self->log_info('service: checking to see if task and configured image are aligned...');
 
   $self->check_latest_image($task_name);
 
@@ -806,7 +806,7 @@ sub get_latest_task_definition {
 
   my $ecs = $self->fetch_ecs;
 
-  my $task_definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns' );
+  my $task_definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns', 'ACTIVE' );
   $ecs->check_result( message => 'ERROR: could not list task definitions for [%s]', $task_name );
 
   my ($latest_task_definition) = sort {
@@ -942,13 +942,14 @@ sub cmd_register_task_definition {
 ########################################################################
   my ($self) = @_;
 
-  my ( $config, $tasks, $dryrun ) = $self->common_args(qw(config tasks dryrun));
+  return $self->cmd_update_target
+    if $self->get_skip_register;
+
+  my ( $tasks, $dryrun ) = $self->common_args(qw(tasks dryrun));
 
   my $task_name = $self->get_default_task_name;
 
-  my $action = $self->get_skip_register ? 'update-target' : 'register';
-
-  log_die( $self, 'usage: %s %s task-name', $action, $ENV{SCRIPT_NAME} )
+  log_die( $self, 'usage: %s register-task task-name', $ENV{SCRIPT_NAME} )
     if !$task_name;
 
   my $task_definition_file = sprintf 'taskdef-%s.json', $task_name;
@@ -962,30 +963,28 @@ sub cmd_register_task_definition {
 
   my $ecs = $self->fetch_ecs;
 
-  if ( !$self->get_skip_register ) {
-    $self->log_warn( 'register: registering task definition for: [%s]...%s', $task_name, $dryrun );
+  $self->log_warn( 'register: registering task definition for: [%s]...%s', $task_name, $dryrun );
 
-    if ( !$dryrun ) {
-      my $task_definition = $ecs->register_task_definition($task_definition_file);
-      $ecs->check_result( message => 'ERROR: register: could not register [%s]\n%s', $task_definition_file );
-      $self->log_trace( sub { return Dumper( [ task_definition => $task_definition ] ) } );
+  if ( !$dryrun ) {
+    my $task_definition = $ecs->register_task_definition($task_definition_file);
+    $ecs->check_result( message => 'ERROR: register: could not register [%s]\n%s', $task_definition_file );
+    $self->log_trace( sub { return Dumper( [ task_definition => $task_definition ] ) } );
 
-      $task_definition_arn = $task_definition->{taskDefinition}->{taskDefinitionArn};
+    $task_definition_arn = $task_definition->{taskDefinition}->{taskDefinitionArn};
 
-      log_die( $self, 'register: no taskDefinitionArn found? %s', Dumper( [ task_definition => $task_definition ] ) )
-        if !$task_definition_arn;
+    log_die( $self, 'register: no taskDefinitionArn found? %s', Dumper( [ task_definition => $task_definition ] ) )
+      if !$task_definition_arn;
 
-      $self->log_warn( 'register: registered...[%s]', $task_definition_arn );
+    $self->log_warn( 'register: registered...[%s]', $task_definition_arn );
 
-      $tasks->{$task_name}->{arn} = $task_definition_arn;
+    $tasks->{$task_name}->{arn} = $task_definition_arn;
 
-      my $latest_image = $self->get_latest_image($task_name);
+    my $latest_image = $self->get_latest_image($task_name);
 
-      $self->log_info( 'register: updating image digest: [%s]', $latest_image->{imageDigest} );
-      $tasks->{$task_name}->{image_digest} = $latest_image->{imageDigest};
+    $self->log_info( 'register: updating image digest: [%s]', $latest_image->{imageDigest} );
+    $tasks->{$task_name}->{image_digest} = $latest_image->{imageDigest};
 
-      $self->update_config;  # record new task definition arn
-    }
+    $self->update_config;  # record new task definition arn
   }
 
   ## - events -
@@ -999,15 +998,6 @@ sub cmd_register_task_definition {
     $event->check_result( message => 'ERROR: could not list targets for: [%s]', $rule_name );
 
     if ( $target && @{$target} ) {
-
-      # we only need to update the config if we skipped
-      # registration...this is to allow for updating an event target
-      # with a new task definition manually
-      if ( !$dryrun && $self->get_skip_register ) {
-        $config->{tasks}->{$task_name}->{arn} = $task_definition_arn;
-        $self->update_config;
-      }
-
       $self->create_event_target($task_name);
     }
   }
@@ -1024,9 +1014,7 @@ sub get_latest_image {
 
   my $ecr = $self->fetch_ecr;
 
-  my ($repo_name) = split /:/xsm, $tasks->{$task_name}->{image};
-
-  my ($latest) = $ecr->get_latest_image($repo_name);
+  my ($latest) = $ecr->get_latest_image( $tasks->{$task_name}->{image} );
 
   return $latest;
 }
@@ -1085,11 +1073,55 @@ sub cmd_apply {
 ########################################################################
 sub cmd_update_target {
 ########################################################################
-  my ( $self, @args ) = @_;
+  my ($self) = @_;
 
-  $self->set_skip_register($TRUE);
+  my ( $tasks, $dryrun ) = $self->common_args(qw(tasks dryrun));
 
-  return $self->cmd_register_task_definition(@args);
+  my ($task_name) = $self->get_args;
+  if ( !$task_name ) {
+    my @scheduled = grep { $tasks->{$_}->{type} eq 'task' && $tasks->{$_}->{schedule} } keys %{$tasks};
+    $task_name = $scheduled[0]
+      if @scheduled == 1;
+  }
+
+  my $task = $task_name ? $tasks->{$task_name} : undef;
+
+  croak 'ERROR: specify a configured scheduled task'
+    if !$task || $task->{type} ne 'task' || !$task->{schedule};
+
+  my $arn = $self->get_latest_task_definition($task_name);
+
+  croak sprintf 'ERROR: no active task definition for [%s]', $task_name
+    if !$arn;
+
+  my $event = $self->fetch_events;
+  $event->set_event_bus_name( $task->{event_bus_name} // 'default' );
+
+  my $rule_name = $self->create_default( 'rule-name', $task_name );
+  my $target_id = $self->create_default( 'rule-id',   $task_name );
+  my $target    = $event->target_exists( $rule_name, $target_id );
+
+  croak sprintf 'ERROR: no ECS target [%s] for rule [%s]; run plan and apply first', $target_id, $rule_name
+    if !$target || !$target->{EcsParameters};
+
+  $self->log_info( 'update-target: [%s] => [%s] %s', $task_name, $arn, $dryrun );
+
+  return $SUCCESS
+    if $dryrun;
+
+  if ( ( $target->{EcsParameters}->{TaskDefinitionArn} // $EMPTY ) ne $arn ) {
+    $target->{EcsParameters}->{TaskDefinitionArn} = $arn;
+
+    $event->put_targets( $rule_name, [$target] );
+    $event->check_result( message => 'ERROR: could not update target for [%s]', $rule_name );
+  }
+
+  if ( ( $task->{arn} // $EMPTY ) ne $arn ) {
+    $task->{arn} = $arn;
+    $self->update_config;
+  }
+
+  return $SUCCESS;
 }
 
 ########################################################################
@@ -1240,11 +1272,15 @@ sub cmd_disable_scheduled_task {
 ########################################################################
 sub cmd_update_policy {
 ########################################################################
-  my ( $self, @args ) = @_;
+  print {*STDERR} <<'END_OF_TEXT';
+update-policy is deprecated. No changes were applied.
+Use --no-cache with plan and apply instead:
 
-  $self->set_cache($FALSE);
+  app-fargatestack --no-cache --log-level trace plan
+  app-fargatestack --no-cache apply
+END_OF_TEXT
 
-  return $self->build(@args);
+  return $FAILURE;
 }
 
 ########################################################################
@@ -1337,10 +1373,8 @@ sub _select_teardown_task {
   my $tasks = $self->get_config->{tasks};
   my ($name) = $self->get_args;
 
-  my @matches = grep {
-    $tasks->{$_}->{type} =~ $type
-      && ( !defined $scheduled || !!$tasks->{$_}->{schedule} == $scheduled )
-  } keys %{$tasks};
+  my @matches = grep { $tasks->{$_}->{type} =~ $type && ( !defined $scheduled || !!$tasks->{$_}->{schedule} == $scheduled ) }
+    keys %{$tasks};
 
   if ( defined $name ) {
     croak sprintf 'ERROR: invalid task [%s] for %s', $name, $self->command
@@ -1633,7 +1667,7 @@ sub main {
     color!
     confirm-all!
     create-alb|C
-    dryrun|d
+    dryrun|dry-run|d
     dns!
     https!
     check-secrets!
@@ -1661,6 +1695,7 @@ sub main {
   );
 
   my %default_options = (
+    dryrun        => $FALSE,
     dns           => $TRUE,
     https         => $TRUE,
     check_secrets => $TRUE,
@@ -1679,45 +1714,47 @@ sub main {
   );
 
   my %commands = (
-    'add-scaling-policy'      => [ \&cmd_add_scaling_policy,   'error', { skip_init => $TRUE, skip_config => $FALSE } ],
-    'add-scheduled-action'    => [ \&cmd_add_scheduled_action, 'error', { skip_init => $TRUE, skip_config => $FALSE } ],
-    'check-permissions'       => [ \&cmd_check_permissions, 'info', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
-    'create-stack'            => [ \&cmd_create_stack,         'error', { skip_init => $TRUE, skip_config => $TRUE } ],
-    'delete-daemon'           => \&cmd_delete_daemon,
-    'delete-http-service'     => \&cmd_delete_http_service,
+    'add-scaling-policy'   => [ \&cmd_add_scaling_policy,   'error', { skip_init => $TRUE, skip_config => $FALSE } ],
+    'add-scheduled-action' => [ \&cmd_add_scheduled_action, 'error', { skip_init => $TRUE, skip_config => $FALSE } ],
+    'check-permissions'    =>
+      [ \&cmd_check_permissions, 'info', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
+    'create-stack'            => [ \&cmd_create_stack,              'error', { skip_init => $TRUE, skip_config => $TRUE } ],
+    'delete-daemon'           => [ \&cmd_delete_daemon,             'info',  { dryrun    => $TRUE } ],
+    'delete-http-service'     => [ \&cmd_delete_http_service,       'info',  { dryrun    => $TRUE } ],
     'delete-scaling-policy'   => [ \&cmd_delete_autoscaling_policy, 'error', { skip_init => $TRUE, skip_config => $FALSE } ],
-    'delete-schedule'         => \&cmd_delete_schedule,
-    'delete-scheduled-action' => [ \&cmd_delete_scheduled_action, 'error', { skip_init => $TRUE, skip_config => $FALSE } ],
-    'delete-service'          => [ \&cmd_remove_service, 'info' ],
-    'delete-task'             => \&cmd_delete_task,
-    'deploy-image'   => [ \&cmd_deploy_image,   'info', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
-    'deploy-service' => [ \&cmd_deploy_service, 'info' ],
-    'disable-scheduled-task' => \&cmd_disable_scheduled_task,
-    'enable-scheduled-task'  => \&cmd_enable_scheduled_task,
-    'list-tasks'             => [ \&cmd_list_tasks, 'error' ],
-    'list-zones'             => [ \&cmd_list_zones, 'error' ],
-    'register-task'          => \&cmd_register_task_definition,
-    'remove-service'         => [ \&cmd_remove_service, 'info' ],
-    'reset-history'          => [ \&cmd_reset_history,  'info', { skip_init => $TRUE, skip_config => $TRUE } ],
-    'run-task'               => \&cmd_run_task,
-    'start-service'          => [ \&cmd_start_stop_service, 'info' ],
-    'stop-service'           => [ \&cmd_start_stop_service, 'error', { skip_init => $TRUE, skip_config => $FALSE } ],
-    'stop-task'              => [ \&cmd_stop_task,          'error', { skip_init => $TRUE, skip_config => $FALSE } ],
-    'update-policy'          => \&cmd_update_policy,
-    'update-service'         => [ \&cmd_update_service, 'error', { skip_init => $TRUE } ],
-    'update-target'          => \&cmd_update_target,
-    apply                    => \&cmd_apply,
-    default                  => [ \&cmd_explain, 'error' ],
-    destroy                  => [ \&cmd_destroy, 'info' ],
-    help                     => [ \&help,        'error', { skip_init => $TRUE, skip_config => $TRUE } ],
-    logs                     => [ \&cmd_logs,    'error' ],
-    plan                     => \&cmd_plan,
-    redeploy                 => \&cmd_redeploy,
-    show                     => [ \&cmd_show,           'error', { skip_init => $TRUE, skip_config => $FALSE } ],
-    state                    => [ \&cmd_state,          'error', { skip_init => $TRUE, skip_config => $TRUE } ],
-    status                   => [ \&cmd_service_status, 'error' ],
-    tasks                    => [ \&cmd_tasks,          'error', { skip_init => $TRUE, skip_config => $FALSE } ],
-    version                  => [ \&cmd_version,        'error', { skip_init => $TRUE, skip_config => $TRUE } ],
+    'delete-schedule'         => [ \&cmd_delete_schedule,           'info',  { dryrun    => $TRUE } ],
+    'delete-scheduled-action' => [ \&cmd_delete_scheduled_action,   'error', { skip_init => $TRUE, skip_config => $FALSE } ],
+    'delete-service'          => [ \&cmd_remove_service,            'info',  { dryrun    => $TRUE } ],
+    'delete-task'             => [ \&cmd_delete_task,               'info',  { dryrun    => $TRUE } ],
+    'deploy-image'            =>
+      [ \&cmd_deploy_image, 'info', { dryrun => $TRUE, skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
+    'deploy-service'         => [ \&cmd_deploy_service,           'info', { dryrun => $TRUE } ],
+    'disable-scheduled-task' => [ \&cmd_disable_scheduled_task,   'info', { dryrun => $TRUE } ],
+    'enable-scheduled-task'  => [ \&cmd_enable_scheduled_task,    'info', { dryrun => $TRUE } ],
+    'list-tasks'             => [ \&cmd_list_tasks,               'error' ],
+    'list-zones'             => [ \&cmd_list_zones,               'error' ],
+    'register-task'          => [ \&cmd_register_task_definition, 'info', { dryrun    => $TRUE } ],
+    'remove-service'         => [ \&cmd_remove_service,           'info', { dryrun    => $TRUE } ],
+    'reset-history'          => [ \&cmd_reset_history,            'info', { skip_init => $TRUE, skip_config => $TRUE } ],
+    'run-task'               => [ \&cmd_run_task,                 'info', { dryrun    => $TRUE } ],
+    'start-service'          => [ \&cmd_start_stop_service,       'info' ],
+    'stop-service'           => [ \&cmd_start_stop_service,       'error', { skip_init => $TRUE, skip_config => $FALSE } ],
+    'stop-task'              => [ \&cmd_stop_task,                'error', { skip_init => $TRUE, skip_config => $FALSE } ],
+    'update-policy'  => [ \&cmd_update_policy,  'error', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
+    'update-service' => [ \&cmd_update_service, 'error', { skip_init => $TRUE } ],
+    'update-target'  => [ \&cmd_update_target,  'info',  { dryrun    => $TRUE } ],
+    apply            => \&cmd_apply,
+    default          => [ \&cmd_explain, 'error' ],
+    destroy          => [ \&cmd_destroy, 'info',  { dryrun    => $TRUE } ],
+    help             => [ \&help,        'error', { skip_init => $TRUE, skip_config => $TRUE } ],
+    logs             => [ \&cmd_logs,    'error' ],
+    plan             => [ \&cmd_plan,    'info', { dryrun => $TRUE } ],
+    redeploy         => \&cmd_redeploy,
+    show             => [ \&cmd_show,           'error', { skip_init => $TRUE, skip_config => $FALSE } ],
+    state            => [ \&cmd_state,          'error', { skip_init => $TRUE, skip_config => $TRUE } ],
+    status           => [ \&cmd_service_status, 'error' ],
+    tasks            => [ \&cmd_tasks,          'error', { skip_init => $TRUE, skip_config => $FALSE } ],
+    version          => [ \&cmd_version,        'error', { skip_init => $TRUE, skip_config => $TRUE } ],
   );
 
   my $fargate_stack = App::FargateStack->new(

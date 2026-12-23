@@ -35,6 +35,8 @@ sub register_task_definition {
     sort { $a->[1] <=> $b->[1] }
     map { [ $_, /:(\d+)$/ ? $1 : 0 ] } grep {m{/\Q$family\E:\d+\z}xsm} @{ $definitions // [] };
 
+  my $registered = $FALSE;
+
   if ( $self->taskdef_has_changed($task_name) || !@task_definitions ) {
     my $taskdef = @task_definitions ? $task_definitions[-1] : "arn:???/$task_name";
 
@@ -72,6 +74,7 @@ sub register_task_definition {
         if !$result;
 
       $tasks->{$task_name}->{arn} = $result->{taskDefinition}->{taskDefinitionArn};
+      $registered = $TRUE;
 
     }
   }
@@ -83,7 +86,7 @@ sub register_task_definition {
     $self->inc_existing_resources( task => [ $task_definitions[-1] ] );
   }
 
-  if ( !$tasks->{$task_name}->{image_digest} ) {
+  if ( $registered || !$tasks->{$task_name}->{image_digest} ) {
     # update image digest in configuration
     my $latest_image  = $self->get_latest_image($task_name);
     my $latest_digest = $latest_image->{imageDigest};
@@ -93,9 +96,8 @@ sub register_task_definition {
     }
     else {
       $self->log_warn( 'register-task-definition: updating image digest in config: [%s]', $latest_digest );
+      $tasks->{$task_name}->{image_digest} = $latest_digest;
     }
-
-    $tasks->{$task_name}->{image_digest} = $latest_digest;
   }
 
   return;

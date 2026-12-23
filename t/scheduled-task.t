@@ -27,6 +27,8 @@ use Test::More;
   sub get_history     { return 0; }
   sub get_cache       { return 0; }
   sub get_dryrun      { return 0; }
+  sub set_dryrun      { return; }
+  sub _init_account   { return; }
   sub set__var_pool   { return; }
   sub commands        { return shift->{commands}; }
   sub command         { return 'show'; }
