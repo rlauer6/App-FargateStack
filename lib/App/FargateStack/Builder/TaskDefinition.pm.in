@@ -243,6 +243,20 @@ sub create_taskdef_files {
     my $secrets = $self->add_secrets($task) // [];
     push @resolved_secrets, @{$secrets};
 
+    # A planned filesystem has no ID until apply. Do not emit an invalid
+    # task definition or lose this task's resolved secrets.
+    if ( $task->{efs}
+      && !$task->{efs}->{id}
+      && $config->{efs}
+      && !$config->{efs}->{id}
+      && $self->get_dryrun ) {
+      my $status = $self->get_taskdef_status // {};
+      $status->{$task_name} = $FALSE;
+      $self->set_taskdef_status($status);
+      $self->log_info( 'task: [%s] task definition deferred until EFS is provisioned', $task_name );
+      next;
+    }
+
     # -- efs mounts --
     my ( $volumes, $mount_points ) = $self->add_volumes($task);
 

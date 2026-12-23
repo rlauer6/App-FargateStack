@@ -62,6 +62,9 @@ sub respond {
   sub fetch_secrets { return shift->{secrets_manager}; }
   sub get_cache { return shift->{cache}; }
   sub get_config { return shift->{config}; }
+  sub get_dryrun { return shift->{dryrun} // 0; }
+  sub get_taskdef_status { return shift->{taskdef_status}; }
+  sub set_taskdef_status { $_[0]->{taskdef_status} = $_[1]; return; }
   sub get_secrets { return shift->{secrets}; }
   sub common_args {
     my ( $self, @keys ) = @_;
@@ -122,6 +125,11 @@ sub respond {
 
   local *Amazon::API::EFS::DescribeFileSystems = sub { return respond( 'DescribeFileSystems', $_[1] ); };
   local *Amazon::API::EFS::DescribeMountTargets = sub { return respond( 'DescribeMountTargets', $_[1] ); };
+  local *Amazon::API::EFS::CreateFileSystem = sub { return respond( 'CreateFileSystem', $_[1] ); };
+  local *Amazon::API::EFS::CreateMountTarget = sub { return respond( 'CreateMountTarget', $_[1] ); };
+  local *Amazon::API::EFS::DescribeMountTargetSecurityGroups = sub { return respond( 'DescribeMountTargetSecurityGroups', $_[1] ); };
+  local *Amazon::API::EFS::DeleteMountTarget = sub { push @calls, [ DeleteMountTarget => $_[1] ]; return; };
+  local *Amazon::API::EFS::DeleteFileSystem = sub { push @calls, [ DeleteFileSystem => $_[1] ]; return; };
   local *Amazon::API::SecretsManager::ListSecrets = sub { return respond( 'ListSecrets', $_[1] ); };
   local *App::EFS::execute = sub { die 'unexpected AWS CLI invocation'; };
   local *App::SecretsManager::execute = sub { die 'unexpected AWS CLI invocation'; };
@@ -166,6 +174,33 @@ sub respond {
     $response{DescribeMountTargets} = $targets;
   };
 
+  subtest 'native EFS provisioning requests' => sub {
+    is_deeply $efs->describe_file_system_by_token('token'), $systems->{FileSystems}, 'describe by creation token';
+    is_deeply $calls[-1], [ DescribeFileSystems => { CreationToken => 'token' } ], 'native creation token';
+
+    $response{CreateFileSystem} = $systems->{FileSystems}->[0];
+    my $params = { CreationToken => 'token', Encrypted => JSON::true };
+    is_deeply $efs->create_file_system($params), $response{CreateFileSystem}, 'create filesystem response';
+    is_deeply $calls[-1], [ CreateFileSystem => $params ], 'native create filesystem request';
+
+    $response{CreateMountTarget} = { MountTargetId => 'mt-test' };
+    is_deeply $efs->create_mount_target( $fs_id, 'subnet-test', 'sg-test' ), $response{CreateMountTarget},
+      'create mount target response';
+    is_deeply $calls[-1], [ CreateMountTarget => {
+      FileSystemId => $fs_id, SubnetId => 'subnet-test', SecurityGroups => ['sg-test'],
+    } ], 'native mount target request';
+
+    $response{DescribeMountTargetSecurityGroups} = { SecurityGroups => ['sg-test'] };
+    is_deeply $efs->describe_mount_target_security_groups('mt-test'), ['sg-test'], 'mount target security groups';
+    is_deeply $calls[-1], [ DescribeMountTargetSecurityGroups => { MountTargetId => 'mt-test' } ],
+      'native mount target group request';
+
+    is_deeply $efs->delete_mount_target('mt-test'), {}, 'empty delete mount target response accepted';
+    is_deeply $calls[-1], [ DeleteMountTarget => { MountTargetId => 'mt-test' } ], 'native delete target';
+    is_deeply $efs->delete_file_system($fs_id), {}, 'empty delete filesystem response accepted';
+    is_deeply $calls[-1], [ DeleteFileSystem => { FileSystemId => $fs_id } ], 'native delete filesystem';
+  };
+
   subtest 'EFS volume configuration' => sub {
     my $task = { efs => { id => $fs_id, path => '/data', mount_point => '/mnt/example', readonly => 1 } };
     my ( $volumes, $mounts ) = App::FargateStack::Builder::EFS::add_volumes( $builder, $task );
@@ -193,6 +228,19 @@ sub respond {
     eval { App::FargateStack::Builder::EFS::add_volumes( $builder, $task ); };
     like $EVAL_ERROR, qr/simulated EFS permission failure/sm, 'API error propagated';
     $response{DescribeFileSystems} = $systems;
+  };
+
+  subtest 'managed filesystem volume' => sub {
+    $builder->{config} = { efs => { id => $fs_id } };
+
+    my $task = { efs => { mount_point => '/mnt/site', readonly => 1 } };
+    my ( $volumes, $mounts ) = App::FargateStack::Builder::EFS::add_volumes( $builder, $task );
+
+    is $volumes->[0]->{efsVolumeConfiguration}->{fileSystemId}, $fs_id, 'root filesystem ID inherited';
+    is $mounts->[0]->{containerPath}, '/mnt/site', 'task mount path preserved';
+    ok $mounts->[0]->{readOnly}, 'task read-only mount preserved';
+    ok !exists $task->{efs}->{id}, 'inheritance does not copy resource ID to task';
+    is $builder->{config}->{efs}->{arn}, $fs_arn, 'ARN stored with managed filesystem';
   };
 
   subtest 'native secret lookup' => sub {
@@ -291,6 +339,22 @@ sub respond {
       [$statement], 'execution policy includes distinct ARNs across all tasks';
     is_deeply App::FargateStack::Builder::IAM::create_fargate_task_policy($builder)->{Statement},
       [$statement], 'task policy includes same distinct ARNs';
+
+    $builder->{config}->{efs} = { name => 'site-data' };
+    $builder->{config}->{tasks}->{web}->{efs} = { mount_point => '/mnt/site' };
+    $builder->{dryrun} = 1;
+
+    delete $definitions->{web};
+    App::FargateStack::Builder::TaskDefinition::create_taskdef_files($builder);
+
+    ok !exists $definitions->{web}, 'plan defers definition without real EFS ID';
+    ok !$builder->get_taskdef_status->{web}, 'deferred definition marked for registration';
+    is_deeply App::FargateStack::Builder::IAM::create_fargate_policy($builder)->{Statement},
+      [$statement], 'deferred task still contributes secret permissions';
+
+    delete $builder->{config}->{efs};
+    delete $builder->{config}->{tasks}->{web}->{efs};
+    $builder->{dryrun} = 0;
 
     delete $builder->{config}->{tasks}->{worker}->{secrets};
     App::FargateStack::Builder::TaskDefinition::create_taskdef_files($builder);

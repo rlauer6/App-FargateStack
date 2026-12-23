@@ -89,26 +89,27 @@ sub _teardown_inventory {
     _teardown_record( 'EFS filesystem', $id, 'Retained', 'Not deleted by teardown' );
   }
 
-  my $bucket = $config->{bucket} // {};
+  my $bucket        = $config->{bucket} // {};
   my $retain_bucket = retain_resource( $bucket, $TRUE );
 
   _teardown_record(
-    'S3 bucket', $bucket->{name} // $bucket->{arn},
-    $retain_bucket ? 'Retained' : $scope,
+    'S3 bucket',
+    $bucket->{name} // $bucket->{arn},
+    $retain_bucket ? 'Retained'          : $scope,
     $retain_bucket ? 'Retention enabled' : $reason
   );
 
-  my $queue = $config->{queue} // {};
-  my $dlq   = $config->{dlq}   // {};
-  my $retain = retain_resource( $queue, $TRUE );
-  my $queue_status = $retain ? 'Retained' : $scope;
+  my $queue        = $config->{queue} // {};
+  my $dlq          = $config->{dlq}   // {};
+  my $retain       = retain_resource( $queue, $TRUE );
+  my $queue_status = $retain ? 'Retained'          : $scope;
   my $queue_reason = $retain ? 'Retention enabled' : $reason;
-  my $dlq_name = $dlq->{name};
+  my $dlq_name     = $dlq->{name};
   $dlq_name //= sprintf '%s-dlq', $queue->{name}
     if $queue->{name} && exists $queue->{max_receive_count};
 
-  _teardown_record( 'SQS queue', $queue->{name} // $queue->{arn}, $queue_status, $queue_reason );
-  _teardown_record( 'SQS dead-letter queue', $dlq_name // $dlq->{arn}, $queue_status, $queue_reason );
+  _teardown_record( 'SQS queue',             $queue->{name} // $queue->{arn}, $queue_status, $queue_reason );
+  _teardown_record( 'SQS dead-letter queue', $dlq_name      // $dlq->{arn},   $queue_status, $queue_reason );
 
   my $alb = $config->{alb} // {};
   my $waf = $alb->{waf}    // {};
@@ -150,6 +151,16 @@ sub _teardown_inventory {
     }
 
     _teardown_record( 'EFS filesystem', ( $task->{efs} // {} )->{id}, 'Retained', 'Not deleted by teardown' );
+  }
+
+  if ( my $efs = $config->{efs} ) {
+    my $retain = retain_resource( $efs, $TRUE );
+    _teardown_record(
+      'EFS filesystem',
+      $efs->{id} // $efs->{name},
+      $retain ? 'Retained'          : $scope,
+      $retain ? 'Retention enabled' : $reason
+    );
   }
 
   my $http_status = $http ? 'Remaining'              : 'Retained';
@@ -263,6 +274,13 @@ sub build {
   $self->benchmark('log-groups');
   $self->section_break;
 
+  # -- EFS --
+  if ( $config->{efs} ) {
+    $self->build_efs;
+    $self->benchmark('efs');
+    $self->section_break;
+  }
+
   # -- task definitions --
   $self->create_taskdef_files;
   $self->section_break;
@@ -311,9 +329,28 @@ sub build {
   }
 
   # -- EFS ingress
+  if ( $config->{efs} ) {
+    if ($dryrun) {
+      $self->log_info('efs: task security group ingress will be authorized for the managed filesystem');
+    }
+    else {
+      my $group = $self->find_efs_group;
+
+      croak 'ERROR: missing managed EFS security group'
+        if !$group;
+
+      $self->authorize_efs_ingress( $config->{security_groups}->{fargate}->{group_id},
+        { id => $config->{efs}->{id}, security_groups => [$group] } );
+    }
+  }
+
   foreach my $task_name ( keys %{$tasks} ) {
     next if !exists $tasks->{$task_name}->{efs} || !$tasks->{$task_name}->{efs}->{authorize_ingress};
     my $efs_config = $tasks->{$task_name}->{efs};
+
+    # Stack-managed mounts are authorized once above.
+    next if $config->{efs} && !$efs_config->{id};
+
     $self->authorize_efs_ingress( $config->{security_groups}->{fargate}->{group_id}, $efs_config );
 
     $self->benchmark('efs-ingress');
@@ -894,6 +931,7 @@ sub _destroy_stack {
   my ( $tasks, $dryrun ) = $self->common_args(qw(tasks dryrun));
 
   retain_resource( $self->get_config->{bucket} // {}, $TRUE );
+  retain_resource( $self->get_config->{efs}    // {}, $TRUE );
 
   $self->validate_teardown;
 
@@ -911,6 +949,8 @@ sub _destroy_stack {
       $self->_delete_cluster($confirm_all);
       $self->_delete_queues($confirm_all);
       $self->_delete_bucket($confirm_all);
+      $self->_delete_efs($confirm_all)
+        if $self->get_config->{efs};
 
       if ( !$dryrun && $self->get_purge_config ) {
         foreach my $name ( keys %{$tasks} ) {
@@ -1044,6 +1084,164 @@ sub _delete_workload {
 }
 
 ########################################################################
+sub _delete_efs {
+########################################################################
+  my ( $self, $confirm_all ) = @_;
+
+  my $config = $self->get_config;
+  my $spec   = $config->{efs};
+  my $name   = $spec->{id} // $spec->{name};
+  my $dryrun = $self->get_dryrun;
+  my $retain = retain_resource( $spec, $TRUE );
+
+  confirm_teardown( 'efs: permanently delete filesystem [%s] and all its contents?', $name )
+    if !$retain && $confirm_all;
+
+  my $filesystem;
+  my $verified = eval {
+    $filesystem = $self->find_stack_efs;
+    $TRUE;
+  };
+
+  if ( !$verified ) {
+    $self->log_warn( 'efs: retaining [%s]: %s', $name, $EVAL_ERROR );
+    _teardown_record( 'EFS filesystem', $name, 'Retained', 'Ownership or discovery not established' );
+    return;
+  }
+
+  my $group;
+  my $group_verified = eval {
+    $group = $self->find_efs_group;
+    $TRUE;
+  };
+
+  if ( !$group_verified ) {
+    $self->log_warn( 'efs: retaining security group: %s', $EVAL_ERROR );
+    _teardown_record( 'EFS security group', $self->efs_group_name, 'Retained', 'Ownership or discovery not established' );
+  }
+
+  my $id      = $filesystem ? $filesystem->{FileSystemId}   : undef;
+  my $targets = $id         ? $self->stack_efs_targets($id) : [];
+  my $status  = $retain     ? 'Retained'                    : 'Remaining';
+  my $reason  = $retain     ? 'Retention enabled'           : 'Deletion not confirmed';
+
+  _teardown_record( 'EFS filesystem',     $name,  $status, $reason );
+  _teardown_record( 'EFS security group', $group, $status, $reason );
+
+  foreach my $target ( @{$targets} ) {
+    _teardown_record( 'EFS mount target', $target->{MountTargetId}, $status, $reason );
+  }
+
+  return
+    if $retain;
+
+  my $efs = $self->fetch_efs;
+  my $ec2 = $self->get_ec2;
+
+  if ($id) {
+    $self->log_warn( 'efs: filesystem [%s] and all contents will be deleted...%s', $id, $dryrun );
+
+    foreach my $target ( @{$targets} ) {
+      my $target_id = $target->{MountTargetId};
+
+      if ( !$dryrun && ( $target->{LifeCycleState} // q{} ) ne 'deleting' ) {
+        $efs->delete_mount_target($target_id);
+        $efs->check_result(
+          message => 'ERROR: could not delete mount target [%s]',
+          params  => [$target_id],
+          regexp  => qr/MountTargetNotFound/xsm
+        );
+      }
+
+      _teardown_result( 'EFS mount target', $target_id, $dryrun )
+        if $dryrun;
+    }
+
+    if ( !$dryrun ) {
+      $self->efs_wait(
+        "removal of mount targets for $id",
+        sub {
+          return !@{ $self->stack_efs_targets($id) };
+        }
+      );
+
+      foreach my $target ( @{$targets} ) {
+        _teardown_result( 'EFS mount target', $target->{MountTargetId}, $FALSE, $TRUE );
+      }
+
+      # Recheck ownership before issuing the irreversible deletion.
+      my $current = $self->find_stack_efs;
+
+      if ($current) {
+        if ( ( $current->{LifeCycleState} // q{} ) ne 'deleting' ) {
+          $efs->delete_file_system($id);
+          $efs->check_result(
+            message => 'ERROR: could not delete filesystem [%s]',
+            params  => [$id],
+            regexp  => qr/FileSystemNotFound/xsm
+          );
+        }
+
+        $self->efs_wait( "removal of filesystem $id", sub { return !$self->find_stack_efs; } );
+      }
+
+      _teardown_result( 'EFS filesystem', $name, $FALSE, $TRUE );
+    }
+    else {
+      _teardown_result( 'EFS filesystem', $name, $dryrun );
+    }
+  }
+  else {
+    _teardown_result( 'EFS filesystem', $name, $FALSE, $FALSE );
+  }
+
+  delete @{$spec}{qw(id arn)}
+    if !$dryrun;
+
+  if ($group) {
+    if ($dryrun) {
+      _teardown_result( 'EFS security group', $group, $dryrun );
+      return;
+    }
+
+    # Do not remove a group whose ownership changed during teardown.
+    my $current;
+    my $still_owned = eval {
+      $current = $self->find_efs_group;
+      $TRUE;
+    };
+
+    if ( !$still_owned || ( $current && $current ne $group ) ) {
+      $self->log_warn( 'efs: retaining security group [%s]; could not reverify ownership', $group );
+      _teardown_record( 'EFS security group', $group, 'Retained', 'Ownership or identity changed' );
+      return;
+    }
+
+    if ($current) {
+      $ec2->delete_security_group($group);
+      my $deleted = $ec2->check_result(
+        message => 'ERROR: could not delete EFS security group [%s]',
+        params  => [$group],
+        regexp  => qr/InvalidGroup.NotFound|DependencyViolation/xsm,
+        warn    => $TRUE
+      );
+
+      if ( !$deleted && $ec2->get_error =~ /DependencyViolation/xsm ) {
+        _teardown_record( 'EFS security group', $group, 'Remaining', 'Security group has dependencies' );
+        return;
+      }
+
+      _teardown_result( 'EFS security group', $group, $FALSE, $deleted );
+    }
+    else {
+      _teardown_result( 'EFS security group', $group, $FALSE, $FALSE );
+    }
+  }
+
+  return;
+}
+
+########################################################################
 sub _inspect_teardown_bucket {
 ########################################################################
   my ( $self, $s3 ) = @_;
@@ -1071,9 +1269,11 @@ sub _inspect_teardown_bucket {
     if !defined $listing;
 
   croak 'Bucket contents could not be verified'
-    if !ref $listing || reftype($listing) ne 'HASH'
+    if !ref $listing
+    || reftype($listing) ne 'HASH'
     || ( $listing->{bucket} // q{} ) ne $name
-    || !defined $listing->{is_truncated} || $listing->{is_truncated} !~ /\A[01]\z/xsm;
+    || !defined $listing->{is_truncated}
+    || $listing->{is_truncated} !~ /\A[01]\z/xsm;
 
   foreach my $field (qw(versions delete_markers common_prefixes)) {
     croak 'Bucket contents could not be verified'
@@ -1119,12 +1319,12 @@ sub _delete_bucket {
     return $TRUE;
   };
 
-  if (!$verified) {
+  if ( !$verified ) {
     $self->_retain_bucket( $name, $EVAL_ERROR );
     return;
   }
 
-  if (!$found) {
+  if ( !$found ) {
     _teardown_result( 'S3 bucket', $name, $FALSE, $FALSE );
 
     delete $bucket->{arn}
@@ -1140,11 +1340,9 @@ sub _delete_bucket {
 
   $self->log_warn( 's3: bucket [%s] will be deleted', $name );
 
-  my $deleted = eval {
-    $s3->delete_bucket( expected_bucket_owner => $config->{account} );
-  };
+  my $deleted = eval { $s3->delete_bucket( expected_bucket_owner => $config->{account} ); };
 
-  if (!$deleted) {
+  if ( !$deleted ) {
     my $error = $EVAL_ERROR || 'Bucket deletion not confirmed';
 
     if ( $error =~ /\bBucketNotEmpty\b/xsm ) {
@@ -1201,7 +1399,7 @@ sub _inspect_teardown_queue {
   croak sprintf 'Queue [%s] attributes not verified', $name
     if !ref $attributes || reftype($attributes) ne 'HASH';
 
-  my $arn = $attributes->{QueueArn};
+  my $arn      = $attributes->{QueueArn};
   my $expected = sprintf $QUEUE_ARN_TEMPLATE, $config->{region}, $config->{account}, $name;
 
   croak sprintf 'Queue [%s] identity not verified', $name
@@ -1227,8 +1425,10 @@ sub _inspect_teardown_queue {
   $sqs->check_result( message => 'ERROR: could not list sources for queue [%s]', params => [$name] );
 
   croak sprintf 'Queue [%s] source queues not fully verified', $name
-    if !ref $sources || reftype($sources) ne 'HASH' || length( $sources->{NextToken} // q{} )
-    || ( exists $sources->{queueUrls} && ( !ref $sources->{queueUrls} || reftype($sources->{queueUrls}) ne 'ARRAY' ) );
+    if !ref $sources
+    || reftype($sources) ne 'HASH'
+    || length( $sources->{NextToken} // q{} )
+    || ( exists $sources->{queueUrls} && ( !ref $sources->{queueUrls} || reftype( $sources->{queueUrls} ) ne 'ARRAY' ) );
 
   return {
     url     => $url,
@@ -1250,7 +1450,9 @@ sub _inspect_queue_group {
     my $policy = decode_json( $main->{redrive} );
 
     croak 'Live redrive target does not match configured DLQ'
-      if !$dlq || !ref $policy || reftype($policy) ne 'HASH'
+      if !$dlq
+      || !ref $policy
+      || reftype($policy) ne 'HASH'
       || ( $policy->{deadLetterTargetArn} // q{} ) ne $dlq->{arn};
   }
 
@@ -1288,7 +1490,7 @@ sub _delete_queues {
   return
     if !$queue->{name} || retain_resource( $queue, $TRUE );
 
-  my @members = ( [ 'SQS queue', $queue->{name} ] );
+  my @members  = ( [ 'SQS queue', $queue->{name} ] );
   my $dlq_name = $dlq->{name};
   $dlq_name //= sprintf '%s-dlq', $queue->{name}
     if exists $queue->{max_receive_count};
@@ -1297,7 +1499,7 @@ sub _delete_queues {
     if $dlq_name;
 
   my $dryrun = $self->get_dryrun;
-  my $sqs = $self->fetch_sqs;
+  my $sqs    = $self->fetch_sqs;
   my $live;
 
   my $verified = eval {
@@ -1318,7 +1520,7 @@ sub _delete_queues {
     return $TRUE;
   };
 
-  if (!$verified) {
+  if ( !$verified ) {
     $self->_retain_queue_group( \@members, $EVAL_ERROR );
     return;
   }
@@ -1344,7 +1546,7 @@ sub _delete_queues {
       return $TRUE;
     };
 
-    if (!$verified) {
+    if ( !$verified ) {
       $self->_retain_queue_group( \@members, $EVAL_ERROR );
       return;
     }
@@ -1352,10 +1554,10 @@ sub _delete_queues {
 
   # Delete the main queue first. A failed request must not remove its DLQ.
   foreach my $index ( 0 .. $#members ) {
-    my $member = $members[$index];
+    my $member  = $members[$index];
     my $details = $live->[$index];
 
-    if (!$details) {
+    if ( !$details ) {
       _teardown_result( @{$member}, $FALSE, $FALSE );
       next;
     }
@@ -1370,7 +1572,7 @@ sub _delete_queues {
     _teardown_result( @{$member}, $FALSE, $TRUE );
   }
 
-  if (!$dryrun) {
+  if ( !$dryrun ) {
     delete @{$queue}{qw(url arn)};
     delete @{$dlq}{qw(url arn)};
   }
@@ -1928,6 +2130,35 @@ sub _delete_security_group {
 
       $self->revoke_efs_ingress( $sg_id, $filesystems{$id} )
         if !$dryrun;
+    }
+
+    if ( $config->{efs} ) {
+      my $group;
+      my $verified = eval {
+        $group = $self->find_efs_group;
+        $TRUE;
+      };
+
+      $self->log_warn( 'efs: skipping ingress revocation for unverified EFS security group: %s', $EVAL_ERROR )
+        if !$verified;
+
+      if ($group) {
+        $self->log_warn( 'ec2: ingress to managed EFS group [%s] will be revoked...%s', $group, $dryrun );
+
+        if ( !$dryrun ) {
+          $ec2->revoke_security_group_ingress(
+            group_id     => $group,
+            protocol     => 'tcp',
+            port         => $DEFAULT_EFS_PORT,
+            source_group => $sg_id,
+          );
+          $ec2->check_result(
+            message => 'ERROR: could not revoke EFS ingress [%s]',
+            params  => [$group],
+            regexp  => qr/InvalidPermission.NotFound/xsm
+          );
+        }
+      }
     }
 
     $self->log_warn( 'ec2: security group: [%s] will be deleted...%s', $sg_id, $dryrun );

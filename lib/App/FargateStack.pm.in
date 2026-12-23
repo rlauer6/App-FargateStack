@@ -1302,6 +1302,8 @@ sub cmd_destroy {
 |          bucket.retain is false                       |
 |        - Queues unless owned, unused and empty        |
 |          and queue.retain is false                    |
+|        - EFS unless owned and efs.retain is false     |
+|          (deletion destroys all filesystem contents)  |
 |        - Shared, external or retained ALBs            |
 |        - Retained or in-use certificates              |
 +-------------------------------------------------------+

@@ -254,7 +254,7 @@ sub check_vpc_and_subnets {
 
   my %accessible = map { $_->{VpcId} => 1 } @{$vpcs};
   my $candidates = [ grep { $accessible{$_} } @{ candidate_vpcs($subs) } ];
-  $network->{candidates} = $candidates;
+  $network->{candidates}     = $candidates;
   $network->{alb_candidates} = [ grep { $accessible{$_} } @{ candidate_vpcs( $subs, 2 ) } ];
 
   if ( !@{$candidates} ) {
@@ -336,16 +336,18 @@ sub check_egress {
     }
 
     my $inventory = $endpoints{$vpc} // {};
-    my @names = sort keys %{$inventory};
-    my $prefix = sprintf 'com.amazonaws.%s.', $opt->get_region;
+    my @names     = sort keys %{$inventory};
+    my $prefix    = sprintf 'com.amazonaws.%s.', $opt->get_region;
     foreach my $name (@names) {
       $name =~ s/\A\Q$prefix\E//xsm;
     }
 
-    my $nat_status = $ok_nat ? 'No available NAT gateway found' : 'NAT gateway inventory unavailable';
+    my $nat_status      = $ok_nat ? 'No available NAT gateway found' : 'NAT gateway inventory unavailable';
     my $endpoint_status = !$ok_ep ? 'endpoint inventory unavailable' : @names ? join( ', ', @names ) : 'none';
 
-    push @details, sprintf 'WARNING: %s in %s; available VPC endpoints: %s. Access to other services may be unavailable; verify routes, endpoint policies and security groups.',
+    push @details,
+      sprintf
+      'WARNING: %s in %s; available VPC endpoints: %s. Access to other services may be unavailable; verify routes, endpoint policies and security groups.',
       $nat_status, $vpc, $endpoint_status;
 
     if ($ok_ep) {

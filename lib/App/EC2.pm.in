@@ -342,7 +342,8 @@ sub categorize_subnets {
     my $has_igw = any {
            ( $_->{State} // 'active' ) eq 'active'
         && ( $_->{DestinationCidrBlock} // q{} ) eq '0.0.0.0/0'
-        && ( $_->{GatewayId} // q{} ) =~ /^igw-/xsm
+        && ( $_->{GatewayId}            // q{} )
+        =~ /^igw-/xsm
     } @{ $r->{Routes} // [] };
 
     my $has_nat = any {
@@ -407,13 +408,20 @@ sub describe_security_group {
 ########################################################################
 sub create_security_group {
 ########################################################################
-  my ( $self, $security_group_name, $description ) = @_;
+  my ( $self, $security_group_name, $description, $tags ) = @_;
 
   croak "usage: create_security_group(name, description)"
     if !$security_group_name || !$description;
 
-  return $self->_request( 'CreateSecurityGroup',
-    { GroupName => $security_group_name, Description => $description, VpcId => $self->get_vpc_id }, 'GroupId' );
+  return $self->_request(
+    'CreateSecurityGroup',
+    { GroupName   => $security_group_name,
+      Description => $description,
+      VpcId       => $self->get_vpc_id,
+      $tags ? ( TagSpecifications => [ { ResourceType => 'security-group', Tags => $tags } ] ) : (),
+    },
+    'GroupId'
+  );
 }
 
 ########################################################################

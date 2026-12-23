@@ -40,7 +40,9 @@ sub build_http_service {
 
     $self->log_warn(
       'http-service: security-group-ingress: ALB [%s] to Fargate [%s] on port [%s]...%s',
-      $alb_sg // '???', $fargate_sg // '???', $port, $dryrun
+      $alb_sg     // '???',
+      $fargate_sg // '???',
+      $port, $dryrun
     );
 
     if ( !$dryrun ) {
@@ -410,7 +412,7 @@ sub create_alb {
   retain_resource( $alb, $FALSE );
 
   my $alb_type = $alb->{type} // ( $self->is_https ? 'public' : 'private' );
-  my $scheme = $alb_type eq 'public' ? 'internet-facing' : 'internal';
+  my $scheme   = $alb_type eq 'public' ? 'internet-facing' : 'internal';
 
   # if we have defined one in the config, verify
   if ( my $alb_arn = $alb->{arn} ) {
@@ -448,7 +450,8 @@ sub create_alb {
         $ec2->check_result( message => 'ERROR: could not describe security group rules for: [%s]', $group_id );
 
         my ($rule)
-          = grep { defined $_->{IsEgress} && !$_->{IsEgress} && defined $_->{ToPort} && $_->{ToPort} == $listener_port } @{ $rules // [] };
+          = grep { defined $_->{IsEgress} && !$_->{IsEgress} && defined $_->{ToPort} && $_->{ToPort} == $listener_port }
+          @{ $rules // [] };
 
         next if !$rule;
 
@@ -457,8 +460,11 @@ sub create_alb {
       }
 
       if ($alb_sg) {
-        $self->log_warn( 'http-service: found a security group for ALB [%s] with port [%s] ingress, using [%s]',
-          $alb_info->{LoadBalancerName}, $listener_port, $alb_sg );
+        $self->log_warn(
+          'http-service: found a security group for ALB [%s] with port [%s] ingress, using [%s]',
+          $alb_info->{LoadBalancerName},
+          $listener_port, $alb_sg
+        );
       }
     }
 
@@ -570,7 +576,7 @@ sub create_alb {
       'http-service: no ALB defined in your configuration and no usable ALB found...an ALB will be created...%s', $dryrun );
   }
 
-  my $subnets  = $self->select_alb_subnets($alb_type);
+  my $subnets = $self->select_alb_subnets($alb_type);
 
   my $alb_sg = $self->create_alb_security_group;
 

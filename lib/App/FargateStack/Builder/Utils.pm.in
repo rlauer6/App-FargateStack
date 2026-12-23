@@ -73,7 +73,7 @@ sub backend_port {
   my ($task) = @_;
 
   my @ports = grep { defined $_ } @{$task}{qw(container_port port host_port)};
-  my $port = $ports[0] // $DEFAULT_PORT;
+  my $port  = $ports[0] // $DEFAULT_PORT;
 
   foreach my $value (@ports) {
     croak 'ERROR: invalid task port (expected 1-65535)'
@@ -91,7 +91,7 @@ sub backend_ingress_ports {
 ########################################################################
   my ($task) = @_;
 
-  my $port = backend_port($task);
+  my $port        = backend_port($task);
   my $health_port = ( $task->{health_check} // {} )->{port} // $port;
 
   return ($port)
@@ -100,7 +100,7 @@ sub backend_ingress_ports {
   croak 'ERROR: invalid health check port (expected 1-65535 or traffic-port)'
     if $health_port !~ /\A[0-9]+\z/xsm || $health_port < 1 || $health_port > 65535;
 
-  return $health_port == $port ? ($port) : ($port, 0 + $health_port);
+  return $health_port == $port ? ($port) : ( $port, 0 + $health_port );
 }
 
 ########################################################################

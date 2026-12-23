@@ -182,8 +182,8 @@ sub _certificate_validation_zone {
 ########################################################################
   my ( $self, $domain ) = @_;
 
-  my $config = $self->get_config;
-  my $dns = $config->{route53} // {};
+  my $config  = $self->get_config;
+  my $dns     = $config->{route53} // {};
   my $zone_id = $dns->{validation_zone_id};
 
   return
@@ -195,7 +195,9 @@ sub _certificate_validation_zone {
     my $zones = $route53->find_hosted_zone( $domain, 'public' );
     $route53->check_result( message => 'ERROR: could not discover public certificate validation zone' );
 
-    croak sprintf 'ERROR: no public DNS zone for certificate validation of [%s]; specify an issued certificate or route53.validation_zone_id', $domain
+    croak sprintf
+      'ERROR: no public DNS zone for certificate validation of [%s]; specify an issued certificate or route53.validation_zone_id',
+      $domain
       if !$zones || !@{$zones};
 
     $zone_id = basename( $zones->[0]->{Id} );
@@ -203,7 +205,7 @@ sub _certificate_validation_zone {
 
   $route53->validate_hosted_zone( zone_id => $zone_id, domain => $domain, alb_type => 'public' );
   $dns->{validation_zone_id} = $zone_id;
-  $config->{route53} = $dns;
+  $config->{route53}         = $dns;
 
   return $zone_id;
 }

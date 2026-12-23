@@ -197,7 +197,7 @@ sub queue_attributes {
     croak sprintf 'ERROR: queue attribute [%s] must be a nonnegative integer', $attr
       if ref $value || $value !~ /\A[0-9]+\z/xsm;
 
-    my $param = join q{}, map { ucfirst } split /_/xsm, $attr;
+    my $param = join q{}, map {ucfirst} split /_/xsm, $attr;
 
     $queue_attributes{$param} = sprintf '%d', $value;
   }

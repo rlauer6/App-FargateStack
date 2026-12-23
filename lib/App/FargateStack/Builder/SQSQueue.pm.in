@@ -79,9 +79,9 @@ sub build_queue {
 
   # A missing DLQ has a predictable ARN for plan and drift detection.
   # Do not create it before requiring force for a changed existing queue.
-  my $target = $want_dlq ? { arn => $dlq->{arn} // planned_queue_arn( $config, $dlq ) } : undef;
+  my $target     = $want_dlq ? { arn => $dlq->{arn} // planned_queue_arn( $config, $dlq ) } : undef;
   my $attributes = $sqs->queue_attributes( { %{$queue}, dlq => $target } );
-  my $changes = $self->queue_attribute_changes( $queue, $queue_current, $attributes, 'queue' );
+  my $changes    = $self->queue_attribute_changes( $queue, $queue_current, $attributes, 'queue' );
 
   if ( !$dryrun && !$self->get_force && ( keys %{$changes} || ( $dlq_changes && keys %{$dlq_changes} ) ) ) {
     croak 'ERROR: existing SQS queue attributes differ; run plan and use --force to reconcile';
@@ -91,7 +91,7 @@ sub build_queue {
     if $dryrun;
 
   if ($want_dlq) {
-    if (!$dlq_current) {
+    if ( !$dlq_current ) {
       $self->create_stack_queue( $sqs, $dlq, undef );
     }
     else {
@@ -99,7 +99,7 @@ sub build_queue {
     }
   }
 
-  if (!$queue_current) {
+  if ( !$queue_current ) {
     $self->create_stack_queue( $sqs, $queue, $want_dlq ? $dlq : undef );
   }
   else {
@@ -134,7 +134,7 @@ sub inspect_queue {
 
   my $url = $self->queue_exists( sqs => $sqs, %{$queue} );
 
-  if (!$url) {
+  if ( !$url ) {
     delete @{$queue}{qw(url arn)};
 
     $self->log_warn( 'queue: [%s] will be created...%s', $queue->{name}, $dryrun );
@@ -179,10 +179,14 @@ sub queue_attribute_changes {
       my $proposed = decode_json($after);
 
       croak sprintf 'ERROR: invalid live RedrivePolicy for [%s]', $queue->{name}
-        if !ref $existing || reftype($existing) ne 'HASH' || !$existing->{deadLetterTargetArn}
-        || !defined $existing->{maxReceiveCount} || $existing->{maxReceiveCount} !~ /\A[0-9]+\z/xsm;
+        if !ref $existing
+        || reftype($existing) ne 'HASH'
+        || !$existing->{deadLetterTargetArn}
+        || !defined $existing->{maxReceiveCount}
+        || $existing->{maxReceiveCount} !~ /\A[0-9]+\z/xsm;
 
-      next if $existing->{deadLetterTargetArn} eq $proposed->{deadLetterTargetArn}
+      next
+        if $existing->{deadLetterTargetArn} eq $proposed->{deadLetterTargetArn}
         && $existing->{maxReceiveCount} == $proposed->{maxReceiveCount};
     }
 

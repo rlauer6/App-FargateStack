@@ -1195,10 +1195,10 @@ C<App::FargateStack> does not delete ECR images associated with tasks.
 
 =item *
 
-ACM certificates are retained by default. External or shared ALBs,
-certificates still in use and EFS filesystems are retained. Buckets and
+ACM certificates are retained by default. External or shared ALBs and
+certificates still in use are retained. EFS filesystems, buckets and
 queues are retained by default; see Bucket Retention and Deletion and
-Queue Retention and Deletion.
+Queue Retention and Deletion and EFS retention and deletion.
 
 =back
 
@@ -1353,10 +1353,10 @@ You can opt in to managing that ingress rule as described below.
 
 =head1 FILESYSTEM SUPPORT
 
-A task can mount one existing EFS filesystem. The framework does
-not create the filesystem, mount targets, or directories. It resolves
-the filesystem ARN and builds the ECS volume and mount configuration
-with encryption in transit enabled.
+A task can mount one EFS filesystem, either an existing filesystem
+specified by ID or a shared filesystem provisioned for the stack.
+ECS volumes use encryption in transit. The framework does not create
+directories inside a filesystem.
 
 Example:
 
@@ -1373,7 +1373,7 @@ Example:
 
 =head2 Field Descriptions
 
- id                 existing EFS filesystem ID (required)
+ id                 existing filesystem ID (omit to use stack EFS)
  path               directory on EFS (default: /)
  mount_point        mount path in container (default: /mnt)
  readonly           read-only container mount (default: false)
@@ -1403,7 +1403,62 @@ Access depends on network connectivity, the filesystem policy and POSIX
 permissions. A filesystem that requires IAM-authorized clients is not
 supported by this configuration.
 
-The EFS filesystem and its data are retained when destroying a stack.
+The above example uses an external filesystem; destroy never deletes
+such a filesystem.
+
+=head2 Stack-managed EFS
+
+Specify one named filesystem at the root of the stack configuration.
+Tasks with an efs section and no id mount this filesystem:
+
+ efs:
+   name: website-data
+   retain: true
+ tasks:
+   website:
+     type: daemon
+     image: my-website
+     efs:
+       mount_point: /mnt/website
+       readonly: true
+
+The framework creates an encrypted Regional filesystem using General
+Purpose performance and Bursting throughput, a dedicated tagged
+security group and one mount target per Availability Zone represented
+by the configured private and public task subnets (preferring private
+subnets). Ingress from the stack task security group is authorized
+automatically. For these managed mounts, the task-level authorize_ingress
+and security_groups settings are unnecessary; use them only for
+external filesystems specified by id.
+
+The filesystem is identified by a deterministic creation token and
+stack ownership tag. Apply waits for the filesystem and mount targets
+to become available before workloads can start. It reuses matching
+resources and creates missing mount targets. An existing target with
+an unexpected security group is not modified. The resolved id and ARN
+are recorded in the root efs section. Plan reports uncreated resources
+and defers task definition files requiring a new filesystem ID.
+
+Provisioning credentials need EFS DescribeFileSystems, CreateFileSystem,
+DescribeMountTargets, CreateMountTarget and DescribeMountTargetSecurityGroups
+permissions, plus tagging and the EC2 security group and subnet permissions.
+Deletion additionally requires DeleteMountTarget, DeleteFileSystem and
+DeleteSecurityGroup permissions.
+
+=head2 EFS retention and deletion
+
+Retain defaults to true. Destroy retains the filesystem, mount targets
+and EFS security group, while removing ingress from the departing task
+security group. An individual workload teardown never deletes the
+shared filesystem.
+
+WARNING: efs.retain: false permits permanent deletion of the stack-owned
+filesystem and ALL its contents, whether or not it is empty. Destroy
+verifies ownership, removes mount targets, waits for their removal,
+deletes the filesystem and then attempts to remove the dedicated
+security group. External or unverified resources are not deleted.
+Review the teardown report for any remaining resources.
+
 
 =head1 CONFIGURATION
 
@@ -1709,6 +1764,9 @@ and deployment sections of this manual.
      managed_rules: []
  certificate:
    arn:
+   retain:
+ efs:
+   name:
    retain:
  bucket:
    name:
@@ -2942,9 +3000,10 @@ SQS queues are retained by default and may be deleted using queue.retain:
 false subject to the checks described under Queue Retention and Deletion.
 S3 buckets are retained by default; bucket.retain: false requests
 deletion subject to the ownership and emptiness checks described
-under Bucket Retention and Deletion. ECR images, EFS filesystems
-and WAF web ACLs are retained by teardown and may require separate
-administrative cleanup.
+under Bucket Retention and Deletion. Stack-managed EFS filesystems
+are retained by default; efs.retain: false requests deletion of the
+filesystem and all data. External EFS filesystems, ECR images and WAF
+web ACLs are retained by teardown and may require separate cleanup.
 
 Use C<--dryrun destroy> to review a proposed teardown. Review the
 reported retained resources and configuration afterwards; retention

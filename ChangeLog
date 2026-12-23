@@ -1,4 +1,50 @@
 Wed Dec 23 2026
+	[1.1.1-36b]:
+
+	[code]:
+	* deps.mk: generated
+	* lib/App/EFS.pm.in
+	- support native filesystem and mount-target creation, discovery and deletion
+	* lib/App/EC2.pm.in
+	(create_security_group)
+	- support tags at creation
+	* lib/App/FargateStack/Builder/EFS.pm.in
+	(add_volumes)
+	- inherit stack-managed filesystem ID
+	(build_efs): new
+	- provision encrypted filesystem, security group and mount targets
+	- discover and reuse owned resources
+	(efs_creation_token, efs_group_name, find_stack_efs, find_efs_group): new
+	- establish deterministic identity and verify ownership
+	(efs_mount_subnets, stack_efs_targets, efs_wait): new
+	- select subnets by AZ and wait for resources
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(create_taskdef_files)
+	- defer definitions requiring an uncreated filesystem during plan
+	* lib/App/FargateStack/Builder.pm.in
+	(build)
+	- provision stack EFS before task definitions
+	- authorize managed filesystem ingress
+	(_teardown_inventory, _destroy_stack, _delete_security_group)
+	- integrate EFS retention and ingress revocation
+	(_delete_efs): new
+	- delete owned filesystem and mount targets when retain is false
+	- retain unverified security groups and report remaining resources
+	* lib/App/FargateStack.pm.in
+	(cmd_destroy)
+	- warn that EFS deletion destroys filesystem contents
+
+	[tests]:
+	* t/ec2.t, t/efs-secrets.t
+	- cover native provisioning requests, inherited volumes and deferred task definitions
+	* t/efs-provisioning.t: new
+	- test provisioning, ownership, repeated apply and teardown
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document stack-managed EFS and retention
+
+Wed Dec 23 2026
 	[1.1.1-36a]:
 
 	[code]:

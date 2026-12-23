@@ -84,12 +84,14 @@ sub add_bucket_policy {
 
   # An explicit empty list grants listing only, not object access.
   return [
-    @resources ? (
+    @resources
+    ? (
       { Effect   => 'Allow',
         Action   => $action,
         Resource => \@resources,
       }
-    ) : (),
+      )
+    : (),
     { Effect   => 'Allow',
       Action   => 's3:ListBucket',
       Resource => $bucket_arn,

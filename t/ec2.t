@@ -229,6 +229,13 @@ my $error;
       GroupName => 'new', Description => 'test description', VpcId => 'vpc-test'
     } ], 'create group request';
 
+    my $tags = [ { Key => 'CreatedBy', Value => 'App::FargateStack:example' } ];
+    is $ec2->create_security_group( 'new', 'test description', $tags ), 'sg-created', 'tagged group ID';
+    is_deeply $calls[-1], [ CreateSecurityGroup => {
+      GroupName => 'new', Description => 'test description', VpcId => 'vpc-test',
+      TagSpecifications => [ { ResourceType => 'security-group', Tags => $tags } ],
+    } ], 'ownership tag applied at creation';
+
     ok $ec2->authorize_security_group_ingress( group_id => 'sg-test', source_group => 'sg-alb' ), 'default ingress';
     is_deeply $calls[-1], [ AuthorizeSecurityGroupIngress => { GroupId => 'sg-test', IpPermissions => [
       { IpProtocol => 'tcp', FromPort => 80, ToPort => 80, UserIdGroupPairs => [ { GroupId => 'sg-alb' } ] }

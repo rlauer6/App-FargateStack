@@ -129,7 +129,9 @@
 
 # ./lib/App/FargateStack/Builder/EFS.pm.in
 ./lib/App/FargateStack/Builder/EFS.pm: \
-    ./lib/App/FargateStack/Builder/Utils.pm
+    ./lib/App/FargateStack/Builder/Utils.pm \
+    ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Ownership.pm
 
 # ./lib/App/FargateStack/Builder/Events.pm.in
 ./lib/App/FargateStack/Builder/Events.pm: \
