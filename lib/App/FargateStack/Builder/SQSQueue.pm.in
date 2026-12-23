@@ -6,6 +6,7 @@ use warnings;
 use App::SQS;
 use App::FargateStack::Constants;
 use App::FargateStack::Builder::Utils;
+use App::FargateStack::Ownership qw(owner_tag retain_resource);
 
 use Carp;
 use Data::Dumper;
@@ -44,6 +45,11 @@ sub build_queue {
 
   return
     if !$queue || !$queue->{name};
+
+  retain_resource( $queue, $TRUE );
+
+  croak 'ERROR: use queue.retain for both queues; dlq.retain is not supported'
+    if $dlq && exists $dlq->{retain};
 
   my $sqs      = $self->fetch_sqs;
   my $want_dlq = exists $queue->{max_receive_count};
@@ -213,7 +219,8 @@ sub create_stack_queue {
 ########################################################################
   my ( $self, $sqs, $queue, $dlq ) = @_;
 
-  my $result = $sqs->create_queue( { %{$queue}, dlq => $dlq } );
+  my $tags   = { CreatedBy => owner_tag( $self->get_config ) };
+  my $result = $sqs->create_queue( { %{$queue}, dlq => $dlq }, $tags );
 
   $sqs->check_result( message => 'ERROR: could not create queue [%s]', params => [ $queue->{name} ] );
 

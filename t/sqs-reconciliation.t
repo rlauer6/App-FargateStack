@@ -57,12 +57,13 @@ use Test::More;
   }
 
   sub create_queue {
-    my ( $self, $queue ) = @_;
+    my ( $self, $queue, $tags ) = @_;
 
     my $name = $queue->{name};
     my $attributes = $self->queue_attributes( $queue, 1 );
 
     push @{ $self->{writes} }, [ create => $name, $attributes ];
+    $self->{tags}->{$name} = $tags;
     $self->{queues}->{$name} = { %{$attributes}, QueueArn => "arn:aws:sqs:us-east-1:123456789012:$name" };
 
     return { QueueUrl => "url:$name" };
@@ -96,7 +97,7 @@ use Test::More;
     my ( $class, $config, $queues ) = @_;
 
     return bless {
-      config => { %{$config}, account => '123456789012', region => 'us-east-1' },
+      config => { %{$config}, app => { name => 'example' }, account => '123456789012', region => 'us-east-1' },
       sqs    => Local::SQS->new($queues),
       dryrun => 1,
       force  => 0,
@@ -293,6 +294,22 @@ subtest 'new queues and errors' => sub {
   $sqs->{fail_write} = 1;
   eval { $builder->build_queue; };
   like $EVAL_ERROR, qr/write failure/sm, 'write failure propagated';
+};
+
+subtest 'ownership tags on creation only' => sub {
+  my $builder = Local::Builder->new( { queue => { name => 'main', max_receive_count => 3 } }, {} );
+  $builder->{dryrun} = 0;
+  $builder->build_queue;
+
+  my $sqs = $builder->fetch_sqs;
+  is_deeply $sqs->{tags}, {
+    main => { CreatedBy => 'App::FargateStack:example' },
+    'main-dlq' => { CreatedBy => 'App::FargateStack:example' },
+  }, 'main and DLQ tagged at creation';
+
+  $sqs->{tags} = {};
+  $builder->build_queue;
+  is_deeply $sqs->{tags}, {}, 'already existing queues not tagged';
 };
 
 done_testing;

@@ -20,6 +20,9 @@ my %response = (
   GetQueueAttributes => { Attributes => { QueueArn => $arn } },
   CreateQueue        => { QueueUrl => $url },
   SetQueueAttributes => {},
+  ListQueueTags => { Tags => { CreatedBy => 'example' } },
+  ListDeadLetterSourceQueues => { queueUrls => [] },
+  DeleteQueue => {},
   ListRules          => { Rules => [ { Name => 'example-other' }, { Name => 'example', ScheduleExpression => $schedule } ] },
   DescribeRule       => { Name => 'example', State => 'ENABLED', ScheduleExpression => $schedule },
   ListTargetsByRule  => { Targets => [ { Id => 'example' } ] },
@@ -57,6 +60,9 @@ sub respond {
   local *Amazon::API::SQS::GetQueueUrl        = sub { return respond( 'GetQueueUrl', $_[1] ); };
   local *Amazon::API::SQS::GetQueueAttributes = sub { return respond( 'GetQueueAttributes', $_[1] ); };
   local *Amazon::API::SQS::CreateQueue        = sub { return respond( 'CreateQueue', $_[1] ); };
+  local *Amazon::API::SQS::ListQueueTags = sub { return respond( 'ListQueueTags', $_[1] ); };
+  local *Amazon::API::SQS::ListDeadLetterSourceQueues = sub { return respond( 'ListDeadLetterSourceQueues', $_[1] ); };
+  local *Amazon::API::SQS::DeleteQueue = sub { return respond( 'DeleteQueue', $_[1] ); };
   local *Amazon::API::SQS::SetQueueAttributes = sub { return respond( 'SetQueueAttributes', $_[1] ); };
 
   local *Amazon::API::EventBridge::ListRules         = sub { return respond( 'ListRules', $_[1] ); };
@@ -93,10 +99,12 @@ sub respond {
 
     is_deeply $sqs->create_queue(
       { name => 'example', visibility_timeout => 60, max_receive_count => 3, dlq => { arn => $dlq } },
+      { CreatedBy => 'example' },
     ), { QueueUrl => $url }, 'create queue';
 
     my $attributes = $calls[-1]->[1]->{Attributes};
     is $calls[-1]->[0], 'CreateQueue', 'native creation';
+    is_deeply $calls[-1]->[1]->{tags}, { CreatedBy => 'example' }, 'tags included in create request';
     is $attributes->{VisibilityTimeout}, '60', 'configured visibility';
     is_deeply decode_json( $attributes->{RedrivePolicy} ),
       { deadLetterTargetArn => $dlq, maxReceiveCount => '3' }, 'serialized redrive policy';
@@ -112,6 +120,15 @@ sub respond {
     eval { $sqs->create_queue( { name => 'example' } ); };
     like $EVAL_ERROR, qr/AccessDeniedException/sm, 'authorization failure propagated';
     is $calls[-1]->[0], 'GetQueueUrl', 'no creation after lookup failure';
+  };
+
+  subtest 'queue teardown requests' => sub {
+    is_deeply $sqs->list_queue_tags($url), { CreatedBy => 'example' }, 'queue tags';
+    is_deeply $calls[-1], [ ListQueueTags => { QueueUrl => $url } ], 'tag lookup';
+    is_deeply $sqs->list_dead_letter_source_queues($url), { queueUrls => [] }, 'source queues';
+    is_deeply $calls[-1], [ ListDeadLetterSourceQueues => { QueueUrl => $url, MaxResults => 1000 } ], 'bounded source request';
+    is_deeply $sqs->delete_queue($url), {}, 'queue deletion';
+    is_deeply $calls[-1], [ DeleteQueue => { QueueUrl => $url } ], 'native delete';
   };
 
   subtest 'event rule and target requests' => sub {

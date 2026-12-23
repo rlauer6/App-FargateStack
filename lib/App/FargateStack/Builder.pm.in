@@ -13,6 +13,7 @@ use Data::Dumper;
 use Digest::MD5 qw(md5_hex);
 use English qw(-no_match_vars);
 use File::Temp qw(tempfile);
+use JSON qw(decode_json);
 use List::Util qw(pairs any none uniq);
 use Scalar::Util qw(reftype);
 use Text::ASCIITable::EasyTable;
@@ -87,17 +88,20 @@ sub _teardown_inventory {
     _teardown_record( 'EFS filesystem', $id, 'Retained', 'Not deleted by teardown' );
   }
 
-  foreach my $key (qw(bucket queue)) {
-    my $resource = $config->{$key} // {};
-    _teardown_record(
-      $key eq 'bucket' ? 'S3 bucket' : 'SQS queue',
-      $resource->{name} // $resource->{arn},
-      'Retained', 'Not deleted by teardown'
-    );
-  }
+  my $bucket = $config->{bucket} // {};
+  _teardown_record( 'S3 bucket', $bucket->{name} // $bucket->{arn}, 'Retained', 'Not deleted by teardown' );
 
-  my $dlq = $config->{dlq} // {};
-  _teardown_record( 'SQS dead-letter queue', $dlq->{name} // $dlq->{arn}, 'Retained', 'Not deleted by teardown' );
+  my $queue = $config->{queue} // {};
+  my $dlq   = $config->{dlq}   // {};
+  my $retain = retain_resource( $queue, $TRUE );
+  my $queue_status = $retain ? 'Retained' : $scope;
+  my $queue_reason = $retain ? 'Retention enabled' : $reason;
+  my $dlq_name = $dlq->{name};
+  $dlq_name //= sprintf '%s-dlq', $queue->{name}
+    if $queue->{name} && exists $queue->{max_receive_count};
+
+  _teardown_record( 'SQS queue', $queue->{name} // $queue->{arn}, $queue_status, $queue_reason );
+  _teardown_record( 'SQS dead-letter queue', $dlq_name // $dlq->{arn}, $queue_status, $queue_reason );
 
   my $alb = $config->{alb} // {};
   my $waf = $alb->{waf}    // {};
@@ -905,6 +909,7 @@ sub _destroy_stack {
       $self->_delete_roles($confirm_all);
       $self->_delete_security_group($confirm_all);
       $self->_delete_cluster($confirm_all);
+      $self->_delete_queues($confirm_all);
 
       if ( !$dryrun && $self->get_purge_config ) {
         foreach my $name ( keys %{$tasks} ) {
@@ -1035,6 +1040,217 @@ sub _delete_workload {
   );
 
   return $SUCCESS;
+}
+
+########################################################################
+sub _inspect_teardown_queue {
+########################################################################
+  my ( $self, $sqs, $name ) = @_;
+
+  my $config = $self->get_config;
+  my $url    = $sqs->queue_exists($name);
+
+  return
+    if !$url;
+
+  my $attributes = $sqs->get_queue_attributes( queue_url => $url, query => 'Attributes' );
+  $sqs->check_result( message => 'ERROR: could not inspect queue [%s]', params => [$name] );
+
+  croak sprintf 'Queue [%s] attributes not verified', $name
+    if !ref $attributes || reftype($attributes) ne 'HASH';
+
+  my $arn = $attributes->{QueueArn};
+  my $expected = sprintf $QUEUE_ARN_TEMPLATE, $config->{region}, $config->{account}, $name;
+
+  croak sprintf 'Queue [%s] identity not verified', $name
+    if !$arn || $arn ne $expected;
+
+  my $tags = $sqs->list_queue_tags($url);
+  $sqs->check_result( message => 'ERROR: could not list queue tags [%s]', params => [$name] );
+
+  croak sprintf 'Queue [%s] ownership not established', $name
+    if !ref $tags || reftype($tags) ne 'HASH' || ( $tags->{CreatedBy} // q{} ) ne owner_tag($config);
+
+  foreach my $key (qw(ApproximateNumberOfMessages ApproximateNumberOfMessagesDelayed ApproximateNumberOfMessagesNotVisible)) {
+    my $count = $attributes->{$key};
+
+    croak sprintf 'Queue [%s] message count unknown (%s)', $name, $key
+      if !defined $count || ref $count || $count !~ /\A[0-9]+\z/xsm;
+
+    croak sprintf 'Queue [%s] contains messages (%s)', $name, $key
+      if $count != 0;
+  }
+
+  my $sources = $sqs->list_dead_letter_source_queues($url);
+  $sqs->check_result( message => 'ERROR: could not list sources for queue [%s]', params => [$name] );
+
+  croak sprintf 'Queue [%s] source queues not fully verified', $name
+    if !ref $sources || reftype($sources) ne 'HASH' || length( $sources->{NextToken} // q{} )
+    || ( exists $sources->{queueUrls} && ( !ref $sources->{queueUrls} || reftype($sources->{queueUrls}) ne 'ARRAY' ) );
+
+  return {
+    url     => $url,
+    arn     => $arn,
+    sources => $sources->{queueUrls} // [],
+    redrive => $attributes->{RedrivePolicy},
+  };
+}
+
+########################################################################
+sub _inspect_queue_group {
+########################################################################
+  my ( $self, $sqs, $members ) = @_;
+
+  my @live = map { scalar $self->_inspect_teardown_queue( $sqs, $_->[1] ) } @{$members};
+  my ( $main, $dlq ) = @live;
+
+  if ( $main && length( $main->{redrive} // q{} ) ) {
+    my $policy = decode_json( $main->{redrive} );
+
+    croak 'Live redrive target does not match configured DLQ'
+      if !$dlq || !ref $policy || reftype($policy) ne 'HASH'
+      || ( $policy->{deadLetterTargetArn} // q{} ) ne $dlq->{arn};
+  }
+
+  croak 'Main queue is a dead-letter queue for another source'
+    if $main && @{ $main->{sources} };
+
+  if ($dlq) {
+    croak 'DLQ has a redrive target of its own'
+      if length( $dlq->{redrive} // q{} );
+
+    croak 'DLQ is used by another source queue'
+      if any { !$main || !defined $_ || $_ ne $main->{url} } @{ $dlq->{sources} };
+  }
+
+  return \@live;
+}
+
+########################################################################
+sub _queue_teardown_wait {
+########################################################################
+  sleep 60;
+
+  return;
+}
+
+########################################################################
+sub _delete_queues {
+########################################################################
+  my ( $self, $confirm_all ) = @_;
+
+  my $config = $self->get_config;
+  my $queue  = $config->{queue} // {};
+  my $dlq    = $config->{dlq}   // {};
+
+  return
+    if !$queue->{name} || retain_resource( $queue, $TRUE );
+
+  my @members = ( [ 'SQS queue', $queue->{name} ] );
+  my $dlq_name = $dlq->{name};
+  $dlq_name //= sprintf '%s-dlq', $queue->{name}
+    if exists $queue->{max_receive_count};
+
+  push @members, [ 'SQS dead-letter queue', $dlq_name ]
+    if $dlq_name;
+
+  my $dryrun = $self->get_dryrun;
+  my $sqs = $self->fetch_sqs;
+  my $live;
+
+  my $verified = eval {
+    croak 'Stack account and region are required for queue deletion'
+      if !$config->{account} || !$config->{region};
+
+    croak 'Use queue.retain for both queues; dlq.retain is not supported'
+      if exists $dlq->{retain};
+
+    croak 'Configured DLQ does not match an active queue configuration'
+      if $dlq_name && !exists $queue->{max_receive_count};
+
+    croak 'Main queue and DLQ must have different names'
+      if $dlq_name && $dlq_name eq $queue->{name};
+
+    $live = $self->_inspect_queue_group( $sqs, \@members );
+
+    return $TRUE;
+  };
+
+  if (!$verified) {
+    $self->_retain_queue_group( \@members, $EVAL_ERROR );
+    return;
+  }
+
+  if ( !$dryrun && any { defined $_ } @{$live} ) {
+    confirm_teardown( 'sqs: delete empty queue group [%s]?', $queue->{name} )
+      if $confirm_all;
+
+    $self->log_info( 'sqs: observing queue group [%s] for three minutes; all producers must be stopped', $queue->{name} );
+
+    $verified = eval {
+      foreach my $sample ( 1 .. 3 ) {
+        $self->_queue_teardown_wait;
+
+        my $current = $self->_inspect_queue_group( $sqs, \@members );
+        foreach my $index ( 0 .. $#members ) {
+          croak 'Queue group changed during observation'
+            if ( ( $live->[$index] // {} )->{url} // q{} ) ne ( ( $current->[$index] // {} )->{url} // q{} );
+        }
+        $live = $current;
+      }
+
+      return $TRUE;
+    };
+
+    if (!$verified) {
+      $self->_retain_queue_group( \@members, $EVAL_ERROR );
+      return;
+    }
+  }
+
+  # Delete the main queue first. A failed request must not remove its DLQ.
+  foreach my $index ( 0 .. $#members ) {
+    my $member = $members[$index];
+    my $details = $live->[$index];
+
+    if (!$details) {
+      _teardown_result( @{$member}, $FALSE, $FALSE );
+      next;
+    }
+
+    if ($dryrun) {
+      _teardown_record( @{$member}, 'Proposed', 'Subject to three minutes of zero message counts' );
+      next;
+    }
+
+    $sqs->delete_queue( $details->{url} );
+    $sqs->check_result( message => 'ERROR: could not delete queue [%s]', params => [ $member->[1] ] );
+    _teardown_result( @{$member}, $FALSE, $TRUE );
+  }
+
+  if (!$dryrun) {
+    delete @{$queue}{qw(url arn)};
+    delete @{$dlq}{qw(url arn)};
+  }
+
+  return;
+}
+
+########################################################################
+sub _retain_queue_group {
+########################################################################
+  my ( $self, $members, $error ) = @_;
+
+  $self->log_warn( 'sqs: retaining queue group: %s', $error );
+
+  my ($reason) = split /\n/xsm, $error;
+  $reason =~ s/\s+at\s+.*\s+line\s+\d+.*\z//xsm;
+
+  foreach my $member ( @{$members} ) {
+    _teardown_record( @{$member}, 'Retained', $reason );
+  }
+
+  return;
 }
 
 ########################################################################

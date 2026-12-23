@@ -1059,8 +1059,8 @@ deleted.
   before deleting it.
 - `App::FargateStack` does not delete ECR images associated with tasks.
 - ACM certificates are retained by default. External or shared ALBs,
-  certificates still in use, buckets, queues and EFS filesystems are
-  retained.
+  certificates still in use, buckets and EFS filesystems are
+  retained. Queues are retained by default; see Queue Retention and Deletion.
 
     @TOC_BACK@
 
@@ -1850,7 +1850,39 @@ proposed changes and use credentials authorized for GetQueueAttributes
 and SetQueueAttributes before applying them. Changes to several queues
 are not atomic; rerun plan if an update fails partway through.
 
-Queues, including the DLQ, are retained during stack teardown.
+## Queue Retention and Deletion
+
+Queues, including the DLQ, are retained by default. To request deletion
+during full stack teardown:
+
+ queue:
+   name: my-worker-queue
+   max_receive_count: 3
+   retain: false
+
+New queues receive a CreatedBy=App::FargateStack:stack-name tag in the
+create request. Existing queues are never tagged or adopted. Untagged
+or externally owned queues are retained, even with --force.
+
+The main queue and its configured DLQ share a retention policy; do
+not specify dlq.retain. Both must be owned by the stack, have no
+messages and have no other source queues. An unexpected redrive target
+or incomplete verification prevents deletion of either queue. Individual
+workload teardown never deletes queues.
+
+Stop all producers, including producers outside the stack, before
+destroying queues. Actual teardown checks visible, delayed and in-flight
+message counts four times over three minutes. The dry run checks once
+and reports a conditional deletion. SQS counts are approximate and
+the checks cannot prevent concurrent sends or configuration changes.
+No messages are purged, and --force does not bypass these checks.
+
+The main queue is deleted first. If deleting the DLQ subsequently
+fails, rerun destroy after resolving the error. Review the teardown
+summary for retained resources. The provisioning credentials need
+sqs:TagQueue in addition to sqs:CreateQueue for new queues, and
+sqs:ListQueueTags, sqs:ListDeadLetterSourceQueues, sqs:GetQueueAttributes,
+sqs:GetQueueUrl and sqs:DeleteQueue for optional deletion.
 
 ## IAM Policy Updates for Queues
 
@@ -2676,8 +2708,10 @@ Review the plan and ownership before applying or destroying a stack.
 External/shared ALBs and in-use or unverified certificates are
 retained. A stack-owned certificate is retained by default, but
 `certificate.retain: false` requests its deletion if it is unused.
-ECR images, buckets, queues, EFS filesystems and WAF web ACLs are
-retained by teardown and may require separate administrative cleanup.
+SQS queues are retained by default and may be deleted using queue.retain:
+false subject to the checks described under Queue Retention and Deletion.
+ECR images, buckets, EFS filesystems and WAF web ACLs are retained by
+teardown and may require separate administrative cleanup.
 
 Use `--dryrun destroy` to review a proposed teardown. Review the
 reported retained resources and configuration afterwards; retention

@@ -160,6 +160,7 @@
 ./lib/App/FargateStack/Builder/SQSQueue.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Ownership.pm \
     ./lib/App/SQS.pm
 
 # ./lib/App/FargateStack/Builder/Secrets.pm.in

@@ -1,4 +1,43 @@
 Wed Dec 23 2026
+	[1.1.1-34]:
+
+	[code]:
+	* deps.mk: generated
+	* lib/App/SQS.pm.in
+	(create_queue)
+	- tag newly created queues
+	(queue_exists)
+	- reject missing queue URL in successful response
+	(list_queue_tags, list_dead_letter_source_queues, delete_queue): new
+	* lib/App/FargateStack/Builder/SQSQueue.pm.in
+	(build_queue)
+	- validate shared queue retention policy
+	(create_stack_queue)
+	- apply stack ownership tag at creation
+	* lib/App/FargateStack/Builder.pm.in
+	(_teardown_inventory, _destroy_stack)
+	- include optional queue deletion in full teardown
+	(_inspect_teardown_queue, _inspect_queue_group): new
+	- verify ownership, message counts and redrive relationships
+	(_delete_queues, _queue_teardown_wait, _retain_queue_group): new
+	- retain queue pair unless both are safe to delete
+	- observe empty queues for three minutes before deletion
+	- delete main queue before DLQ
+	- report reasons for retention
+	* lib/App/FargateStack.pm.in
+	(cmd_destroy)
+	- update retained resources warning
+
+	[tests]:
+	* t/sqs-teardown.t: new
+	* t/sqs-reconciliation.t, t/sqs-events.t
+	- cover creation tags and native teardown requests
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in, examples/README.md.in
+	- document queue retention, safeguards and retry
+
+Wed Dec 23 2026
 	[1.1.1-33]:
 
 	[code]:
