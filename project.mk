@@ -1,2 +1,4 @@
-# project specific recipes
+#-*- mode; makefile -*-
+
+include examples/examples.mk
 

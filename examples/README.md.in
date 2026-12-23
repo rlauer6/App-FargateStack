@@ -1,5 +1,7 @@
 # App::FargateStack Examples
 
+@TOC@
+
 ## Target Audience
 
 App::FargateStack is intended for developers and system administrators who want to deploy containerized applications to AWS without maintaining complex infrastructure orchestration frameworks.
@@ -8,7 +10,11 @@ These examples assume a working knowledge of AWS accounts, credentials and IAM p
 
 Familiarity with Perl is not required to use App::FargateStack.
 
-App::FargateStack simplifies the provisioning and management of AWS resources. It is not a substitute for understanding the infrastructure being provisioned.
+App::FargateStack simplifies the provisioning and management of AWS
+resources. It is not a substitute for understanding the infrastructure
+being provisioned.
+
+@TOC_BACK@
 
 ## Disclaimer
 
@@ -18,18 +24,18 @@ Running these examples may provision AWS resources that incur charges. Users are
 
 Evaluate App::FargateStack in a non-production AWS account before using it to manage production infrastructure.
 
-@TOC@
+@TOC_BACK@
 
 ## Available Examples
 
 | Example | Description |
 | --- | --- |
-| [One-shot task](task/README.md) | Run a task on demand |
-| [Scheduled task](scheduled-task/README.md) | Execute a task on an EventBridge schedule |
-| [Daemon service](daemon/README.md) | Maintain a continuously running worker |
-| [Internal HTTP service](http/README.md) | Deploy an internal web application |
-| [Public HTTPS service](https/README.md) | Deploy a TLS-secured public web application |
-| [Multi-task stack](multi-task/README.md) | Combine independent workloads in one stack |
+| [One-shot task](task/README.html) | Run a task on demand |
+| [Scheduled task](scheduled-task/README.html) | Execute a task on an EventBridge schedule |
+| [Daemon service](daemon/README.html) | Maintain a continuously running worker |
+| [Internal HTTP service](http/README.html) | Deploy an internal web application |
+| [Public HTTPS service](https/README.html) | Deploy a TLS-secured public web application |
+| [Multi-task stack](multi-task/README.html) | Combine independent workloads in one stack |
 
 @TOC_BACK@
 
@@ -146,7 +152,9 @@ app-fargatestack -c task.yml --dryrun destroy
 app-fargatestack -c task.yml destroy
 ```
 
-Verify that resources have been removed. Some resources, such as buckets, queues and reused ALBs, are intentionally retained. Review the HTTPS example's certificate ownership warning before destroying a stack that uses an existing certificate.
+Individual delete commands remove only the selected workload, even if it is the last task in the configuration. Use `destroy` to remove shared infrastructure. The configuration remains reusable unless you specify `--purge-config`, which removes deleted task entries.
+
+Verify that resources have been removed. Some resources, such as buckets, queues and reused ALBs, are intentionally retained. Certificates are retained by default. ALBs with external or unknown ownership, shared ALBs and ALBs explicitly configured for retention are preserved.
 
 AWS charges may continue for infrastructure even after the containers have stopped.
 

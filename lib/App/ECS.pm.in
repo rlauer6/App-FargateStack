@@ -64,14 +64,15 @@ sub create_cluster {
 ########################################################################
 sub delete_service {
 ########################################################################
-  my ( $self, $cluster_name, $service_name ) = @_;
+  my ( $self, $cluster_name, $service_name, $force ) = @_;
 
   $cluster_name //= $self->get_cluster_name;
+  $force //= 1;
 
   croak 'usage: delete_service(cluster-name, service-name)'
     if !$cluster_name || !$service_name;
 
-  return $self->_request( 'DeleteService', { cluster => $cluster_name, service => $service_name, force => JSON::true } );
+  return $self->_request( 'DeleteService', { cluster => $cluster_name, service => $service_name, force => $force ? JSON::true : JSON::false } );
 }
 
 ########################################################################
@@ -255,9 +256,9 @@ sub delete_cluster {
 ########################################################################
 sub list_task_definitions {
 ########################################################################
-  my ( $self, $family_prefix, $query ) = @_;
+  my ( $self, $family_prefix, $query, $status ) = @_;
 
-  return $self->_request( 'ListTaskDefinitions', { $family_prefix ? ( familyPrefix => $family_prefix ) : () }, $query );
+  return $self->_request( 'ListTaskDefinitions', { $family_prefix ? ( familyPrefix => $family_prefix ) : (), $status ? ( status => $status ) : () }, $query );
 }
 
 ########################################################################
@@ -274,7 +275,7 @@ sub deregister_task_definition {
 ########################################################################
 sub delete_task_definitions {
 ########################################################################
-  my ( $self, $task_definitions ) = @_;
+  my ( $self, $task_definitions, $skip_deregister ) = @_;
 
   croak "usage: delete_task_definitions(task-definitions, [options])\n"
     if !$task_definitions;
@@ -286,7 +287,7 @@ sub delete_task_definitions {
   my @task_definition_list = @{$task_definitions};
 
   # ECS requires deregistration before deletion
-  foreach my $def (@task_definition_list) {
+  foreach my $def ( $skip_deregister ? () : @task_definition_list ) {
     my $result = $self->deregister_task_definition($def);
 
     croak sprintf "ERROR: could not deregister: [%s]\n%s", $def, $self->get_error

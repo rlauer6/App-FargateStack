@@ -86,6 +86,6 @@ app-fargatestack -c http.yml stop-service http-test
 app-fargatestack -c http.yml destroy
 ```
 
-An ALB that was reused rather than provisioned by App::FargateStack will not be deleted.
+ALBs with external or unverified ownership, shared ALBs and ALBs configured with `alb.retain: true` will not be deleted.
 
 Consult the official [App::FargateStack documentation](https://metacpan.org/pod/App::FargateStack::Pod) for a complete description of the configuration options available for this deployment type.

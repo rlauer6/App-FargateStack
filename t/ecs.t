@@ -129,6 +129,9 @@ my $error;
     $ecs->list_task_definitions( 'family', 'taskDefinitionArns' );
     is_deeply $calls[-1], [ ListTaskDefinitions => { familyPrefix => 'family' } ], 'family prefix';
 
+    $ecs->list_task_definitions( 'family', 'taskDefinitionArns', 'INACTIVE' );
+    is_deeply $calls[-1], [ ListTaskDefinitions => { familyPrefix => 'family', status => 'INACTIVE' } ], 'inactive revisions';
+
     my @definitions = map { "family:$_" } 1 .. 11;
     my $before = scalar @calls;
     $ecs->delete_task_definitions(\@definitions);
@@ -136,6 +139,11 @@ my $error;
       [ map { [ DeregisterTaskDefinition => { taskDefinition => $_ } ] } @definitions ], 'deregister before deletion';
     is_deeply $calls[-2], [ DeleteTaskDefinitions => { taskDefinitions => [ @definitions[0 .. 9] ] } ], 'first batch';
     is_deeply $calls[-1], [ DeleteTaskDefinitions => { taskDefinitions => ['family:11'] } ], 'remaining batch';
+
+    $before = scalar @calls;
+    $ecs->delete_task_definitions( ['family:12'], 1 );
+    is_deeply [ @calls[$before .. $#calls] ],
+      [ [ DeleteTaskDefinitions => { taskDefinitions => ['family:12'] } ] ], 'retry inactive revision without deregistering';
 
     $responses{DeleteTaskDefinitions} = { failures => [ { arn => 'family:1', reason => 'test' } ] };
     eval { $ecs->delete_task_definitions('family:1'); };
@@ -169,6 +177,8 @@ my $error;
       cluster => 'test-cluster', service => 'web', desiredCount => 0, forceNewDeployment => JSON::true
     } ], 'update service preserves zero and boolean';
 
+    $ecs->delete_service( 'test-cluster', 'web', 0 );
+    is_deeply $calls[-1], [ DeleteService => { cluster => 'test-cluster', service => 'web', force => JSON::false } ], 'non-forced service deletion';
     $ecs->delete_service( 'test-cluster', 'web' );
     is_deeply $calls[-1], [ DeleteService => { cluster => 'test-cluster', service => 'web', force => JSON::true } ], 'delete service';
 

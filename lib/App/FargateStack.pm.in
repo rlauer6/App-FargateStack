@@ -1251,11 +1251,7 @@ sub cmd_destroy {
 ########################################################################
   my ( $self, @args ) = @_;
 
-  my $config = $self->get_config;
-
   $self->set_dryrun( $self->get_dryrun ? '(dryrun)' : $EMPTY );
-
-  my %tasks = %{ $config->{tasks} };
 
   if ( !$self->get_force ) {
     my $warning = <<'END_OF_WARNING';
@@ -1280,12 +1276,7 @@ END_OF_WARNING
       if !confirm( sprintf 'Are you sure you want to delete the entire stack?' );
   }
 
-  foreach my $task_name ( keys %tasks ) {
-    $self->log_warn( 'destroy: deleting resources for: [%s]', $task_name );
-    $self->delete_task_resources($task_name);
-  }
-
-  return $SUCCESS;
+  return $self->destroy_stack;
 }
 
 ########################################################################
@@ -1338,43 +1329,37 @@ END_OF_TITLE
 }
 
 ########################################################################
+sub _select_teardown_task {
+########################################################################
+  my ( $self, $type, $scheduled ) = @_;
+
+  my $tasks = $self->get_config->{tasks};
+  my ($name) = $self->get_args;
+
+  my @matches = grep {
+    $tasks->{$_}->{type} =~ $type
+      && ( !defined $scheduled || !!$tasks->{$_}->{schedule} == $scheduled )
+  } keys %{$tasks};
+
+  if ( defined $name ) {
+    croak sprintf 'ERROR: invalid task [%s] for %s', $name, $self->command
+      if !any { $_ eq $name } @matches;
+
+    return $name;
+  }
+
+  croak sprintf 'Usage: %s %s task-name', $ENV{SCRIPT_NAME}, $self->command
+    if @matches != 1;
+
+  return $matches[0];
+}
+
+########################################################################
 sub cmd_delete_schedule {
 ########################################################################
   my ($self) = @_;
 
-  my $tasks = $self->get_config->{tasks};
-
-  my $task_name = $self->get_default_task_name( 'task', 'schedule' );
-
-  die sprintf "usage: %s delete-schedule task-name\n", $ENV{SCRIPT_NAME}
-    if !$task_name;
-
-  die sprintf "ERROR: %s is not a schedule task\n", $task_name
-    if $tasks->{$task_name}->{type} ne 'task' || !$tasks->{$task_name}->{schedule};
-
-  # $task_name must be a schedule because we filtered above
-  if ( !$self->get_force && scalar keys %{$tasks} == 1 ) {
-
-    print {*STDERR} <<"END_OF_ERROR";
-This is the only task in your configuration.
-
-If you want to stop the task from running, consider:
-  * Running: disable-scheduled-task $task_name
-    (This leaves the task in place but disables the EventBridge rule.)
-
-If you're sure you want to delete this stack use the --force option.
-
-Deletion aborted to prevent unintended removal of the entire stack.
-END_OF_ERROR
-    exit 1;
-  }
-
-  if ( !$self->get_force ) {
-    log_die( $self, 'Aborting...' )
-      if !confirm( sprintf 'Are you sure you want to delete the %s scheduled task', $task_name );
-  }
-
-  return $self->delete_task_resources($task_name);
+  return $self->delete_task_resources( $self->_select_teardown_task( qr/\Atask\z/xsm, $TRUE ) );
 }
 
 ########################################################################
@@ -1382,33 +1367,7 @@ sub cmd_delete_task {
 ########################################################################
   my ($self) = @_;
 
-  my $tasks = $self->get_config->{tasks};
-
-  my $task_name = $self->get_default_task_name('task');
-
-  die sprintf "usage: %s delete-task task-name\n", $ENV{SCRIPT_NAME}
-    if !$task_name;
-
-  die sprintf "ERROR: [%s] is a not a task\n", $task_name
-    if $tasks->{$task_name}->{type} ne 'task';
-
-  die sprintf "ERROR: [%s] is a scheduled task...use 'delete-schedule'\n", $task_name
-    if $tasks->{$task_name}->{schedule};
-
-  if ( !$self->get_force && scalar keys %{$tasks} == 1 ) {
-    print {*STDERR} <<"END_OF_ERROR";
-This is the only task in your configuration.
-
-If you're finished with this task and want to remove all artifacts,
-you can run:
-  * destroy
-
-Deletion aborted to prevent unintended removal of the entire stack.
-END_OF_ERROR
-    exit 1;
-  }
-
-  return $self->delete_task_resources($task_name);
+  return $self->delete_task_resources( $self->_select_teardown_task( qr/\Atask\z/xsm, $FALSE ) );
 }
 
 ########################################################################
@@ -1416,32 +1375,7 @@ sub cmd_delete_daemon {
 ########################################################################
   my ($self) = @_;
 
-  my $tasks     = $self->get_config->{tasks};
-  my $task_name = $self->get_default_task_name('daemon');
-
-  die "usage: $ENV{SCRIPT_NAME} delete-daemon task-name\n"
-    if !$task_name;
-
-  die sprintf "ERROR: [%s] is not a daemon\n", $task_name
-    if $tasks->{$task_name}->{type} ne 'daemon';
-
-  if ( scalar keys %{$tasks} == 1 && !$self->get_force ) {
-    my $msg = <<'END_OF_ERROR';
-+-----------------------------------------------+
-+                **WARNING**                    +
-+-----------------------------------------------+
-| This is the only task in your configuration.  |
-| You can stop the daemon from running with the |
-| "stop-service" command. Use --force to delete |
-| the task.                                     |
-+-----------------------------------------------+
-END_OF_ERROR
-    print {*STDERR} $self->maybe_colored( $BRIGHT_RED, $msg );
-
-    return $SUCCESS;
-  }
-
-  return $self->delete_task_resources($task_name);
+  return $self->delete_task_resources( $self->_select_teardown_task(qr/\Adaemon\z/xsm) );
 }
 
 ########################################################################
@@ -1449,28 +1383,7 @@ sub cmd_delete_http_service {
 ########################################################################
   my ($self) = @_;
 
-  my $tasks = $self->get_config->{tasks};
-
-  my ( $task_name, $err ) = $self->get_default_service_name();
-
-  die "usage: $ENV{SCRIPT_NAME} delete-http task-name\n"
-    if !$task_name || $err;
-
-  die "ERROR: [$task_name] is not an http task"
-    if !$tasks->{$task_name}->{type} =~ /^https?/xsm;
-
-  if ( scalar keys %{$tasks} == 1 ) {
-    my $msg = <<'END_OF_WARNING';
-WARNING: This is the only task in your configuration.
-
- - You can stop the http service from running with the "stop-service" command.
- - You can delete only the service with the "delete-service" command.
-
-END_OF_WARNING
-    print {*STDERR} colored( $msg, $BRIGHT_RED );
-  }
-
-  return $self->delete_task_resources($task_name);
+  return $self->delete_task_resources( $self->_select_teardown_task(qr/\Ahttps?\z/xsm) );
 }
 
 ########################################################################
@@ -1722,7 +1635,7 @@ sub main {
     output=s
     profile|p=s
     no-profile
-    purge_config
+    purge-config|purge_config
     region|r=s
     route53-profile|R=s
     skip-register|s

@@ -1,0 +1,243 @@
+#!/usr/bin/env perl
+
+use strict;
+use warnings;
+
+use App::FargateStack::Builder;
+use English qw(-no_match_vars);
+use Storable qw(dclone);
+use Test::More;
+
+{
+  package Local::Teardown;
+
+  use parent -norequire, 'App::FargateStack::Builder';
+
+  sub new {
+    my ($class) = @_;
+
+    return bless {
+      config => {
+        cluster => { name => 'example' },
+        tasks => {
+          job => { type => 'task', arn => 'arn:job' },
+          cron => { type => 'task', schedule => 'rate(1 minute)', arn => 'arn:cron' },
+          daemon => { type => 'daemon', arn => 'arn:daemon' },
+        },
+        log_group => { name => 'logs' },
+        security_groups => { fargate => { group_id => 'sg-1' } },
+      },
+      calls => [],
+      cluster => { clusterName => 'example', status => 'ACTIVE', runningTasksCount => 0, pendingTasksCount => 0 },
+      rule => { State => 'DISABLED' },
+      service => { desiredCount => 0, runningCount => 0, pendingCount => 0 },
+      services => ['arn:service/example/daemon'],
+      force => 1,
+    }, $class;
+  }
+
+  sub get_config { return shift->{config}; }
+  sub get_force { return shift->{force}; }
+  sub get_confirm_all { return shift->{confirm_all}; }
+  sub get_dryrun { return shift->{dryrun} // q{}; }
+  sub get_purge_config { return shift->{purge}; }
+  sub log_warn { return; }
+  sub log_info { return; }
+  sub common_args {
+    my ( $self, @keys ) = @_;
+
+    my %args = ( %{ $self->{config} }, config => $self->{config}, dryrun => $self->get_dryrun );
+
+    return @args{@keys};
+  }
+
+  sub create_default { return 'example'; }
+  sub fetch_ecs { return shift; }
+  sub fetch_events { return shift; }
+  sub fetch_elbv2 { return shift; }
+  sub set_event_bus_name { return; }
+  sub check_result { return 1; }
+  sub describe_clusters { return { clusters => [shift->{cluster}] }; }
+  sub list_services { return shift->{services}; }
+  sub describe_services { return [shift->{service}]; }
+  sub describe_rule { return shift->{rule}; }
+  sub list_tasks { return shift->{arns} // []; }
+  sub describe_tasks { return shift->{details} // []; }
+
+  sub list_task_definitions {
+    my ( $self, $family, $query, $status ) = @_;
+
+    return $self->{definitions}->{$status} // [];
+  }
+  sub delete_task_definitions {
+    my ( $self, $definitions, $inactive ) = @_;
+
+    return $self->_record( join q{:}, $inactive ? 'inactive' : 'active', @{$definitions} );
+  }
+  sub delete_service {
+    my ( $self, $cluster, $name, $force ) = @_;
+
+    return $self->_record( join q{:}, 'delete-service', $cluster, $name, $force );
+  }
+
+  sub _record {
+    my ( $self, $message ) = @_;
+
+    push @{ $self->{calls} }, $message;
+
+    die "simulated failure\n"
+      if ( $self->{fail} // q{} ) eq $message;
+
+    return;
+  }
+
+  sub _delete_scheduled_task { return $_[0]->_record('schedule'); }
+  sub _delete_service { return $_[0]->_record('service'); }
+  sub _delete_target_group { return; }
+  sub _delete_task_definitions {
+    my ( $self, $confirm, $name ) = @_;
+
+    $self->_record("task:$name");
+
+    delete $self->{config}->{tasks}->{$name}->{arn}
+      if !$self->get_dryrun;
+
+    return;
+  }
+  sub _delete_log_group { return $_[0]->_record('logs'); }
+  sub _delete_roles { return $_[0]->_record('roles'); }
+  sub _delete_security_group { return $_[0]->_record('security-group'); }
+  sub _delete_cluster { return $_[0]->_record('cluster'); }
+  sub update_config { return $_[0]->_record('save'); }
+  sub build_iam_role { die 'unexpected IAM rebuild'; }
+}
+
+subtest 'preflight protects the entire stack' => sub {
+  my $builder = Local::Teardown->new;
+  $builder->{service}->{pendingCount} = 1;
+  eval { $builder->destroy_stack; };
+  like $EVAL_ERROR, qr/still running/sm, 'pending service rejected';
+  is_deeply $builder->{calls}, [], 'no deletion or save';
+
+  $builder->{service}->{pendingCount} = 0;
+  $builder->{rule}->{State} = 'ENABLED';
+  eval { $builder->destroy_stack; };
+  like $EVAL_ERROR, qr/disable scheduled task/sm, 'enabled rule rejected';
+  is_deeply $builder->{calls}, [], 'no deletion or save';
+
+  $builder->{rule}->{State} = 'DISABLED';
+  $builder->{arns} = ['arn:task'];
+  eval { $builder->destroy_stack; };
+  like $EVAL_ERROR, qr/running or pending tasks/sm, 'outstanding task rejected';
+  is_deeply $builder->{calls}, [], 'no deletion or save';
+};
+
+subtest 'partial deletion never destroys shared infrastructure' => sub {
+  my $builder = Local::Teardown->new;
+
+  $builder->{config}->{tasks} = { job => $builder->{config}->{tasks}->{job} };
+  $builder->{purge} = 1;
+  $builder->delete_task_resources('job');
+
+  is_deeply $builder->{calls}, [qw(task:job save)], 'last workload removed without shared deletion';
+  is_deeply $builder->{config}->{tasks}, {}, 'purged workload entry';
+
+  $builder->{services} = [];
+  $builder->{calls} = [];
+  $builder->destroy_stack;
+  is_deeply $builder->{calls}, [qw(logs roles security-group cluster save)], 'destroy works after last workload purged';
+};
+
+subtest 'full teardown order and failure' => sub {
+  my $builder = Local::Teardown->new;
+  $builder->{purge} = 1;
+  $builder->{fail} = 'task:daemon';
+
+  eval { $builder->destroy_stack; };
+  like $EVAL_ERROR, qr/simulated failure/sm, 'failure propagates';
+  is_deeply $builder->{calls}, [qw(schedule task:cron save service task:daemon save)], 'shared teardown not started';
+  ok exists $builder->{config}->{tasks}->{cron}, 'full destroy defers purge';
+  ok exists $builder->{config}->{tasks}->{daemon}->{arn}, 'failed workload retains ARN';
+
+  $builder->{calls} = [];
+  delete $builder->{fail};
+  $builder->destroy_stack;
+
+  is_deeply $builder->{calls},
+    [qw(schedule task:cron save service task:daemon save task:job save logs roles security-group cluster save)],
+    'workloads first and shared resources once';
+  is_deeply $builder->{config}->{tasks}, {}, 'purged after all deletions succeed';
+};
+
+subtest 'dry run leaves configuration unchanged' => sub {
+  my $builder = Local::Teardown->new;
+  $builder->{dryrun} = '(dryrun)';
+  $builder->{purge} = 1;
+  my $before = dclone $builder->{config};
+
+  $builder->destroy_stack;
+  is_deeply $builder->{config}, $before, 'configuration unchanged';
+  ok !grep( { $_ eq 'save' } @{ $builder->{calls} } ), 'no config save';
+};
+
+subtest 'active tasks are checked by family for partial deletion' => sub {
+  my $builder = Local::Teardown->new;
+  $builder->{arns} = ['arn:task'];
+  $builder->{details} = [{ taskDefinitionArn => 'arn:aws:ecs:region:account:task-definition/job:2', lastStatus => 'PENDING' }];
+
+  eval { $builder->delete_task_resources('job'); };
+  like $EVAL_ERROR, qr/still running or pending/sm, 'selected task blocked';
+
+  $builder->{details}->[0]->{taskDefinitionArn} = 'arn:aws:ecs:region:account:task-definition/other:2';
+  $builder->delete_task_resources('job');
+  is_deeply $builder->{calls}, [qw(task:job save)], 'other workload does not block deletion';
+};
+
+subtest 'retry task revisions and select exact service' => sub {
+  my $builder = Local::Teardown->new;
+
+  $builder->{definitions} = {
+    ACTIVE => ['arn:task-definition/job:2', 'arn:task-definition/job-other:1'],
+    INACTIVE => ['arn:task-definition/job:1'],
+  };
+
+  App::FargateStack::Builder::_delete_task_definitions( $builder, 0, 'job' );
+  is_deeply $builder->{calls}, [
+    'inactive:arn:task-definition/job:1',
+    'active:arn:task-definition/job:2',
+  ], 'retry inactive revisions; exact family only';
+  ok !exists $builder->{config}->{tasks}->{job}->{arn}, 'successful deletion clears ARN';
+
+  $builder->{calls} = [];
+  App::FargateStack::Builder::_delete_service( $builder, 0, 'other', 'daemon' );
+  is_deeply $builder->{calls}, [], 'other service not deleted';
+  App::FargateStack::Builder::_delete_service( $builder, 0, 'daemon', 'daemon' );
+  is_deeply $builder->{calls}, ['delete-service:example:daemon:0'], 'selected service deleted without force';
+};
+
+subtest 'purge preserves shared EFS metadata' => sub {
+  my $builder = Local::Teardown->new;
+  my $config = $builder->{config};
+  $builder->{purge} = 1;
+
+  $config->{tasks}->{job}->{efs} = { id => 'fs-1', authorize_ingress => 1 };
+  $builder->delete_task_resources('job');
+
+  is_deeply $config->{security_groups}->{fargate}->{efs_ingress}->{'fs-1'},
+    { id => 'fs-1', authorize_ingress => 1 }, 'EFS ingress remains available for later destroy';
+};
+
+subtest 'declined deletion aborts' => sub {
+  my $builder = Local::Teardown->new;
+  $builder->{force} = 0;
+
+  no warnings 'redefine';
+  local *App::FargateStack::Builder::confirm = sub { return 0; };
+  eval { $builder->delete_task_resources('job'); };
+  like $EVAL_ERROR, qr/Teardown aborted/sm, 'declined prompt aborts';
+  is_deeply $builder->{calls}, [], 'no deletion or save';
+};
+
+done_testing;
+
+1;

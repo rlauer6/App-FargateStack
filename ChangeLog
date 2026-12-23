@@ -45,6 +45,49 @@ Wed Dec 23 2026
 	* examples/http/README.md.in: document ALB retention
 	* examples/https/README.md.in: document certificate retention
 
+	[1.1.1-26b]:
+	* project.mk: include examples/examples.mk
+	* examples/.gitignore: new
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	(cmd_destroy)
+	- delegate full stack teardown
+	(_select_teardown_task): new
+	(cmd_delete_schedule, cmd_delete_task, cmd_delete_daemon, cmd_delete_http_service)
+	- remove workload without deleting shared resources
+	(main)
+	- standardize --purge-config
+	* lib/App/FargateStack/Builder.pm.in
+	(validate_teardown, _teardown_cluster, _teardown_rule): new
+	- check workload state before deletion
+	(confirm_teardown, destroy_stack, _purge_task_config, _save_teardown, _run_teardown): new
+	(delete_task_resources)
+	- separate workload deletion from stack teardown
+	- preserve shared IAM resources
+	(_delete_cluster, _delete_service, _delete_task_definitions, _delete_scheduled_task)
+	- support retry of incomplete teardown
+	(_delete_target_group, _delete_http)
+	- tolerate missing resources on retry
+	(_delete_security_group, _delete_alb_security_group)
+	- revoke ingress for all configured EFS filesystems
+	- limit dependency retries
+	* lib/App/ECS.pm.in
+	(delete_service)
+	- support non-forced service deletion
+	(list_task_definitions, delete_task_definitions)
+	- support deleting inactive revisions
+
+	[tests]:
+	* t/stack-teardown.t: new
+	* t/ecs.t: test inactive revisions and non-forced service deletion
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in: document teardown and purge behavior
+	* README.md.in, examples/README.md.in: document workload and stack deletion
+	* examples/examples.mk: new
+	* examples/Dockerfile: new
+
 Wed Dec 23 04:51:27 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-25]:

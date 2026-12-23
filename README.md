@@ -122,7 +122,7 @@ object-oriented use. As such, this section is intentionally omitted.
     delete-task               task-name                    deletes all resources associated with a task (See Note 11)
     delete-autoscaling-policy task-name                    deletes a metric based scaling policy for the task
     delete-scheduled-action   action-name                  deletes an existing autoscaling scheduled action
-    delete-scheduled-task     task-name                    deletes all resources associated with a scheduled task (See Note 11)
+    delete-schedule          task-name                    deletes all resources associated with a scheduled task (See Note 11)
     delete-daemon             task-name                    deletes all resources associated with a daemon  (See Note 11)
     delete-http-service       task-name                    deletes all resources associated with a http service  (See Note 11)
     deploy-image              repository[:tag]             publish a local image to ECR
@@ -169,7 +169,7 @@ object-oriented use. As such, this section is intentionally omitted.
     --output                   output type for some commands, valid values: text|json
     --no-profile               omit explicit AWS profile selection (See Note 14)
     -p, --profile              AWS profile (see Note 1)
-    --purge-config             remove deleted tasks from multi-task configs
+    --purge-config             remove deleted task entries from the configuration
     --route53-profile          set this if your Route 53 zones are in a different account (See Note 10)
     -s, --skip-register        skips registering a new task definition when using update-target (See Note 7)
     -u, --update, --no-update  update config (See Note 9)
@@ -1057,9 +1057,9 @@ resources.
 
 See ["Notes on Deletion of Resources"](#notes-on-deletion-of-resources) for additional details.
 
-### delete-scheduled-task
+### delete-schedule
 
-    delete-scheduled-task task-name
+    delete-schedule task-name
 
 Deletes the AWS resources associated with a task of type `task` that
 includes a `schedule:` key.
@@ -1078,30 +1078,29 @@ See ["Notes on Deletion of Resources"](#notes-on-deletion-of-resources) for addi
 
 Deletes the AWS resources associated with a task of type `http` or `https`.
 
-If the Application Load Balancer (ALB) used by the service was
-provisioned by `App::FargateStack`, it will be automatically
-deleted. However, if the ALB was discovered but not created by
-`App::FargateStack`, it will be preserved. In that case, only the listener
-rules provisioned by `App::FargateStack` will be removed.
-
-This command will also not delete any ACM certificate that was
-provisioned by `App::FargateStack`.
+An ALB is deleted only when ownership is established, it is not shared,
+and retention is not enabled. Certificates are retained by default.
 
 See ["Notes on Deletion of Resources"](#notes-on-deletion-of-resources) for additional details.
 
 ### destroy
 
-Removes all resources provisioned by `App::FargateStack`. This command
-will confirm deletion before removing any resources. Use `--force` to
-prevent confirmation.  Use `--confirm-all` to confirm deletion of
-every resource.
+Removes workload resources, then shared stack resources (log group,
+IAM roles and policies, task security group and cluster). Before
+deleting any resources, all services must be stopped, schedules
+disabled and outstanding tasks stopped. Retention rules still apply.
 
-After this command is executed a skeleton of the tasks will
-remain. You can run `plan` again and then `apply` to reprovision
-the stack.
+Use `--force` to skip confirmation, or `--confirm-all` to confirm each
+resource deletion. Neither option bypasses the preflight checks.
+Declining an individual deletion aborts the operation.
 
-Use the `--dryrun` and `--confirm-all` options to review the
-resources to be removed.
+After teardown, the task definitions in the YAML remain as reusable
+configuration skeletons. `--purge-config` removes the deleted task
+entries instead. It does not change which AWS resources are deleted.
+
+Use `--dryrun` to review the resources to be removed without deleting
+resources or purging configuration. If a deletion fails, correct the
+problem and repeat the command using the updated configuration.
 
 ### disable-scheduled-task
 
@@ -1424,15 +1423,17 @@ Outputs the current version of `App::FargateStack`.
 
 - You will be prompted to confirm the operation before any task is
 deleted.
-- If the specified task is the only one defined in your configuration
-file, its configuration will not be fully removed. Instead, the task's
-provisioned resource ARNs and names will be deleted, leaving behind a
-minimal configuration skeleton. This allows you to re-provision the
-task later by running `plan` against the skeleton, avoiding the need
-to recreate it from scratch.
+- Individual delete commands remove only the selected workload, even if
+  it is the last task in the configuration. Shared resources remain until
+  `destroy`. IAM roles and policies are not rebuilt during deletion;
+  review them separately using `update-policy` if appropriate.
+- Task entries remain as configuration skeletons unless `--purge-config`
+  is specified. Stop the workload and disable its schedule, if applicable,
+  before deleting it.
 - `App::FargateStack` does not delete ECR images associated with tasks.
-- ACM certificates provisioned by `App::FargateStack` will not be
-deleted.
+- ACM certificates are retained by default. External or shared ALBs,
+  certificates still in use, buckets, queues and EFS filesystems are
+  retained.
 
     [Back to Table of Contents](#table-of-contents)
 

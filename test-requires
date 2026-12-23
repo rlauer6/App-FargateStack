@@ -2,3 +2,4 @@ Class::Accessor::Fast 0.51
 JSON 4.12
 Role::Tiny::With 2.002005
 URI::Escape 5.40
+parent 0.241

@@ -505,148 +505,310 @@ For scheduled task we can delete
  - rule 
  - rule target
 
-If only 1 task in the configuration file, we can delete the entire stack.
-
-The task definition ARN will be deleted to indicate that the task resources were
-removed.
+Shared stack resources are removed only by C<destroy_stack>.
 
 =cut
 
 ########################################################################
-# type = task|scheduled|daemon|https?
+sub _teardown_cluster {
 ########################################################################
-sub delete_task_resources {
+  my ($self) = @_;
+
+  my $config = $self->get_config;
+  my $name = ( $config->{cluster} // {} )->{name} // $self->create_default('cluster-name');
+  my $ecs = $self->fetch_ecs;
+  my $result = $ecs->describe_clusters($name);
+
+  my $found = $ecs->check_result(
+    message => 'ERROR: could not describe cluster: [%s]',
+    params  => [$name],
+    regexp  => qr/ClusterNotFoundException/xsm,
+  );
+
+  return
+    if !$found;
+
+  croak sprintf 'ERROR: missing cluster details for [%s]', $name
+    if !$result || !defined $result->{clusters};
+
+  croak sprintf 'ERROR: could not establish cluster state for [%s]', $name
+    if any { ( $_->{reason} // q{} ) ne 'MISSING' } @{ $result->{failures} // [] };
+
+  my ($cluster) = grep { $_->{clusterName} eq $name && $_->{status} ne 'INACTIVE' } @{ $result->{clusters} };
+
+  croak sprintf 'ERROR: cluster [%s] is not ACTIVE', $name
+    if $cluster && $cluster->{status} ne 'ACTIVE';
+
+  return $cluster;
+}
+
+########################################################################
+sub _teardown_rule {
 ########################################################################
   my ( $self, $task_name ) = @_;
 
-  my ( $config, $tasks, $dryrun, $security_groups, $cluster )
-    = $self->common_args(qw(config tasks dryrun security_groups cluster));
+  my $task = $self->get_config->{tasks}->{$task_name};
+  my $events = $self->fetch_events;
+  $events->set_event_bus_name( $task->{event_bus_name} // 'default' );
 
-  my @active_tasks = grep { $tasks->{$_}->{arn} } keys %{$tasks};
+  my $name = $self->create_default( 'rule-name', $task_name );
+  my $rule = $events->describe_rule($name);
+  my $found = $events->check_result(
+    message => 'ERROR: could not describe rule: [%s]',
+    params  => [$name],
+    regexp  => qr/ResourceNotFoundException/xsm,
+  );
 
-  my $num_tasks = scalar keys %{$tasks};
+  return
+    if !$found;
 
-  $self->log_info( '%s: number of tasks: %s active tasks: %s', $self->command, $num_tasks, scalar @active_tasks );
+  croak sprintf 'ERROR: no rule state for [%s]', $name
+    if !$rule || !defined $rule->{State};
 
-  # check to see if service is running before removing resources
+  croak sprintf 'ERROR: disable scheduled task [%s] first', $task_name
+    if $rule->{State} ne 'DISABLED';
+
+  return $rule;
+}
+
+########################################################################
+sub validate_teardown {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my $tasks = $self->get_config->{tasks};
+  my @names = defined $task_name ? ($task_name) : sort keys %{$tasks};
+
+  foreach my $name (@names) {
+    croak sprintf 'ERROR: unknown task [%s]', $name
+      if !exists $tasks->{$name};
+
+    $self->_teardown_rule($name)
+      if defined $tasks->{$name}->{schedule};
+  }
+
+  my $cluster = $self->_teardown_cluster;
+
+  return
+    if !$cluster;
+
+  my $cluster_name = $cluster->{clusterName};
+  my $ecs = $self->fetch_ecs;
+  my $services = $ecs->list_services( $cluster_name, 'serviceArns' );
+  $ecs->check_result( message => 'ERROR: could not list services for [%s]', $cluster_name );
+
+  foreach my $arn ( @{ $services // [] } ) {
+    my ($name) = $arn =~ m{([^/]+)\z}xsm;
+
+    next if defined $task_name && $name ne $task_name;
+
+    croak sprintf 'ERROR: service [%s] is not managed by this stack', $name
+      if !exists $tasks->{$name} || $tasks->{$name}->{type} !~ /\A(?:https?|daemon)\z/xsm;
+
+    my $details = $ecs->describe_services( cluster_name => $cluster_name, service_name => $name, query => 'services' );
+    $ecs->check_result( message => 'ERROR: could not describe service [%s]', $name );
+
+    my ($service) = @{ $details // [] };
+
+    croak sprintf 'ERROR: missing service details for [%s]', $name
+      if !$service || any { !defined $service->{$_} } qw(desiredCount runningCount pendingCount);
+
+    croak sprintf 'ERROR: service [%s] is still running...stop service first.', $name
+      if any { $service->{$_} } qw(desiredCount runningCount pendingCount);
+  }
+
+  # ListTasks includes tasks whose desired state is RUNNING even when their
+  # current state is PENDING. Cluster counts also cover tasks stopping.
+  if ( !defined $task_name && ( $cluster->{runningTasksCount} || $cluster->{pendingTasksCount} ) ) {
+    croak 'ERROR: cluster still has running or pending tasks';
+  }
+
+  my $arns = $ecs->list_tasks( $cluster_name, 'taskArns', 'RUNNING' );
+  $ecs->check_result( message => 'ERROR: could not list tasks for [%s]', $cluster_name );
+
+  if ( !defined $task_name ) {
+    croak 'ERROR: cluster still has running or pending tasks'
+      if @{ $arns // [] };
+    return;
+  }
+
+  my $family = $tasks->{$task_name}->{family} // $task_name;
+
+  # Do not block deletion of one workload because another is active.
+  # Include stopping tasks if the cluster reports running or pending work.
+  my @arns = @{ $arns // [] };
+  if ( $cluster->{runningTasksCount} || $cluster->{pendingTasksCount} ) {
+    my $stopping = $ecs->list_tasks( $cluster_name, 'taskArns', 'STOPPED' );
+    $ecs->check_result( message => 'ERROR: could not list stopped tasks for [%s]', $cluster_name );
+    @arns = uniq @arns, @{ $stopping // [] };
+  }
+
+  while ( my @batch = splice @arns, 0, 100 ) {
+    my $details = $ecs->describe_tasks( $cluster_name, \@batch, 'tasks' );
+    $ecs->check_result( message => 'ERROR: could not describe tasks for [%s]', $cluster_name );
+
+    croak 'ERROR: incomplete task details during teardown'
+      if scalar @{ $details // [] } != scalar @batch;
+
+    foreach my $task ( @{$details} ) {
+      next if ( $task->{lastStatus} // q{} ) eq 'STOPPED';
+
+      croak 'ERROR: missing task definition during teardown'
+        if !$task->{taskDefinitionArn};
+
+      croak sprintf 'ERROR: task [%s] is still running or pending', $task_name
+        if $task->{taskDefinitionArn} =~ m{/\Q$family\E:\d+\z}xsm;
+    }
+  }
+
+  return;
+}
+
+########################################################################
+sub confirm_teardown {
+########################################################################
+  my ( $prompt, @args ) = @_;
+
+  croak 'Teardown aborted; remaining resources were not deleted'
+    if !confirm( $prompt, @args );
+
+  return $TRUE;
+}
+
+########################################################################
+sub destroy_stack {
+########################################################################
+  my ($self) = @_;
+
+  my ( $tasks, $dryrun ) = $self->common_args(qw(tasks dryrun));
+
+  $self->validate_teardown;
+
+  foreach my $name ( sort keys %{$tasks} ) {
+    $self->delete_task_resources( $name, $TRUE );
+  }
+
+  my $confirm_all = $self->get_confirm_all && !$self->get_force;
+
+  $self->_run_teardown( sub {
+    $self->_delete_log_group($confirm_all);
+    $self->_delete_roles($confirm_all);
+    $self->_delete_security_group($confirm_all);
+    $self->_delete_cluster($confirm_all);
+
+    if ( !$dryrun && $self->get_purge_config ) {
+      foreach my $name ( keys %{$tasks} ) {
+        $self->_purge_task_config($name);
+      }
+    }
+
+    return;
+  } );
+
+  return $SUCCESS;
+}
+
+########################################################################
+sub _purge_task_config {
+########################################################################
+  my ( $self, $name ) = @_;
+
+  my $config = $self->get_config;
+  my $task = $config->{tasks}->{$name};
+
+  # Preserve shared resource references before dropping workload metadata.
+  my $arn = certificate_arn( $config, $task );
+  $config->{certificate}->{arn} //= $arn
+    if $arn;
+
+  my $efs = $task->{efs};
+  my $group = ( $config->{security_groups} // {} )->{fargate};
+
+  if ( $group && $group->{group_id} && $efs && $efs->{authorize_ingress} && $efs->{id} ) {
+    $group->{efs_ingress}->{ $efs->{id} } = { %{$efs} };
+  }
+
+  delete $config->{tasks}->{$name};
+
+  return;
+}
+
+########################################################################
+sub _save_teardown {
+########################################################################
+  my ($self) = @_;
+
+  my $config = $self->get_config;
+  delete @{$config}{qw(id last_updated)};
+  $self->update_config;
+
+  return;
+}
+
+########################################################################
+sub _run_teardown {
+########################################################################
+  my ( $self, $delete ) = @_;
+
+  # Save progress even when the caller catches the deletion exception.
+  my $ok = eval { $delete->(); $TRUE; };
+  my $error = $EVAL_ERROR;
+
+  $self->_save_teardown
+    if !$self->get_dryrun;
+
+  die $error
+    if !$ok;
+
+  return;
+}
+
+########################################################################
+sub delete_task_resources {
+########################################################################
+  my ( $self, $task_name, $destroy ) = @_;
+
+  my ( $config, $tasks, $dryrun ) = $self->common_args(qw(config tasks dryrun));
+  croak sprintf 'ERROR: unknown task [%s]', $task_name
+    if !exists $tasks->{$task_name};
+
   my $type = $tasks->{$task_name}->{type};
 
-  if ( !$self->get_force ) {
-    return $SUCCESS
-      if !confirm( sprintf 'Are you sure you want to delete the %s (%s) task?', $task_name, $type );
+  if (!$destroy) {
+    $self->validate_teardown($task_name);
+
+    confirm_teardown( 'Are you sure you want to delete the %s (%s) task?', $task_name, $type )
+      if !$self->get_force;
   }
 
-  if ( $type =~ /^(?:https?|daemon)$/xsm ) {
-    $self->log_trace( sub { return Dumper( [ cluster => $cluster ] ); } );
+  my $confirm_all = $self->get_confirm_all && !$self->get_force;
 
-    log_die( $self, 'ERROR: service [%s] is still running...stop service first.', $task_name )
-      if $self->is_service_running($task_name);
-  }
+  $self->_run_teardown( sub {
+    $self->_delete_scheduled_task( $confirm_all, $task_name )
+      if defined $tasks->{$task_name}->{schedule};
 
-  if ( !$dryrun ) {
-    $self->log_error('WARNING: "dryrun" mode not enabled...resources will be removed!');
-  }
+    if ( $type =~ /\A(?:daemon|https?)\z/xsm ) {
+      $self->_delete_service( $confirm_all, $task_name, $type );
 
-  my $confirm_all = $self->get_confirm_all;
-
-  ######################################################################
-  # -- delete log group
-  ######################################################################
-  if ( $num_tasks == 1 ) {
-    $self->_delete_log_group( $confirm_all, $task_name );
-  }
-
-  ######################################################################
-  # -- delete roles & policies
-  ######################################################################
-  if ( $num_tasks == 1 ) {
-    $self->_delete_roles($confirm_all);
-  }
-
-  ######################################################################
-  # -- delete scheduled task
-  ######################################################################
-  if ( defined $tasks->{$task_name}->{schedule} ) {
-    $self->_delete_scheduled_task( $confirm_all, $task_name );
-  }
-
-  ######################################################################
-  # -- delete task definitions
-  ######################################################################
-  $self->_delete_task_definitions( $confirm_all, $task_name );
-
-  ######################################################################
-  # -- delete service
-  ######################################################################
-
-  if ( $type =~ /^(?:daemon|https?)$/xsm ) {
-    ####################################################################
-    # -- remove alias record
-    ####################################################################
-    if ( $type ne 'daemon' ) {
-      $self->_delete_alias_record($confirm_all);
+      $self->_delete_alias_record($confirm_all)
+        if $type ne 'daemon';
     }
 
-    $self->_delete_service( $confirm_all, $task_name, $type );
-  }
+    if ( $type =~ /\Ahttps?\z/xsm ) {
+      $self->_delete_http( $confirm_all, $task_name );
 
-  ######################################################################
-  # -- delete http(s)
-  ######################################################################
-  if ( $type =~ /^(?:https?)$/xsm ) {
-    $self->_delete_http( $confirm_all, $task_name );
-
-    if ( certificate_arn( $config, $tasks->{$task_name} ) ) {
-      $self->_delete_certificate($task_name);
+      $self->_delete_certificate( $task_name, $confirm_all )
+        if certificate_arn( $config, $tasks->{$task_name} );
     }
-  }
 
-  ####################################################################
-  # -- remove target group
-  ####################################################################
-  $self->_delete_target_group( $confirm_all, $task_name );
+    $self->_delete_target_group( $confirm_all, $task_name );
+    $self->_delete_task_definitions( $confirm_all, $task_name );
 
-  ######################################################################
-  # -- delete security group
-  ######################################################################
-  if ( $num_tasks == 1 ) {
-    $self->_delete_security_group( $confirm_all, $task_name );
-  }
+    $self->_purge_task_config($task_name)
+      if !$dryrun && !$destroy && $self->get_purge_config;
 
-  ######################################################################
-  # -- delete cluster
-  ######################################################################
-  if ( $num_tasks == 1 ) {
-    $self->_delete_cluster( $confirm_all, $task_name );
-  }
-
-  ######################################################################
-  # -- iam role (resource changes may require new policy)
-  ######################################################################
-  if ( $num_tasks != 1 ) {
-    $self->log_warn( 'iam: number of tasks is %s', $num_tasks );
-    $self->log_warn('iam: looking to see if we need to update role...');
-    $self->build_iam_role();
-  }
-
-  ######################################################################
-  # NOTE: Skeletons of deleted tasks are left in the confguration file
-  # for single task config and for multi-task configs. --purge-config
-  # will allow purging of tasks in multi-task configs only...
-  ######################################################################
-  if ( $self->get_purge_config ) {
-    delete $tasks->{$task_name};
-  }
-
-  if ( !$dryrun ) {
-    delete $config->{id};
-    delete $config->{last_updated};
-
-    $self->update_config;
-    $self->log_info(
-      'builder: A skeleton configuration remains that will allow you to recreate the stack. Run "app-FargateStack plan" to rehydrate your configuration.'
-    );
-  }
+    return;
+  } );
 
   return $SUCCESS;
 }
@@ -654,7 +816,7 @@ sub delete_task_resources {
 ########################################################################
 sub _delete_certificate {
 ########################################################################
-  my ( $self, $task_name ) = @_;
+  my ( $self, $task_name, $confirm_all ) = @_;
 
   my $config = $self->get_config;
 
@@ -708,6 +870,9 @@ sub _delete_certificate {
       return;
     }
 
+    confirm_teardown( 'acm: delete certificate [%s]?', $arn )
+      if $confirm_all;
+
     $self->log_warn( 'acm: certificate [%s] will be deleted...%s', $arn, $dryrun );
 
     return
@@ -749,23 +914,22 @@ sub _delete_cluster {
 
   my ( $config, $dryrun, $tasks, $cluster ) = $self->common_args(qw(config dryrun tasks cluster));
 
-  my $cluster_name = $cluster->{name};
+  my $cluster_name = ( $cluster // {} )->{name};
 
   if ( !$cluster_name ) {
     $self->log_warn('cluster: no cluster defined in configuration...skipping deletion');
     return;
   }
 
-  my $confirmed = $confirm_all ? confirm( 'cluster: delete cluster: [%s]', $cluster_name ) : $TRUE;
+  my $confirmed = $confirm_all ? confirm_teardown( 'cluster: delete cluster: [%s]', $cluster_name ) : $TRUE;
 
   if ($confirmed) {
     my $ecs = $self->fetch_ecs;
 
-    my $clusters = $ecs->describe_clusters( $cluster_name, 'clusters' );
-    $ecs->check_result( message => 'ERROR: could not describe cluster: [%s]', $cluster_name );
-
-    if ( !any { $_->{clusterName} eq $cluster_name && $_->{status} eq 'ACTIVE' } @{ $clusters // [] } ) {
+    if ( !$self->_teardown_cluster ) {
       $self->log_warn( 'cluster: [%s] does not exist or is INACTIVE...skipping deletion', $cluster_name );
+      delete $config->{cluster}
+        if !$dryrun;
       return;
     }
 
@@ -776,11 +940,11 @@ sub _delete_cluster {
       $ecs->check_result(
         message => 'ERROR: could not delete cluster: [%s]',
         params  => [$cluster_name],
-        regexp  => qr/nosuchentity/xmsi,
+        regexp  => qr/nosuchentity|ClusterNotFoundException/xmsi,
         warn    => $TRUE,
       );
 
-      $self->log_warn( 'cluster: [%s] deleted successfully...status: [%s]', $cluster_name, $result->{cluster}->{status} );
+      $self->log_warn( 'cluster: [%s] deleted successfully...status: [%s]', $cluster_name, ( $result // {} )->{cluster}->{status} // 'absent' );
 
       delete $config->{cluster};
     }
@@ -803,7 +967,7 @@ sub _delete_alias_record {
   return  # belt & suspenders...we should never get here
     if !$domain;
 
-  my $confirmed = $confirm_all ? confirm( 'route53: delete alias record for: [%s]', $domain ) : $TRUE;
+  my $confirmed = $confirm_all ? confirm_teardown( 'route53: delete alias record for: [%s]', $domain ) : $TRUE;
 
   if ($confirmed) {
     $self->remove_alias_record( $alb->{arn} );
@@ -822,19 +986,22 @@ sub _delete_service {
 
   my ( $config, $dryrun, $tasks ) = $self->common_args(qw(config dryrun tasks));
 
-  my $cluster_name = $config->{cluster}->{name} // $self->create_default('cluster-name');
+  my $cluster = $self->_teardown_cluster;
 
+  return if !$cluster;
+
+  my $cluster_name = $cluster->{clusterName};
   my $ecs = $self->fetch_ecs;
 
   my $services = $ecs->list_services( $cluster_name, 'serviceArns' );
   $ecs->check_result( message => 'ERROR: could not list services for cluster: [%s]', $cluster_name );
 
-  if ( !$services || !@{$services} ) {
-    $self->log_warn( 'service: no services exist for cluster: [%s]...skipping deletion', $cluster_name );
+  if ( !any { m{/\Q$service_name\E\z}xsm } @{ $services // [] } ) {
+    $self->log_warn( 'service: [%s] not found in cluster [%s]...skipping deletion', $service_name, $cluster_name );
     return;
   }
 
-  my $confirmed = $confirm_all ? confirm( 'service: delete %s service?', $type ) : $TRUE;
+  my $confirmed = $confirm_all ? confirm_teardown( 'service: delete %s service?', $type ) : $TRUE;
 
   if ($confirmed) {
 
@@ -843,7 +1010,7 @@ sub _delete_service {
     if ( !$dryrun ) {
       my $ecs = $self->fetch_ecs;
 
-      $ecs->delete_service( $config->{cluster}->{name}, $service_name );
+      $ecs->delete_service( $cluster_name, $service_name, $FALSE );
 
       $ecs->check_result(
         message => 'ERROR: could not delete ECS service: [%s]',
@@ -867,39 +1034,31 @@ sub _delete_task_definitions {
 
   my ( $config, $dryrun, $tasks ) = $self->common_args(qw(config dryrun tasks));
 
-  my $confirmed = $confirm_all ? confirm( 'task: delete all task definitions for: [%s]', $task_name ) : $TRUE;
+  my $confirmed = $confirm_all ? confirm_teardown( 'task: delete all task definitions for: [%s]', $task_name ) : $TRUE;
 
   if ($confirmed) {
     my $ecs = $self->fetch_ecs;
 
     my $family = $tasks->{$task_name}->{family} // $task_name;
 
-    my $task_definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns' );
-    $ecs->check_result( message => 'ERROR: could not list task definitions for: [%s]', $task_name );
+    foreach my $status (qw(INACTIVE ACTIVE)) {
+      my $definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns', $status );
+      $ecs->check_result( message => 'ERROR: could not list task definitions for: [%s]', $task_name );
 
-    my @definitions = grep {m{/\Q$family\E:\d+\z}xsm} @{ $task_definitions // [] };
+      my @definitions = grep {m{/\Q$family\E:\d+\z}xsm} @{ $definitions // [] };
 
-    if ( !@definitions ) {
-      $self->log_warn( 'task: no task definitions found for: [%s]...skipping deletion', $task_name );
-      return;
+      next if !@definitions;
+
+      $self->log_warn( 'task: %s definitions for [%s] will be deleted...%s', $status, $task_name, $dryrun );
+
+      if ( !$dryrun ) {
+        $ecs->delete_task_definitions( \@definitions, $status eq 'INACTIVE' );
+        $ecs->check_result( message => 'ERROR: could not delete task definitions' );
+      }
     }
 
-    $self->log_warn( 'task: definitions for: [%s] will be deleted...%s', $task_name, $dryrun );
-
-    if ( !$dryrun ) {
-      $ecs->delete_task_definitions( \@definitions );
-      $ecs->check_result( message => 'ERROR: could not delete task definitions' );
-
-      $task_definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns' );
-      $ecs->check_result( message => 'ERROR: could not list task definitions' );
-
-      # this should happen...delete_task_definitions() will croak if a
-      # task definition cannot be deregistered and deleted
-      croak "ERROR: could not delete all task definitions\n"
-        if any {m{/\Q$family\E:\d+\z}xsm} @{ $task_definitions // [] };
-
-      delete $tasks->{$task_name}->{arn};
-    }
+    delete $tasks->{$task_name}->{arn}
+      if !$dryrun;
   }
   else {
     $self->log_warn( 'task: definition deletion skipped...%s', $dryrun );
@@ -918,9 +1077,11 @@ sub _delete_scheduled_task {
   ######################################################################
   # -- delete schedule task
   ######################################################################
-  my $confirmed = $confirm_all ? confirm( 'Delete scheduled task: [%s]', $task_name ) : $TRUE;
+  my $confirmed = $confirm_all ? confirm_teardown( 'Delete scheduled task: [%s]', $task_name ) : $TRUE;
 
   if ($confirmed) {
+    return if !$self->_teardown_rule($task_name);
+
     # -- delete target event
     my $events = $self->fetch_events;
     $events->set_event_bus_name( $tasks->{$task_name}->{event_bus_name} // 'default' );
@@ -947,7 +1108,7 @@ sub _delete_scheduled_task {
       ####################################################################
       $self->log_warn( 'scheduled task: deleting rule: [%s]', $rule_name );
       $events->delete_rule($rule_name);
-      $events->check_result( message => 'ERROR: could not remove rule: [%s]', params => [$rule_name] );
+      $events->check_result( message => 'ERROR: could not remove rule: [%s]', params => [$rule_name], regexp => qr/ResourceNotFoundException/xsm );
 
       $self->log_warn( 'schedule task: scheduled task: [%s] successfully deleted...', $task_name );
     }
@@ -965,9 +1126,9 @@ sub _delete_roles {
   my ( $self, $confirm_all ) = @_;
 
   my ( $config, $dryrun ) = $self->common_args(qw(config dryrun));
-  my $cluster_name = $config->{cluster}->{name} // $self->create_default('cluster-name');
+  my $cluster_name = ( $config->{cluster} // {} )->{name} // $self->create_default('cluster-name');
 
-  my $confirmed = $confirm_all ? confirm( 'iam: delete roles & policies for cluster: [%s]?', $cluster_name ) : $TRUE;
+  my $confirmed = $confirm_all ? confirm_teardown( 'iam: delete roles & policies for cluster: [%s]?', $cluster_name ) : $TRUE;
 
   ######################################################################
   # -- delete roles & policies
@@ -1034,14 +1195,14 @@ sub _delete_log_group {
 
   my ( $config, $dryrun, $tasks ) = $self->common_args(qw(config dryrun tasks));
 
-  my ( $log_group, $log_group_arn ) = @{ $config->{log_group} }{qw(name arn)};
+  my ( $log_group, $log_group_arn ) = @{ $config->{log_group} // {} }{qw(name arn)};
 
   if ( !$log_group && !$log_group_arn ) {
     $self->log_warn('logs: log group not defined in configuration file...skipping deletion');
     return;
   }
 
-  my $confirmed = $confirm_all ? confirm( 'logs: delete log group: [%s]?', $log_group ) : $TRUE;
+  my $confirmed = $confirm_all ? confirm_teardown( 'logs: delete log group: [%s]?', $log_group ) : $TRUE;
 
   if ( !$confirmed ) {
     $self->log_warn('log: log group deletion skipped...');
@@ -1080,9 +1241,7 @@ sub _delete_security_group {
 
   my $ec2 = $self->fetch_ec2;
 
-  my $efs_config = $tasks->{$task_name}->{efs};
-
-  my $sg_id = $security_groups->{fargate}->{group_id};
+  my $sg_id = ( $security_groups->{fargate} // {} )->{group_id};
 
   if ( !$sg_id ) {
     $self->log_warn('ec2: no security group defined in configuration...skipping deletion');
@@ -1106,21 +1265,29 @@ sub _delete_security_group {
     }
   }
 
-  my $confirmed = $confirm_all ? confirm( 'ec2: delete security_group: [%s]?', $sg_id ) : $TRUE;
+  my $confirmed = $confirm_all ? confirm_teardown( 'ec2: delete security_group: [%s]?', $sg_id ) : $TRUE;
 
   if ($confirmed) {
-    if ( $efs_config && $efs_config->{authorize_ingress} ) {
-      $self->log_warn( q{ec2: fargate task's ingress to EFS will be revoked...%s}, $dryrun );
+    my %filesystems = %{ $security_groups->{fargate}->{efs_ingress} // {} };
 
-      if ( !$dryrun ) {
-        $self->revoke_efs_ingress( $sg_id, $efs_config );
-      }
+    foreach my $task ( values %{$tasks} ) {
+      my $efs = $task->{efs};
+      $filesystems{ $efs->{id} } = $efs
+        if $efs && $efs->{authorize_ingress} && $efs->{id};
+    }
+
+    foreach my $id ( sort keys %filesystems ) {
+      $self->log_warn( 'ec2: ingress to EFS [%s] will be revoked...%s', $id, $dryrun );
+
+      $self->revoke_efs_ingress( $sg_id, $filesystems{$id} )
+        if !$dryrun;
     }
 
     $self->log_warn( 'ec2: security group: [%s] will be deleted...%s', $sg_id, $dryrun );
 
     if ( !$dryrun ) {
 
+      my $tries = 0;
       while ($TRUE) {
         $ec2->delete_security_group($sg_id);
 
@@ -1131,6 +1298,9 @@ sub _delete_security_group {
         );
 
         last if !$ec2->get_error || $ec2->get_error !~ /dependency/xsmi;
+
+        croak sprintf 'ERROR: security group [%s] still has dependencies', $sg_id
+          if ++$tries >= 120;
 
         sleep 2;
 
@@ -1164,14 +1334,14 @@ sub _delete_target_group {
     return $FALSE;
   }
 
-  my $confirmed = $confirm_all ? confirm( 'elbv2: delete target group for task: [%s]', $task_name ) : $TRUE;
+  my $confirmed = $confirm_all ? confirm_teardown( 'elbv2: delete target group for task: [%s]', $task_name ) : $TRUE;
 
   if ($confirmed) {
     $self->log_warn( 'elbv2: target group for task: [%s] will be removed...%s', $task_name, $dryrun );
 
     if ( !$dryrun ) {
       $elbv2->delete_target_group($target_group_arn);
-      $elbv2->check_result( message => 'ERROR: could not delete target group: [%s]', params => [$target_group_arn] );
+      $elbv2->check_result( message => 'ERROR: could not delete target group: [%s]', params => [$target_group_arn], regexp => qr/TargetGroupNotFound/xsm );
 
       delete $tasks->{$task_name}->{target_group_arn};
       delete $tasks->{$task_name}->{target_group_name};
@@ -1208,7 +1378,7 @@ sub _delete_http {
     my $owned = $alb_config->{delete_pending}
       && ( $alb_config->{owner} // q{} ) eq owner_tag($config);
     if ($owned) {
-      my $confirmed = $confirm_all ? confirm('elbv2: remove remaining ALB security group?') : $TRUE;
+      my $confirmed = $confirm_all ? confirm_teardown('elbv2: remove remaining ALB security group?') : $TRUE;
 
       return
         if !$confirmed;
@@ -1233,7 +1403,7 @@ sub _delete_http {
     return $FALSE;
   }
 
-  my $confirmed = $confirm_all ? confirm( 'elbv2: delete %s service?', $type ) : $TRUE;
+  my $confirmed = $confirm_all ? confirm_teardown( 'elbv2: delete %s service?', $type ) : $TRUE;
 
   return
     if !$confirmed;
@@ -1246,7 +1416,7 @@ sub _delete_http {
     my $reason = !$owned ? 'ownership not established' : $retain ? 'retention enabled' : 'shared by other services';
     $self->log_warn( 'elbv2: ALB [%s] retained (%s)', $alb_arn, $reason );
 
-    $confirmed = $confirm_all ? confirm( 'elbv2: delete listener rules on ALB: [%s]?', $alb_arn ) : $TRUE;
+    $confirmed = $confirm_all ? confirm_teardown( 'elbv2: delete listener rules on ALB: [%s]?', $alb_arn ) : $TRUE;
 
     if ($confirmed) {
       $self->remove_listener_rules( $alb_arn, $target_group_arn )
@@ -1254,7 +1424,7 @@ sub _delete_http {
 
       # Detach only a task security group we explicitly attached.
       my $attached = $alb_config->{attached_task_sg};
-      if ( $attached && !$dryrun ) {
+      if ( $attached && !$dryrun && !$shared ) {
         my $elb = $self->fetch_elbv2;
         my $info = $elb->describe_load_balancer($alb_arn);
         $elb->check_result( message => 'ERROR: could not describe ALB [%s]', $alb_arn );
@@ -1274,7 +1444,7 @@ sub _delete_http {
     return;
   }
 
-  $confirmed = $confirm_all ? confirm( 'elbv2: delete ALB: [%s]?', $alb_arn ) : $TRUE;
+  $confirmed = $confirm_all ? confirm_teardown( 'elbv2: delete ALB: [%s]?', $alb_arn ) : $TRUE;
 
   return
     if !$confirmed;
@@ -1289,7 +1459,7 @@ sub _delete_http {
     $alb_config->{delete_pending} = $TRUE;
 
     $elbv2->delete_load_balancer($alb_arn);
-    $elbv2->check_result( message => 'could not delete load balancer: [%s]', params => [$alb_arn] );
+    $elbv2->check_result( message => 'could not delete load balancer: [%s]', params => [$alb_arn], regexp => qr/LoadBalancerNotFound/xsm );
 
     log_die( $self, 'elbv2: deletion of ALB: [%s] may have failed or has not completed yet.', $alb_arn )
       if !$self->wait_for_alb_delete();
@@ -1316,7 +1486,7 @@ sub _delete_alb_security_group {
 
   my ( $security_groups, $dryrun ) = $self->common_args(qw(security_groups dryrun));
 
-  my $alb_sg = $security_groups->{alb}->{group_id};
+  my $alb_sg = ( $security_groups->{alb} // {} )->{group_id};
 
   return
     if !$alb_sg;
@@ -1343,6 +1513,7 @@ sub _delete_alb_security_group {
     );
   }
 
+  my $tries = 0;
   while ($TRUE) {
     $ec2->delete_security_group($alb_sg);
     $ec2->check_result(
@@ -1352,6 +1523,9 @@ sub _delete_alb_security_group {
     );
 
     last if !$ec2->get_error || $ec2->get_error !~ /dependency/xsmi;
+
+    croak sprintf 'ERROR: security group [%s] still has dependencies', $alb_sg
+      if ++$tries >= 120;
 
     sleep 2;
   }

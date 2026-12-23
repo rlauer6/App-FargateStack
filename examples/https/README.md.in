@@ -113,6 +113,6 @@ app-fargatestack -c https.yml --dryrun destroy
 app-fargatestack -c https.yml destroy
 ```
 
-Review resources identified for deletion. **The current implementation may delete an existing certificate matching the configured domain, even when it was supplied or discovered rather than created by the framework.** Do not proceed with destruction if a certificate you need to retain would be removed.
+Review resources identified for deletion. Certificates are retained by default. Set `certificate.retain: false` only if an unused certificate owned by the stack should be deleted. Discovered, external, unverified and in-use certificates are retained. A retained ALB may continue using its certificate.
 
 Consult the official [App::FargateStack documentation](https://metacpan.org/pod/App::FargateStack::Pod) for a complete description of the configuration options available for this deployment type.
