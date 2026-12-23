@@ -162,7 +162,7 @@ Individual delete commands remove only the selected workload, even if it is the 
 
 Review the teardown summary for removed or already absent resources, retained resources and remaining resources whose removal was not confirmed. Dry runs show proposed removals. If teardown fails, use the summary and the reported error to determine what requires attention before retrying.
 
-Verify that resources have been removed. Some resources, such as buckets and reused ALBs, are intentionally retained. Queues are retained by default; optional deletion requires verified ownership and emptiness. Certificates are retained by default. ALBs with external or unknown ownership, shared ALBs and ALBs explicitly configured for retention are preserved.
+Verify that resources have been removed. Some resources, such as reused ALBs, are intentionally retained. Buckets and queues are retained by default; optional deletion requires verified ownership and emptiness. Certificates are retained by default. ALBs with external or unknown ownership, shared ALBs and ALBs explicitly configured for retention are preserved.
 
 AWS charges may continue for infrastructure even after the containers have stopped.
 

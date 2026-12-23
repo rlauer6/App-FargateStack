@@ -4,6 +4,7 @@ use strict;
 use warnings;
 
 use App::FargateStack::Constants;
+use App::S3Api;
 use App::FargateStack::Ownership qw(owner_tag has_owner_tag retain_resource certificate_arn arn_in_scope);
 use App::FargateStack::Builder::Utils qw(log_die confirm dmp backend_ingress_ports);
 
@@ -89,7 +90,13 @@ sub _teardown_inventory {
   }
 
   my $bucket = $config->{bucket} // {};
-  _teardown_record( 'S3 bucket', $bucket->{name} // $bucket->{arn}, 'Retained', 'Not deleted by teardown' );
+  my $retain_bucket = retain_resource( $bucket, $TRUE );
+
+  _teardown_record(
+    'S3 bucket', $bucket->{name} // $bucket->{arn},
+    $retain_bucket ? 'Retained' : $scope,
+    $retain_bucket ? 'Retention enabled' : $reason
+  );
 
   my $queue = $config->{queue} // {};
   my $dlq   = $config->{dlq}   // {};
@@ -895,6 +902,8 @@ sub _destroy_stack {
 
   my ( $tasks, $dryrun ) = $self->common_args(qw(tasks dryrun));
 
+  retain_resource( $self->get_config->{bucket} // {}, $TRUE );
+
   $self->validate_teardown;
 
   foreach my $name ( sort keys %{$tasks} ) {
@@ -910,6 +919,7 @@ sub _destroy_stack {
       $self->_delete_security_group($confirm_all);
       $self->_delete_cluster($confirm_all);
       $self->_delete_queues($confirm_all);
+      $self->_delete_bucket($confirm_all);
 
       if ( !$dryrun && $self->get_purge_config ) {
         foreach my $name ( keys %{$tasks} ) {
@@ -1040,6 +1050,147 @@ sub _delete_workload {
   );
 
   return $SUCCESS;
+}
+
+########################################################################
+sub _inspect_teardown_bucket {
+########################################################################
+  my ( $self, $s3 ) = @_;
+
+  my $config = $self->get_config;
+  my $name   = $config->{bucket}->{name};
+  my $owner  = $config->{account};
+
+  croak 'Stack account and region are required for bucket deletion'
+    if !$owner || !$config->{region};
+
+  my $tags = $s3->get_bucket_tagging( expected_bucket_owner => $owner );
+
+  return $FALSE
+    if !defined $tags;
+
+  croak 'Bucket ownership not established'
+    if !ref $tags || reftype($tags) ne 'HASH' || ( $tags->{CreatedBy} // q{} ) ne owner_tag($config);
+
+  # A version listing includes current objects, old versions and delete
+  # markers. We only need the first entry to establish non-emptiness.
+  my $listing = $s3->list_object_versions( max_keys => 1, expected_bucket_owner => $owner );
+
+  return $FALSE
+    if !defined $listing;
+
+  croak 'Bucket contents could not be verified'
+    if !ref $listing || reftype($listing) ne 'HASH'
+    || ( $listing->{bucket} // q{} ) ne $name
+    || !defined $listing->{is_truncated} || $listing->{is_truncated} !~ /\A[01]\z/xsm;
+
+  foreach my $field (qw(versions delete_markers common_prefixes)) {
+    croak 'Bucket contents could not be verified'
+      if !ref $listing->{$field} || reftype( $listing->{$field} ) ne 'ARRAY';
+  }
+
+  croak 'Bucket contains objects or object versions'
+    if @{ $listing->{versions} };
+
+  croak 'Bucket contains delete markers'
+    if @{ $listing->{delete_markers} };
+
+  croak 'Bucket listing is not empty or complete'
+    if $listing->{is_truncated} || @{ $listing->{common_prefixes} };
+
+  return $TRUE;
+}
+
+########################################################################
+sub _delete_bucket {
+########################################################################
+  my ( $self, $confirm_all ) = @_;
+
+  my $config = $self->get_config;
+  my $bucket = $config->{bucket} // {};
+  my $name   = $bucket->{name};
+
+  return
+    if !$name || retain_resource( $bucket, $TRUE );
+
+  my $dryrun = $self->get_dryrun;
+
+  confirm_teardown( 's3: delete bucket [%s] if owned and empty?', $name )
+    if $confirm_all && !$dryrun;
+
+  my ( $s3, $found );
+
+  # Discover after confirmation so the eligibility check is fresh.
+  my $verified = eval {
+    $s3    = App::S3Api->new( %{ $self->get_global_options }, name => $name );
+    $found = $self->_inspect_teardown_bucket($s3);
+
+    return $TRUE;
+  };
+
+  if (!$verified) {
+    $self->_retain_bucket( $name, $EVAL_ERROR );
+    return;
+  }
+
+  if (!$found) {
+    _teardown_result( 'S3 bucket', $name, $FALSE, $FALSE );
+
+    delete $bucket->{arn}
+      if !$dryrun;
+
+    return;
+  }
+
+  if ($dryrun) {
+    _teardown_result( 'S3 bucket', $name, $dryrun );
+    return;
+  }
+
+  $self->log_warn( 's3: bucket [%s] will be deleted', $name );
+
+  my $deleted = eval {
+    $s3->delete_bucket( expected_bucket_owner => $config->{account} );
+  };
+
+  if (!$deleted) {
+    my $error = $EVAL_ERROR || 'Bucket deletion not confirmed';
+
+    if ( $error =~ /\bBucketNotEmpty\b/xsm ) {
+      $self->_retain_bucket( $name, 'Bucket contains objects or versions; deletion refused by S3' );
+      return;
+    }
+
+    if ( $error =~ /\bNoSuchBucket\b/xsm ) {
+      _teardown_result( 'S3 bucket', $name, $FALSE, $FALSE );
+    }
+    else {
+      _teardown_record( 'S3 bucket', $name, 'Remaining', 'Deletion failed; see error' );
+      die $error;
+    }
+  }
+  else {
+    _teardown_result( 'S3 bucket', $name, $FALSE, $TRUE );
+  }
+
+  delete $bucket->{arn};
+
+  return;
+}
+
+########################################################################
+sub _retain_bucket {
+########################################################################
+  my ( $self, $name, $error ) = @_;
+
+  $self->log_warn( 's3: retaining bucket [%s]: %s', $name, $error );
+
+  my ($reason) = split /\n/xsm, $error;
+  $reason =~ s/\s+at\s+.*\s+line\s+\d+.*\z//xsm;
+
+  _teardown_record( 'S3 bucket', $name, 'Retained', $reason );
+
+  return;
 }
 
 ########################################################################

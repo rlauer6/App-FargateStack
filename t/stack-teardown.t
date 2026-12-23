@@ -148,6 +148,29 @@ subtest 'partial deletion never destroys shared infrastructure' => sub {
   is_deeply $builder->{calls}, [qw(logs roles security-group cluster save)], 'destroy works after last workload purged';
 };
 
+subtest 'shared bucket deleted only on full teardown' => sub {
+  my $builder = Local::Teardown->new;
+
+  $builder->{config}->{tasks} = { job => $builder->{config}->{tasks}->{job} };
+  $builder->{config}->{bucket} = { name => 'example-bucket', retain => 'invalid' };
+  eval { $builder->destroy_stack; };
+  like $EVAL_ERROR, qr/retain must be true or false/sm, 'invalid retention rejected before teardown';
+  is_deeply $builder->{calls}, [], 'no deletion on invalid retention';
+  $builder->{config}->{bucket}->{retain} = 0;
+  $builder->{services} = [];
+
+  no warnings qw(redefine once);
+  local *Local::Teardown::_delete_bucket = sub { return $_[0]->_record('bucket'); };
+
+  $builder->delete_task_resources('job');
+  is_deeply $builder->{calls}, [qw(task:job save)], 'partial teardown skips bucket';
+
+  $builder->{calls} = [];
+  $builder->destroy_stack;
+  is_deeply $builder->{calls}, [qw(task:job save logs roles security-group cluster bucket save)],
+    'full teardown considers bucket after workloads and cluster';
+};
+
 subtest 'full teardown order and failure' => sub {
   my $builder = Local::Teardown->new;
   $builder->{purge} = 1;
@@ -258,7 +281,7 @@ subtest 'declined deletion aborts' => sub {
 
 subtest 'teardown outcomes for individual deletion' => sub {
   my $builder = Local::Reporting->new;
-  $builder->{config}->{bucket} = { name => 'example-bucket' };
+  $builder->{config}->{bucket} = { name => 'example-bucket', retain => 0 };
   $builder->{config}->{dlq} = { name => 'example-dlq' };
   $builder->{definitions}->{ACTIVE} = ['arn:task-definition/job:2'];
   $builder->{purge} = 1;
@@ -282,7 +305,8 @@ subtest 'teardown outcomes for individual deletion' => sub {
   is $report->{'Task definition family'}->{cron}->{Status}, 'Retained', 'other task retained';
   is $report->{'ECS service'}->{daemon}->{Status}, 'Retained', 'other service retained';
   is $report->{'ECS cluster'}->{example}->{Status}, 'Retained', 'shared cluster retained';
-  is $report->{'S3 bucket'}->{'example-bucket'}->{Status}, 'Retained', 'bucket retained';
+  is $report->{'S3 bucket'}->{'example-bucket'}->{Status}, 'Retained', 'bucket retained even with retain false';
+  like $report->{'S3 bucket'}->{'example-bucket'}->{Reason}, qr/Shared stack resource/sm, 'shared bucket retained during individual teardown';
   is $report->{'SQS dead-letter queue'}->{'example-dlq'}->{Status}, 'Retained', 'DLQ retained';
 
   is_deeply \@tables, [ 'Removed or Already Absent Resources', 'Retained Resources' ], 'outcome tables';

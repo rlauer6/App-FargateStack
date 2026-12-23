@@ -1,4 +1,37 @@
 Wed Dec 23 2026
+	[1.1.1-35]:
+
+	[code]:
+	* requires, cpanfile
+	- require Amazon::S3::Lite 1.3.4
+	* lib/App/S3Api.pm.in
+	(create_bucket)
+	- pass creation options to S3::Lite
+	(get_bucket_tagging, list_object_versions, delete_bucket): new
+	- expose native bucket ownership and deletion operations
+	* lib/App/FargateStack/Builder/S3Bucket.pm.in
+	(build_bucket)
+	- validate retention policy and tag newly created buckets
+	* lib/App/FargateStack/Builder.pm.in
+	(_teardown_inventory, _destroy_stack)
+	- include optional bucket deletion in full teardown
+	(_inspect_teardown_bucket): new
+	- verify owner, stack tag and empty version listing
+	(_delete_bucket, _retain_bucket): new
+	- retain unverified or nonempty buckets and report reasons
+	* lib/App/FargateStack.pm.in
+	(cmd_destroy)
+	- update retained resources warning
+
+	[tests]:
+	* t/s3.t, t/stack-teardown.t
+	- cover ownership, version checks and bucket deletion outcomes
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in, README-HACKING.md.in, examples/README.md.in
+	- document bucket retention, permissions and safeguards
+
+Wed Dec 23 2026
 	[1.1.1-34]:
 
 	[code]:

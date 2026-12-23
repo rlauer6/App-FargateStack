@@ -15,7 +15,7 @@ requires "Amazon::API::STS", "1.43.90";
 requires "Amazon::API::SecretsManager", "1.43.103";
 requires "Amazon::API::WAFV2", "1.43.103";
 requires "Amazon::Credentials", "2.0.1";
-requires "Amazon::S3::Lite", "1.3.3";
+requires "Amazon::S3::Lite", "1.3.4";
 requires "CLI::Simple", "2.1.0";
 requires "Class::Accessor::Fast", "0.51";
 requires "Data::Compare", "";

@@ -1298,7 +1298,8 @@ sub cmd_destroy {
 +-------------------------------------------------------+
 |        Resources that will not be removed             |
 +-------------------------------------------------------+
-|        - Bucket created by App::FargateStack          |
+|        - Bucket unless owned, empty and               |
+|          bucket.retain is false                       |
 |        - Queues unless owned, unused and empty        |
 |          and queue.retain is false                    |
 |        - Shared, external or retained ALBs            |

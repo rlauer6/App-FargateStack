@@ -15,7 +15,7 @@ Amazon::API::STS 1.43.90
 Amazon::API::SecretsManager 1.43.103
 Amazon::API::WAFV2 1.43.103
 Amazon::Credentials 2.0.1
-Amazon::S3::Lite 1.3.3
+Amazon::S3::Lite 1.3.4
 CLI::Simple 2.1.0
 Class::Accessor::Fast 0.51
 Data::Compare 

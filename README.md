@@ -1059,8 +1059,9 @@ deleted.
   before deleting it.
 - `App::FargateStack` does not delete ECR images associated with tasks.
 - ACM certificates are retained by default. External or shared ALBs,
-  certificates still in use, buckets and EFS filesystems are
-  retained. Queues are retained by default; see Queue Retention and Deletion.
+  certificates still in use and EFS filesystems are retained. Buckets and
+  queues are retained by default; see Bucket Retention and Deletion and
+  Queue Retention and Deletion.
 
     [Back to Table of Contents](#table-of-contents)
 
@@ -2021,8 +2022,42 @@ can affect access. An explicit deny can override an allow in the
 task-role policy. Verify access using the role and resource the
 application actually uses.
 
-App::FargateStack retains buckets and their contents when destroying
-a stack.
+## Bucket Retention and Deletion
+
+Buckets are retained by default. To request deletion of an empty,
+stack-owned bucket during full teardown:
+
+ bucket:
+   name: my-app-bucket
+   retain: false
+
+New buckets receive a CreatedBy=App::FargateStack:stack-name tag
+in the create request. Existing buckets are reused without adding
+or changing their tags. Buckets created by older releases without
+an ownership tag are retained.
+
+The account owner must match the stack's AWS account and the live
+ownership tag must match the stack name. A bounded version listing
+checks for current objects, historical versions and delete markers.
+A nonempty bucket or incomplete verification prevents deletion,
+even with --force. S3 also rejects deletion if objects or versions
+appear after the emptiness check.
+
+The framework never empties a bucket or deletes object versions or
+delete markers. Individual workload teardown always retains the
+stack bucket. Use --dryrun destroy to review proposed deletions.
+
+Stop any external writers and avoid concurrent resource creation,
+tag changes or deletion during teardown. The ownership check and
+deletion are separate requests. In us-east-1, S3 has legacy behavior
+when a create request names an existing bucket; do not concurrently
+provision the same bucket name.
+
+Provisioning credentials require s3:CreateBucket and s3:TagResource
+to create a tagged bucket. Optional deletion requires
+s3:GetBucketTagging, s3:ListBucketVersions and s3:DeleteBucket.
+These are provisioning permissions, not application task-role
+permissions. The generated application access policy is unchanged.
 
     [Back to Table of Contents](#table-of-contents)
 
@@ -2710,8 +2745,11 @@ retained. A stack-owned certificate is retained by default, but
 `certificate.retain: false` requests its deletion if it is unused.
 SQS queues are retained by default and may be deleted using queue.retain:
 false subject to the checks described under Queue Retention and Deletion.
-ECR images, buckets, EFS filesystems and WAF web ACLs are retained by
-teardown and may require separate administrative cleanup.
+S3 buckets are retained by default; bucket.retain: false requests
+deletion subject to the ownership and emptiness checks described
+under Bucket Retention and Deletion. ECR images, EFS filesystems
+and WAF web ACLs are retained by teardown and may require separate
+administrative cleanup.
 
 Use `--dryrun destroy` to review a proposed teardown. Review the
 reported retained resources and configuration afterwards; retention

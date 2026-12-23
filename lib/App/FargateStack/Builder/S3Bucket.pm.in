@@ -10,6 +10,7 @@ use Scalar::Util qw(reftype);
 
 use App::S3Api;
 use App::FargateStack::Constants;
+use App::FargateStack::Ownership qw(owner_tag retain_resource);
 
 use Role::Tiny;
 
@@ -31,6 +32,8 @@ sub build_bucket {
   return
     if !$bucket || !$bucket->{name};
 
+  retain_resource( $bucket, $TRUE );
+
   my $s3 = App::S3Api->new( %{ $self->get_global_options }, name => $bucket->{name} );
 
   my $dryrun = $self->get_dryrun;
@@ -46,7 +49,7 @@ sub build_bucket {
     $self->get_logger->info( sprintf 'bucket: [%s] will be created...%s', $bucket->{name}, $dryrun );
 
     if ( !$dryrun ) {
-      $s3->create_bucket;
+      $s3->create_bucket( undef, tags => { CreatedBy => owner_tag($config) } );
     }
   }
 
