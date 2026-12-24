@@ -710,6 +710,11 @@ that individual subnet routes, security groups or endpoint policies
 permit access. A successful list or describe call does not prove write
 permissions.
 
+Without a NAT gateway or the common endpoints, the Egress check fails and
+workloads report NO. One-shot tasks report MAYBE if a candidate VPC has an
+internet gateway, because C<run-task --subnet-id> can place them in a
+public subnet.
+
 Exit codes:
 
   0  All performed checks PASS

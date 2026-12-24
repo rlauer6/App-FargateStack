@@ -1,4 +1,23 @@
 Thu Dec 24 2026
+	[1.1.1-40e]:
+	* LICENSE: include text of GPL and Artistic License
+
+	[code]:
+	* lib/App/FargateStack/Checker.pm.in
+	(check_egress)
+	- report when one-shot tasks can use a public subnet
+	(summarize_capabilities)
+	- one-shot tasks do not require private egress
+
+	[tests]:
+	* t/checker.t
+	- cover one-shot tasks without NAT or endpoints
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document one-shot readiness
+
+Thu Dec 24 2026
 	[1.1.1-40d]:
 
 	[code]:

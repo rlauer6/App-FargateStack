@@ -67,6 +67,7 @@ use Test::More;
   sub describe_subnets { return shift->{subnets}; }
   sub describe_nat_gateways { return shift->{nat}; }
   sub describe_vpc_endpoints { return shift->{endpoints}; }
+  sub describe_internet_gateways { return shift->{gateways}; }
   sub list_clusters { return []; }
   sub list_task_definitions { return []; }
   sub describe_load_balancers { return []; }
@@ -202,6 +203,48 @@ subtest 'exit statuses and skipped checks' => sub {
 
   $app->{logs_denied} = 1;
   is App::FargateStack::Checker::check_fargate_env($app), 2, 'failed read returns exit two';
+};
+
+subtest 'one-shot tasks in a public subnet' => sub {
+  my @workloads = ( 'HTTP services', 'HTTPS service', 'Scheduled tasks', 'Daemon services' );
+
+  my $assess = sub {
+    my (%options) = @_;
+
+    my $app = Local::Checker->new;
+    @{$app}{ keys %options } = values %options;
+
+    my %network;
+    App::FargateStack::Checker::check_vpc_and_subnets( $app, \%network );
+    my $egress = App::FargateStack::Checker::check_egress( $app, \%network );
+
+    my @checks = (
+      'Credentials', 'VPC/Subnets', 'ECS perms', 'CloudWatch Logs perms', 'iam:PassRole',
+      'ALB subnet AZs', 'ELBv2 perms', 'Route 53', 'ACM', 'Events perms'
+    );
+    my @rows = ( $egress, map { { Check => $_, Status => 'PASS' } } @checks );
+    my ($caps) = App::FargateStack::Checker::summarize_capabilities( \@rows, 1, \%network );
+
+    return ( $egress, $caps );
+  };
+
+  my $attached = [ { Attachments => [ { VpcId => 'vpc-one' } ] } ];
+
+  my ( $egress, $caps ) = $assess->( nat => [], gateways => $attached );
+  is $egress->{Status}, 'FAIL', 'no private egress';
+  like $egress->{Detail}, qr/public\ssubnet\sof\svpc-one.*--subnet-id/xsm, 'how to run a one-shot task';
+  is $caps->{'One-shot tasks'}, 'MAYBE', 'one-shot task possible';
+  is $caps->{$_}, 'NO', "$_ require private egress" foreach @workloads;
+
+  foreach my $gateways ( [], undef, [ { Attachments => [ { VpcId => 'vpc-other' } ] } ] ) {
+    ( $egress, $caps ) = $assess->( nat => [], gateways => $gateways );
+    is $caps->{'One-shot tasks'}, 'NO', 'no usable internet gateway';
+    unlike $egress->{Detail}, qr/subnet-id/xsm, 'no public subnet advice';
+  }
+
+  ( $egress, $caps ) = $assess->( gateways => $attached );
+  is $caps->{$_}, 'YES', "$_ ready with NAT" foreach 'One-shot tasks', @workloads;
+  unlike $egress->{Detail}, qr/subnet-id/xsm, 'no public subnet advice with NAT';
 };
 
 done_testing;

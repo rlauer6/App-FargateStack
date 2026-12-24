@@ -34,7 +34,7 @@ sub check_fargate_env {
 
   my $exit = render_table( $self, \@rows );
 
-  my ($caps) = summarize_capabilities( \@rows, $self->get_dns );
+  my ($caps) = summarize_capabilities( \@rows, $self->get_dns, \%network );
 
   render_capabilities( $caps, $self->get_account, $self->get_region );
 
@@ -362,6 +362,20 @@ sub check_egress {
     }
   }
 
+  # run-task assigns a public IP when a public subnet is selected
+  # explicitly, so a one-shot task needs only an internet gateway.
+  if ( !$ready ) {
+    my ( $ok_igw, $gateways ) = try_aws( sub { return $ec2->describe_internet_gateways('InternetGateways'); } );
+
+    my %igw = map { $_->{VpcId} => 1 } grep { $_->{VpcId} } map { @{ $_->{Attachments} // [] } } @{ $gateways // [] };
+    my @public = grep { $igw{$_} } @{$candidates};
+
+    if (@public) {
+      $network->{public_only} = 1;
+      push @details, sprintf 'One-shot tasks can run in a public subnet of %s; use run-task --subnet-id', join ', ', @public;
+    }
+  }
+
   my $detail = join "\n", @details;
 
   return row_ok( 'Egress', $detail )
@@ -643,9 +657,14 @@ sub _gate {
 ########################################################################
 sub summarize_capabilities {
 ########################################################################
-  my ( $rows, $dns ) = @_;
+  my ( $rows, $dns, $network ) = @_;
 
   my $m = { map { ( $_->{Check} => $_->{Status} ) } @{$rows} };
+
+  # Only one-shot tasks can be placed in a public subnet.
+  my %oneshot = %{$m};
+  $oneshot{Egress} = 'WARN'
+    if ( $oneshot{Egress} // q{} ) eq 'FAIL' && ( $network // {} )->{public_only};
 
   my @default_needs = ( 'Credentials', 'VPC/Subnets', 'Egress', 'ECS perms', 'CloudWatch Logs perms', 'iam:PassRole' );
   my @need_http     = ( @default_needs, 'ALB subnet AZs', 'ELBv2 perms', $dns ? ('Route 53') : () );
@@ -658,7 +677,7 @@ sub summarize_capabilities {
     'HTTP services'   => _gate( \@need_http,    $m ),
     'HTTPS service'   => _gate( \@need_https,   $m ),
     'Scheduled tasks' => _gate( \@need_sched,   $m ),
-    'One-shot tasks'  => _gate( \@need_oneshot, $m ),
+    'One-shot tasks'  => _gate( \@need_oneshot, \%oneshot ),
     'Daemon services' => _gate( \@need_daemon,  $m ),
   );
 
