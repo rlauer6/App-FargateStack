@@ -1,0 +1,104 @@
+# App::FargateStack 1.1.1 Release Notes
+
+**Author:** Rob Lauer <rclauer@gmail.com>
+
+---
+
+## Overview
+
+Version 1.1.1 no longer uses the AWS CLI. All AWS access is through
+native Perl clients. This release also adds stack-managed EFS
+filesystems, resource ownership tags, a safer teardown and a Docker
+launcher that does not require Perl on the host.
+
+**Read [Upgrading](#upgrading) first.** Some defaults and commands have
+changed.
+
+---
+
+## What's New
+
+- **Native AWS clients.** `Amazon::API` and `Amazon::S3::Lite` replace
+  the AWS CLI.
+- **Stack-managed EFS.** A root `efs` section provisions an encrypted
+  filesystem, its security group and mount targets.
+- **`deploy-image`** publishes a local Docker image to ECR and prints
+  its digest.
+- **`check-permissions`** runs the permissions and network checker from
+  the main CLI.
+- **`destroy`** removes the entire stack. The `delete-*` commands remove
+  one workload and leave shared resources in place.
+- **Teardown summary** lists what was removed, retained and why.
+- **CLI Docker image** and launcher, `app-FargateStack-docker`.
+- **Smoke tests** for live AWS testing in `smoke-tests/`.
+
+---
+
+## Changes
+
+### Teardown and retention
+
+- New resources are tagged with the owning stack. Ownership is verified
+  before certificates, buckets, queues, managed filesystems and load
+  balancers are deleted.
+- Certificates, S3 buckets, SQS queues and managed EFS filesystems are
+  retained by default. Set `retain: false` to allow deletion.
+- Buckets and queues must also be empty before they are deleted.
+
+### Provisioning
+
+- WAF rules are derived from the YAML file. Changes made outside
+  App::FargateStack are detected and require `--force` to overwrite.
+- Existing SQS queue attributes are compared with the configuration.
+  Updating them requires `--force`.
+- HTTPS certificate validation can be resumed after an interruption.
+- ECS launches are retried while a new IAM role propagates.
+- The configured AWS account is checked against the caller's account.
+
+### Commands
+
+- `run-task` returns the container's exit code when it waits for the task.
+- `create-stack` works offline. It does not contact AWS or overwrite an
+  existing file unless `--force` is used.
+- `--dry-run` is an alias of `--dryrun` and is rejected by commands that
+  do not support it.
+
+---
+
+## Fixes
+
+- `create-stack` keeps image tags, all `env:` values and values that
+  contain colons.
+- A custom task `family` is honored when running and stopping tasks,
+  creating services and authorizing scheduled tasks.
+- `waf.enabled: false` disables WAF provisioning.
+- Configuration files on another filesystem are saved correctly, and
+  failures to save are reported.
+- AWS errors are reported when an IAM role cannot be created.
+
+---
+
+## Upgrading
+
+- **Perl 5.16** or later is required.
+- **`bucket.policy` is no longer supported.** Bucket access is granted
+  through the task IAM role. Remove `policy` from the `bucket` section.
+- **`update-policy` is deprecated.** Use `plan --no-cache` and
+  `apply --no-cache`.
+- **Boolean settings** `waf.enabled`, `health_check.enabled`, `retain`
+  and the EFS `readonly` setting must be true or false (or 1 or 0).
+  Other values are rejected.
+- **The Docker launcher does not mount `~/.aws` or use `AWS_PROFILE`.**
+  Export temporary credentials before running it. Set `AFS_DOCKER=1` to
+  use `deploy-image` from the container.
+- **Run `plan` before `apply`** on existing stacks and review the
+  proposed changes, particularly to IAM policies.
+- **Services and scheduled tasks require a private subnet.** `run-task`
+  also uses a private subnet unless you select a public one with
+  `--subnet-id`.
+
+---
+
+## Bug Reports
+
+Please report issues at: [https://github.com/rlauer6/App-FargateStack/issues](https://github.com/rlauer6/App-FargateStack/issues)

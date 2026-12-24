@@ -23,6 +23,7 @@ RUN apt-get update \
 
 COPY --from=builder /opt/app-fargatestack /opt/app-fargatestack
 
+ENV AFS_CONTAINER=1
 ENV PERL5LIB=/opt/app-fargatestack/lib/perl5
 ENV PATH=/opt/app-fargatestack/bin:$PATH
 

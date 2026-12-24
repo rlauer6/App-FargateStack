@@ -31,6 +31,5 @@ requires "Text::ASCIITable::EasyTable", "1.006";
 requires "Text::Diff", "";
 requires "URI::Escape", "0";
 requires "URI::Escape", "5.40";
-requires "YAML::Tiny", "1.76";
-requires "YAML::Tiny", "1.78";
+requires "YAML", "1.31";
 suggests "IO::Pager", "2.10";

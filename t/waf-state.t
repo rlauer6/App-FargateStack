@@ -341,6 +341,23 @@ subtest 'association retries' => sub {
 
 chdir $cwd or die "could not restore test directory: $OS_ERROR";
 
+subtest 'WAF disabled' => sub {
+  foreach my $enabled ( 'false', 0, undef ) {
+    my $builder = Local::Builder->new;
+    $builder->get_config->{alb}->{arn} = $alb_arn;
+    $builder->get_config->{alb}->{waf}->{enabled} = $enabled;
+
+    $builder->build_waf;
+    is scalar @{ $builder->fetch_wafv2->{calls} }, 0, sprintf 'no AWS calls when enabled is [%s]', $enabled // 'undef';
+  }
+
+  my $builder = Local::Builder->new;
+  $builder->get_config->{alb}->{waf}->{enabled} = 'maybe';
+
+  ok !eval { $builder->build_waf; 1; }, 'invalid value rejected';
+  like $EVAL_ERROR, qr/enabled\smust\sbe\strue\sor\sfalse/xsm, 'diagnostic';
+};
+
 done_testing;
 
 1;

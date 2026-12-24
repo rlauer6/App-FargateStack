@@ -8,7 +8,7 @@ use Carp;
 use CLI::Simple::Constants qw(:booleans :chars);
 use English qw(-no_match_vars);
 use Fcntl qw(O_CREAT O_EXCL O_TRUNC O_WRONLY);
-use YAML::Tiny qw(Dump);
+use YAML qw(Dump);
 
 use Role::Tiny;
 

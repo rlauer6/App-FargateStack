@@ -14,7 +14,6 @@ example-doc: example-readmes
 .PHONY: example-readmes
 example-readmes: $(EXAMPLE_README_HTML)
 
-$(EXAMPLE_README_HTML): $(EXAMPLE_README)
 EXAMPLE_DIRS = \
    examples/daemon \
    examples/http \

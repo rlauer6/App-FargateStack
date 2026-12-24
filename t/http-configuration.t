@@ -165,6 +165,25 @@ subtest 'backend port resolution' => sub {
   is $stack->{target_group}->{health_check}->{port}, 8080, 'default health check port';
 };
 
+subtest 'health checks cannot be disabled' => sub {
+  foreach my $enabled ( 'false', 0 ) {
+    my $stack = Local::HTTP->new( 'http', { type => 'private' } );
+    $stack->{config}->{tasks}->{web}->{health_check} = { enabled => $enabled };
+
+    no warnings qw(once);
+    local *Local::HTTP::get_logger = sub { return shift; };
+    local *Local::HTTP::error      = sub { return; };
+
+    ok !eval { App::FargateStack::Builder::HTTPService::create_target_group($stack); 1; }, "[$enabled] rejected";
+    ok !$stack->{target_group}, 'no target group created';
+  }
+
+  my $stack = Local::HTTP->new( 'http', { type => 'private' } );
+  $stack->{config}->{tasks}->{web}->{health_check} = { enabled => 'true', path => '/health' };
+  App::FargateStack::Builder::HTTPService::create_target_group($stack);
+  ok $stack->{target_group}, 'enabled health check accepted';
+};
+
 done_testing;
 
 1;

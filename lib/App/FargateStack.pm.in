@@ -30,7 +30,7 @@ use Pod::Usage;
 use Scalar::Util qw(reftype looks_like_number);
 use Text::ASCIITable::EasyTable;
 use Term::ANSIColor;
-use YAML::Tiny qw(LoadFile);
+use YAML qw(LoadFile);
 
 use Role::Tiny::With;
 
@@ -483,7 +483,7 @@ sub cmd_run_task {
 
   my $result = $self->get_ecs->run_task(
     cluster               => $cluster->{name},
-    task_definition       => $task_name,
+    task_definition       => $task->{family} // $task_name,
     network_configuration => $network_configuration,
   );
 
@@ -720,7 +720,7 @@ sub cmd_remove_service {
 
   my ( $task_name, $err ) = $self->get_default_service_name();
 
-  die "usage: %s remove-service task-name\n", $ENV{SCRIPT_NAME}
+  die sprintf "usage: %s remove-service task-name\n", $ENV{SCRIPT_NAME}
     if !$task_name || $err;
 
   my ( $config, $cluster, $dryrun ) = $self->common_args(qw(config cluster dryrun));
@@ -764,7 +764,7 @@ sub verify_service {
     if !@{$services};
 
   die sprintf "ERROR: service [%s] is not running in cluster: [%s]\n", $service_name, $cluster_name
-    if none { $_ =~ /$service_name/xsm } @{$services};
+    if none { ( split m{/}xsm, $_ )[-1] eq $service_name } @{$services};
 
   return;
 }
@@ -1147,7 +1147,7 @@ sub cmd_stop_task {
   my $running = $ecs->describe_tasks( $cluster_name, $task_arns, 'tasks' );
   $ecs->check_result( message => 'ERROR: could not describe tasks for: [%s]', join q{,}, @{$task_arns} );
 
-  my $group    = sprintf 'family:%s', $task_name;
+  my $group    = sprintf 'family:%s', $tasks->{$task_name}->{family} // $task_name;
   my ($task)   = grep { ( $_->{group} // q{} ) eq $group } @{ $running // [] };
   my $task_arn = $task ? $task->{taskArn} : undef;
 

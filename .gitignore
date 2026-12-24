@@ -46,3 +46,4 @@ release-*.lst
 release-*.status
 test-requires.cpanfile
 test-requires.scan
+smoke-tests/*-run.yml

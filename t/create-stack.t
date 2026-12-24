@@ -9,7 +9,7 @@ use File::Temp qw(tempdir);
 use IPC::Open3 qw(open3);
 use Symbol qw(gensym);
 use Test::More;
-use YAML::Tiny qw(Load LoadFile);
+use YAML qw(Load LoadFile);
 
 my @inc = map { ( '-I', abs_path($_) // $_ ) } grep { !ref $_ } @INC;
 my $source = <<'PERL';

@@ -9,7 +9,7 @@ use English qw(-no_match_vars);
 use List::Util qw(none any);
 
 use App::FargateStack::Constants;
-use App::FargateStack::Ownership qw(owner_tag certificate_arn retain_resource);
+use App::FargateStack::Ownership qw(owner_tag certificate_arn resource_boolean retain_resource);
 use App::FargateStack::Builder::Utils qw(log_die backend_port backend_ingress_ports);
 
 use Role::Tiny;
@@ -335,7 +335,7 @@ sub create_target_group {
 
     my $health_check = $task->{health_check} // {};
 
-    if ( !defined $task->{health_check} || $health_check->{enabled} ) {
+    if ( !defined $task->{health_check} || resource_boolean( $health_check, 'enabled', $FALSE ) ) {
       $health_check->{enabled} //= 'true';
       $health_check->{port}    //= backend_port($task);
       $health_check->{path}    //= q{/};

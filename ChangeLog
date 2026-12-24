@@ -1,3 +1,92 @@
+Thu Dec 24 2026
+	[1.1.1-40a]:
+	* .gitignore: +smoke-tests/*-run.yml
+	* examples/app-fargatestack-docs.css: new
+	* docker/helloworld/EFSProbe.pl: new
+
+	[code]:
+	* requires, cpanfile: replace YAML::Tiny w/YAML
+	* deps.mk: WafV2.pm depends on Ownership.pm
+	* lib/App/FargateStack/CreateStack.pm.in: replace YAML::Tiny w/YAML
+	* lib/App/FargateStack.pm.in: likewise
+	(cmd_run_task, cmd_stop_task)
+	- use configured task definition family
+	(verify_service)
+	- match service name exactly
+	(cmd_remove_service)
+	- fix usage message
+	* lib/App/FargateStack/Init.pm.in: replace YAML::Tiny w/YAML
+	(init)
+	- report failure to save configuration after an unclean shutdown
+	* lib/App/FargateStack/Builder.pm.in: replace YAML::Tiny w/YAML
+	(save_config_file): new
+	- write temporary file beside configuration file
+	- check renames and restore original on failure
+	(update_config)
+	- use save_config_file
+	(_run_teardown)
+	- do not mask teardown exception when save fails
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(add_events_policy)
+	- authorize configured task definition family
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(create_target_group)
+	- reject health_check.enabled: false
+	* lib/App/FargateStack/Builder/IAM.pm.in
+	- import log_die
+	* lib/App/FargateStack/Builder/Service.pm.in
+	(build_service)
+	- use configured task definition family
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	- remove Test::More
+	* lib/App/FargateStack/Builder/WafV2.pm.in
+	(build_waf)
+	- honor waf.enabled: false
+
+	[examples]:
+	* examples/examples.mk
+	- rebuild only README files that changed
+
+	[tests]:
+	* test-requires: replace YAML::Tiny w/YAML
+	* t/create-stack.t: likewise
+	* t/config-save.t: new
+	- cover inline collections, configuration saves and interrupted	apply
+	* t/docker-launcher.t: new
+	* t/task-family.t: new
+	- cover task definition family, service lookup and IAM role failure
+	* t/waf-state.t: test disabled WAF
+	* t/http-configuration.t: test disabled health check
+
+	[documentation]:
+	* release-notes/release-notes-1.1.1.md: new
+	* release-notes.md: link to 1.1.1
+
+	[1.1.1-40]:
+
+	[docker]:
+	* bin/app-FargateStack-docker.in
+	- use published image unless AFS_IMAGE is set
+	- forward ambient AWS credentials instead of mounting ~/.aws
+	- support non-interactive use
+	- mount Docker socket only when AFS_DOCKER=1
+	* bin/app-FargateStack-checker-docker.in
+	- delegate to app-FargateStack-docker check-permissions
+	* docker/cli/Dockerfile: set AFS_CONTAINER
+
+	[code]:
+	* lib/App/FargateStack/Image.pm.in
+	(cmd_deploy_image)
+	- require AFS_DOCKER=1 when run in CLI container
+
+	[tests]:
+	* t/deploy-image.t: cover container Docker opt-in
+
+	[documentation]:
+	* docker/README.md.in, examples/README.md.in
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document Docker launcher and ambient credentials
+
 Thu Dec 24 07:02:44 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-39a]:

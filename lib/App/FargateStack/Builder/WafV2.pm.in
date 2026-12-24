@@ -6,6 +6,7 @@ use warnings;
 use App::WafV2;
 use App::FargateStack::Builder::Utils qw(log_die);
 use App::FargateStack::Constants;
+use App::FargateStack::Ownership qw(resource_boolean);
 use Carp;
 use CLI::Simple::Constants qw(:booleans);
 use Data::Dumper;
@@ -106,7 +107,7 @@ sub build_waf {
   my $waf_config = $alb->{waf};
 
   return
-    if !$waf_config->{enabled};
+    if !resource_boolean( $waf_config, 'enabled', $FALSE );
 
   my $alb_arn = $alb->{arn};
   my $has_alb = $alb_arn && $alb_arn =~ m{\Aarn:[^:]+:elasticloadbalancing:[^:]+:[0-9]{12}:loadbalancer/app/}xsm;

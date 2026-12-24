@@ -71,10 +71,11 @@ Before planning a deployment, run the read-only environment checker. No stack co
 app-fargatestack --profile sandbox --region us-east-1 check-permissions
 ```
 
-For a Docker installation:
+For a Docker installation, obtain and export temporary AWS credentials
+on the host as described in the Docker README:
 
 ```bash
-app-FargateStack-docker --profile sandbox --region us-east-1 check-permissions
+app-FargateStack-docker --region us-east-1 check-permissions
 ```
 
 The checker reports PASS/WARN/FAIL for credentials, networking and common read permissions, plus a deployment capability summary. Exit status is 0 for all checks passing, 1 for warnings without failures, or 2 for any failure.

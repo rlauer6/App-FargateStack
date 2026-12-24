@@ -67,7 +67,7 @@ sub build_service {
         service_name    => $task_name,
         container_name  => $task_name,
         cluster_name    => $config->{cluster}->{name},
-        task_definition => $task_name,
+        task_definition => $task->{family} // $task_name,
         desired_count   => $desired_count,
         subnets         => \@vpc_subnets,
         public_ip       => $public_ip,

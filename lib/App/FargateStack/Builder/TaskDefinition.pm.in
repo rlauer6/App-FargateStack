@@ -13,7 +13,6 @@ use File::Basename qw(fileparse);
 use Data::Compare;
 use List::Util qw(uniq);
 use JSON;
-use Test::More;
 
 use Role::Tiny;
 

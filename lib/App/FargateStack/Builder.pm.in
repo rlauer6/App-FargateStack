@@ -13,12 +13,13 @@ use Carp;
 use Data::Dumper;
 use Digest::MD5 qw(md5_hex);
 use English qw(-no_match_vars);
+use File::Basename qw(dirname);
 use File::Temp qw(tempfile);
 use JSON qw(decode_json);
 use List::Util qw(pairs any none uniq);
 use Scalar::Util qw(reftype);
 use Text::ASCIITable::EasyTable;
-use YAML::Tiny qw(DumpFile);
+use YAML qw(DumpFile);
 use Term::ANSIColor;
 
 use Role::Tiny;
@@ -522,19 +523,48 @@ sub update_config {
   return
     if !$self->get_update;
 
-  my ( $fh, $filename ) = tempfile( 'fargate-stack-XXXX', SUFFIX => '.yml' );
-
-  my $config = $self->update_config_id();
-
-  DumpFile( $filename, $config );
-
-  my $config_name = $self->get_config_name;
-
-  rename $config_name, "${config_name}.bak";
-
-  rename $filename, $config_name;
+  $self->save_config_file( $self->get_config_name, $self->update_config_id );
 
   return;
+}
+
+########################################################################
+sub save_config_file {
+########################################################################
+  my ( $self, $config_name, $config ) = @_;
+
+  # rename() cannot cross filesystems, so write beside the original.
+  my ( $fh, $filename ) = tempfile( 'fargate-stack-XXXX', SUFFIX => '.yml', DIR => dirname($config_name) );
+  close $fh;
+
+  my $backup = "${config_name}.bak";
+
+  my $saved = eval {
+    DumpFile( $filename, $config );
+
+    croak sprintf 'ERROR: could not back up [%s]: %s', $config_name, $OS_ERROR
+      if -e $config_name && !rename $config_name, $backup;
+
+    if ( !rename $filename, $config_name ) {
+      my $error = $OS_ERROR;
+
+      # Do not leave the stack without a configuration file.
+      rename $backup, $config_name
+        if !-e $config_name;
+
+      croak sprintf 'ERROR: could not replace [%s]: %s', $config_name, $error;
+    }
+
+    return $TRUE;
+  };
+
+  if ( !$saved ) {
+    my $error = $EVAL_ERROR;
+    unlink $filename;
+    die $error;
+  }
+
+  return $TRUE;
 }
 
 ########################################################################
@@ -1011,11 +1041,19 @@ sub _run_teardown {
   my $ok    = eval { $delete->(); $TRUE; };
   my $error = $EVAL_ERROR;
 
-  $self->_save_teardown
-    if !$self->get_dryrun;
+  my $saved      = $self->get_dryrun || eval { $self->_save_teardown; $TRUE; };
+  my $save_error = $EVAL_ERROR;
 
-  die $error
-    if !$ok;
+  if ( !$ok ) {
+    # A failed save must not mask the original teardown exception.
+    $self->log_warn( 'ERROR: could not save configuration: %s', $save_error )
+      if !$saved;
+
+    die $error;
+  }
+
+  die $save_error
+    if !$saved;
 
   return;
 }

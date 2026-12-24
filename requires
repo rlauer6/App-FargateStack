@@ -28,4 +28,4 @@ Sub::Util 1.70
 Text::ASCIITable::EasyTable 1.006
 Text::Diff 
 URI::Escape 0
-YAML::Tiny 1.76
+YAML 1.31

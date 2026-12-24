@@ -1,0 +1,149 @@
+/* App::FargateStack - classless styles for standalone HTML docs.
+ * Element selectors only; derived from app-fargatestack.css.
+ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+/* ---- page (body, #main-content) ---- */
+body {
+    font-family: 'Inter', sans-serif;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: #1f2937;
+    background-color: #ffffff;
+    max-width: 64rem;          /* remove for full width */
+    margin: 0 auto;
+    padding: 1rem;
+}
+
+/* ---- headings (.normal h1-h3) ---- */
+h1 {
+    font-size: 1.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    border-bottom: 1px solid #e5e7eb;
+    padding-bottom: 0.5rem;
+    margin: 0 0 1rem 0;
+}
+
+h2 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 1rem 0 0.5rem 0;
+}
+
+h3, h4, h5, h6 {
+    font-size: 0.9rem;
+    font-weight: 600;
+    font-style: italic;
+    margin: 1rem 0 0 0;
+    color: #555;
+}
+
+/* ---- text (.normal p) ---- */
+p {
+    padding: 5px;
+    margin: 0 0 5px 0;
+}
+
+/* ---- anchors (.normal a) ---- */
+a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: #ff9900;
+    text-underline-offset: 3px;
+}
+
+a:hover {
+    font-weight: 600;
+    color: #ff9900;
+}
+
+/* ---- lists (#main-content ul, .normal ol/li) ---- */
+ul, ol {
+    margin: 0 0 0.5rem 0;
+    padding-left: 2rem;
+}
+
+ul { list-style-type: disc; }
+ol { list-style-type: decimal; }
+
+li {
+    margin-bottom: 0.5rem;
+}
+
+li > ul, li > ol {
+    margin-top: 0.5rem;
+}
+
+/* ---- code (.normal code, .normal pre) ---- */
+code, pre {
+    font-family: monospace;
+    font-weight: 600;
+    line-height: 1.25em;
+    color: #ff9900;
+    background-color: #333;
+}
+
+code {
+    font-size: 1em;
+    padding: 3px 3px 0 3px;
+    border-radius: 3px;
+}
+
+pre {
+    display: inline-block;
+    max-width: 100%;
+    overflow-x: auto;          /* long lines scroll, page doesn't */
+    font-size: 1em;
+    white-space: pre;
+    padding: 5px;
+    margin: 0 0 5px 0;
+    border-radius: 5px;
+}
+
+pre code {
+    padding: 0;
+    background: none;
+}
+
+/* ---- not in the original; same palette ---- */
+table {
+    font: inherit;
+    color: inherit;
+    border-collapse: collapse;
+    margin: 5px 5px 1rem 5px;
+}
+
+th, td {
+    text-align: left;
+    padding: 0.5rem 1rem;
+    border: 1px solid #e2e8f0;
+}
+
+th {
+    font-weight: 600;
+    background-color: #f8fafc;
+}
+
+blockquote {                   /* .notes */
+    margin: 0 0 1rem 0;
+    padding: 15px 8px;
+    border: 1px solid #555;
+    border-radius: 6px;
+    background-color: #eee;
+}
+
+hr {
+    border: 0;
+    border-top: 1px solid #e2e8f0;
+    margin: 1rem 0;
+}
+
+img {
+    max-width: 100%;
+    height: auto;
+}

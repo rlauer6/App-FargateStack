@@ -12,7 +12,7 @@ use English qw(no_match_vars);
 use File::Basename qw(basename);
 use List::Util qw(any none);
 use Scalar::Util qw(reftype);
-use YAML::Tiny qw(LoadFile);
+use YAML qw(LoadFile);
 
 use Role::Tiny;
 
@@ -119,7 +119,10 @@ sub init {
       # if config exists...we have removed last_updated and id
       if ( $config && $config->{config_name} ) {
         warn sprintf "Unclean shutdown - writing config file to [%s]\n", $config->{config_name};
-        eval { YAML::DumpFile( $config->{config_name}, $config ); }
+
+        my $saved = eval { $self->save_config_file( $config->{config_name}, $config ); $TRUE; };
+        warn sprintf "ERROR: could not save config file [%s]: %s\n", $config->{config_name}, $EVAL_ERROR
+          if !$saved;
       }
 
       die $msg;

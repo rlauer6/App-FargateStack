@@ -1373,7 +1373,7 @@ for using the `app-FargateStack-docker` implementation
     Fargate applications using [check-permissions](#check-permissions).
 
         app-fargatestack --profile my-profile check-permissions
-        app-FargateStack-docker --profile my-profile check-permissions
+        app-FargateStack-docker --region us-east-1 check-permissions
 
     Your profile should allow creation of the resources you wish to
     provision, including the ability to create IAM roles and policies. Grant only
@@ -2775,18 +2775,17 @@ not want to install Perl can use the Docker image
 `rlauer/app-fargatestack:latest`; installing the distribution directly
 is also supported.
 
-The container needs access to your working directory and configured
-AWS credentials. The Docker wrapper `app-FargateStack-docker` uses
-the local `app-fargatestack` image; build it or tag the published
-image locally:
+The Docker launcher `app-FargateStack-docker` uses the published
+image by default. It can also be installed as a standalone Bash
+executable without Perl. Set `AFS_IMAGE` to select another image.
 
-    docker pull rlauer/app-fargatestack:latest
-    docker tag rlauer/app-fargatestack:latest app-fargatestack:latest
     app-FargateStack-docker --version
 
-The wrapper expects a host AWS credentials file. See the Docker README
-for direct invocation, credential mounts and Docker socket access when
-using `deploy-image`.
+The launcher uses ambient AWS credentials supplied by the host
+environment and does not mount credential files. Offline commands
+do not require credentials. See the Docker README for installation,
+temporary credentials and the explicit Docker socket opt-in required
+for `deploy-image`.
 
 ## Can I modify the generated task definition file manually?
 

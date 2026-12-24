@@ -194,6 +194,7 @@
 ./lib/App/FargateStack/Builder/WafV2.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Ownership.pm \
     ./lib/App/WafV2.pm
 
 # ./lib/App/FargateStack/CloudTrail.pm.in

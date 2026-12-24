@@ -320,7 +320,8 @@ sub add_events_policy {
 ########################################################################
   my ($self) = @_;
 
-  my @events = $self->has_events;
+  my $tasks  = $self->get_config->{tasks};
+  my @events = map { $tasks->{$_}->{family} // $_ } $self->has_events;
 
   my $region       = $self->get_region;
   my $account      = $self->get_account;

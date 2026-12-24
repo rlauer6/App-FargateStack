@@ -1,17 +1,16 @@
-#!/bin/bash
-#-*- mode: sh; -*-
+#!/usr/bin/env bash
+# -*- mode: sh; -*-
 
-if ! [ -e "$HOME/.aws/credentials" ]; then
-    echo "ERROR: no credentials file found!" >&2
-    exit 1
-fi
+set -euo pipefail
 
-exec docker run --rm -it \
-   --user "$(id -u):$(id -g)" \
-   -v "$HOME/.aws:/tmp/.aws:ro" \
-   -e HOME=/tmp \
-   -e AWS_PROFILE \
-   -e AWS_REGION \
-   -e AWS_DEFAULT_REGION \
-   --entrypoint perl app-fargatestack \
-   -MApp::FargateStack::Checker -e 'exit App::FargateStack::Checker->main' -- "$@"
+# Preserve the former checker's option names without a separate launcher.
+ARGS=()
+for ARG in "$@"; do
+    case "$ARG" in
+        --secrets) ARGS+=(--check-secrets) ;;
+        --no-secrets|--nosecrets) ARGS+=(--no-check-secrets) ;;
+        *) ARGS+=("$ARG") ;;
+    esac
+done
+
+AFS_DOCKER=0 exec "$(dirname "$0")/app-FargateStack-docker" check-permissions "${ARGS[@]}"

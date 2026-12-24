@@ -88,39 +88,117 @@ The multi-stage CLI image includes Perl, the installed distribution,
 its runtime dependencies and the Docker client. It does not include
 the compilers or CMB used to build it.
 
-Run from a directory containing your stack configuration, using a
-configured AWS profile:
+## Installation and usage
+
+A Bash launcher is supplied in the repository as
+`bin/app-FargateStack-docker.in`. It does not require Perl on the host.
+Install it under the command name of your choice (do not overwrite an
+existing native installation):
 
 ```sh
-docker run --rm -it \
-  --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp \
-  -e AWS_PROFILE=sandbox \
-  -e AWS_REGION=us-east-1 \
-  -v "$HOME/.aws:/tmp/.aws:ro" \
-  -v "$PWD:/work" \
-  app-fargatestack -c my-stack.yml plan
+mkdir -p "$HOME/.local/bin"
+install -m 755 bin/app-FargateStack-docker.in "$HOME/.local/bin/app-fargatestack"
+export PATH="$HOME/.local/bin:$PATH"
+app-fargatestack --version
 ```
 
-The CLI is the entrypoint, and receives the arguments directly. Stack
-files are written into the mounted directory under your user ID. The
-credentials mount is read-only; configure and refresh credentials on
-the host. Profiles using external credential helpers may require
-additional configuration.
-
-## Access to Docker
-
-For `deploy-image`, also pass these options to `docker run` before
-the image name:
+The launcher defaults to `rlauer/app-fargatestack:latest`.
+Set `AFS_IMAGE` to select a specific tag, digest or locally built image.
+For example, to test the local build:
 
 ```sh
--v /var/run/docker.sock:/var/run/docker.sock \
---group-add "$(stat -c %g /var/run/docker.sock)"
+AFS_IMAGE=app-fargatestack:latest app-fargatestack --version
 ```
 
-This assumes a Linux host with the standard Docker socket. Socket
-access permits control of the host Docker daemon, so grant it only to
-trusted containers. It is not needed for stack provisioning.
+A native installation also provides the launcher under its original
+name, `app-FargateStack-docker`.
+
+Run commands from a dedicated stack directory. The launcher mounts that
+directory read/write at /work and runs as the invoking user, preserving
+file ownership and stack history. Use paths relative to that directory;
+other host paths are not automatically available in the container.
+Interactive terminals, pipelines and exit statuses are supported.
+
+## AWS credentials
+
+Acquire AWS credentials on the host with a trusted tool, before running
+AFS. The recommended approach is to create a role with the permissions
+needed for the intended deployment and assume that role to obtain
+temporary credentials. Other mechanisms, such as STS GetSessionToken,
+are also supported. The developer is responsible for credential
+acquisition, permissions and expiry; AFS does not renew externally
+supplied sessions.
+
+Export the following variables in your shell (using the values from your
+credential provider):
+
+- `AWS_ACCESS_KEY_ID`
+- `AWS_SECRET_ACCESS_KEY`
+- `AWS_SESSION_TOKEN` (required for temporary credentials)
+- `AWS_DEFAULT_REGION` (or select the region with `--region`)
+
+The launcher forwards these environment variables, and AWS_REGION if
+set, without placing credential values in the command-line arguments.
+It uses AFS's `--no-profile` option to select ambient credentials.
+It does not mount ~/.aws, forward AWS_PROFILE, or require the AWS CLI.
+This mode supplies one AWS identity, not multiple named profiles for
+cross-account DNS. For separate DNS credentials use a native
+installation or an explicitly configured credential environment.
+
+```sh
+app-fargatestack --region us-east-1 check-permissions
+app-fargatestack -c my-stack.yml plan
+```
+
+Offline commands (create-stack, help and version) do not require AWS
+credentials. Run them without exported credentials if you do not want
+to expose credentials to the container.
+
+## Security boundary
+
+Only run images you trust, preferably pinned to a verified release or
+image digest. The container can read the credentials supplied to it and
+can read or modify the working directory. A read-only credential mount
+would prevent writes, not disclosure; the launcher therefore does not
+mount credential files. Use a dedicated stack directory that contains
+no unrelated confidential files.
+
+Temporary credentials limit the duration of the exposure. The launcher
+does not persist them to a file, but they are accessible to the process
+inside the container and to users with sufficient access to the Docker
+daemon. The container is removed after each invocation; unset credentials
+from the host shell when they are no longer needed.
+
+## Optional image publication
+
+AFS can deploy applications using images published by any suitable
+tool or CI/CD pipeline. Its Docker-specific deploy-image command is a
+convenience, not a prerequisite.
+
+To use deploy-image from the CLI image, explicitly grant access to the
+host Docker daemon for that invocation:
+
+```sh
+AFS_DOCKER=1 app-fargatestack --region us-east-1 deploy-image myapp:latest
+```
+
+By default the launcher does not mount the Docker socket. Setting
+AFS_DOCKER=1 mounts /var/run/docker.sock and adds the socket group to
+the container. This assumes a conventional Linux Docker installation.
+Do not export this option globally or use it for ordinary AFS commands.
+It grants the container control of the host Docker daemon, which can
+effectively confer root privileges on a rootful daemon; only opt in for
+a trusted image. The container includes the Docker client, not a second
+Docker daemon. The local image must exist in the host daemon.
+
+The CLI image rejects actual publication without AFS_DOCKER=1.
+A dry run does not require socket access. If invoking Docker directly
+rather than through the launcher, specify the opt-in environment
+variable and arrange socket access yourself. The development image can
+also use a socket explicitly mounted by the developer.
+
+Docker login uses the disposable container's own Docker configuration;
+the launcher does not mount the host's Docker configuration directory.
 
 @TOC_BACK@
 

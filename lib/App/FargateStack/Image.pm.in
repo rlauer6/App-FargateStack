@@ -34,6 +34,9 @@ sub cmd_deploy_image {
     || length($repository) > 256
     || $tag !~ /\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z/xsm;
 
+  croak 'ERROR: deploy-image requires Docker access; set AFS_DOCKER=1 for this invocation'
+    if ( $ENV{AFS_CONTAINER} // q{} ) eq '1' && ( $ENV{AFS_DOCKER} // q{} ) ne '1' && !$self->get_dryrun;
+
   my $image = sprintf '%s:%s', $repository, $tag;
 
   my $sts     = $self->fetch_sts;

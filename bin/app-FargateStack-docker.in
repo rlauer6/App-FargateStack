@@ -1,21 +1,52 @@
-#!/bin/bash
-#-*- mode: sh; -*-
+#!/usr/bin/env bash
+# -*- mode: sh; -*-
 
-if ! [ -e "$HOME/.aws/credentials" ]; then
-    echo "ERROR: no credentials file found!" >&2
+set -euo pipefail
+
+if ! DOCKER="$(command -v docker)"; then
+    echo "ERROR: Docker is required" >&2
     exit 1
 fi
 
-if [ "$#" -eq 0 ]; then
+IMAGE="${AFS_IMAGE:-rlauer/app-fargatestack:latest}"
+
+OPTIONS=(
+    --rm
+    --interactive
+    --user "$(id -u):$(id -g)"
+    --env HOME=/tmp
+    --env AWS_ACCESS_KEY_ID
+    --env AWS_SECRET_ACCESS_KEY
+    --env AWS_SESSION_TOKEN
+    --env AWS_REGION
+    --env AWS_DEFAULT_REGION
+    --volume "$PWD:/work"
+    --workdir /work
+)
+
+if [[ -t 0 && -t 1 ]]; then
+    OPTIONS+=(--tty)
+fi
+
+# Access to the host Docker daemon is an explicit opt-in.
+if [[ "${AFS_DOCKER:-0}" == 1 ]]; then
+    SOCKET=/var/run/docker.sock
+
+    if ! GROUP="$(stat -c '%g' "$SOCKET")"; then
+        echo "ERROR: cannot determine Docker socket group: $SOCKET" >&2
+        exit 1
+    fi
+
+    OPTIONS+=(
+        --env AFS_DOCKER=1
+        --mount "type=bind,source=$SOCKET,target=$SOCKET"
+        --group-add "$GROUP"
+    )
+fi
+
+if [[ "$#" -eq 0 ]]; then
     set -- help
 fi
 
-exec docker run --rm -it \
-   --user "$(id -u):$(id -g)" \
-   -v "$PWD:/work" \
-   -v "$HOME/.aws:/tmp/.aws:ro" \
-   -e HOME=/tmp \
-   -e AWS_PROFILE \
-   -e AWS_REGION \
-   -e AWS_DEFAULT_REGION \
-   app-fargatestack "$@"
+# No profile files are mounted. Resolve ambient credentials in AFS.
+exec "$DOCKER" run "${OPTIONS[@]}" "$IMAGE" --no-profile "$@"

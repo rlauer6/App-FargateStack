@@ -2,4 +2,4 @@ Class::Accessor::Fast 0.51
 JSON 4.12
 Role::Tiny::With 2.002005
 URI::Escape 5.40
-YAML::Tiny 1.78
+YAML 1.31

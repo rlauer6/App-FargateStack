@@ -59,6 +59,9 @@ sub invoke {
   return ( $status, $error, $output // q{} );
 }
 
+local $ENV{AFS_CONTAINER} = 0;
+local $ENV{AFS_DOCKER} = 0;
+
 my $registry = '123456789012.dkr.ecr.us-east-1.amazonaws.com';
 my $repo = { registryId => '123456789012', repositoryName => 'team/web', repositoryUri => "$registry/team/web" };
 my $digest = 'sha256:' . ( 'a' x 64 );
@@ -185,7 +188,33 @@ my ( @calls, @clients, $repo_error, $auth_response, $image_digest );
     $image_digest = $digest;
   };
 
+  subtest 'container Docker opt-in' => sub {
+    local $ENV{AFS_CONTAINER} = 1;
+    local $ENV{AFS_DOCKER} = 0;
+    @calls = ();
+    my $image = Local::Image->new( ecr => $ecr );
+
+    {
+      local *Local::Image::fetch_sts = sub { die 'unexpected STS call' };
+      my ( undef, $error, $output ) = invoke($image);
+
+      like $error, qr/AFS_DOCKER=1/xsm, 'explicit authorization required';
+      is $output, q{}, 'no digest';
+      is scalar @calls, 0, 'no ECR calls';
+      ok !exists $image->{docker}, 'no Docker calls';
+    }
+
+    local $ENV{AFS_DOCKER} = 1;
+    my ( $status, $error, $output ) = invoke($image);
+
+    is $error, q{}, 'opt-in permits publication';
+    is $status, 0, 'success';
+    is $output, "$digest\n", 'digest returned';
+  };
+
   subtest 'dry run' => sub {
+    local $ENV{AFS_CONTAINER} = 1;
+    local $ENV{AFS_DOCKER} = 0;
     @calls = ();
     my $image = Local::Image->new( ecr => $ecr, dryrun => 1 );
     my ( $status, $error, $output ) = invoke($image);
