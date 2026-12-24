@@ -436,7 +436,8 @@ different region or account. Check the region in that YAML as well.
 ## Disabling and Resetting
 
 Use `--no-history` to skip normal startup history processing. The
-`create-stack` and `state` commands also access history directly.
+`state` command also accesses history directly.
+The `create-stack` command neither reads nor writes history.
 Use `state` to inspect defaults or select a different configuration
 file. Use `reset-history` to clear the saved values.
 
@@ -464,7 +465,8 @@ Use `--config FILE` to choose a YAML file. Otherwise, the CLI uses
 the saved configuration filename (if history is enabled),
 `FARGATE_STACK_CONFIG`, or `fargate-stack.yml`, in that order.
 Standalone commands such as check-permissions and deploy-image do not
-require a configuration.
+require a configuration. For create-stack, the config option names the
+output file rather than an input file.
 
 ## Command Logging
 
@@ -600,9 +602,10 @@ available for compatibility.
 
     create-stack app-name service-clauses...
 
-Generate a starter YAML configuration. This command calls STS and can
-look up images in ECR, but does not provision AWS resources. Review
-the resulting YAML before running plan.
+Generate a starter YAML configuration without AWS credentials or API
+calls. The command checks clause syntax and consistency; resource
+discovery and deployment validation are the responsibility of plan.
+Review the resulting YAML before running plan.
 
 #### Service clause grammar
 
@@ -619,12 +622,10 @@ A scheduled clause produces a task with a schedule property.
 You can also use task with a schedule. A stack may contain multiple
 independent workloads, but only one HTTP or HTTPS service.
 
-Specify the image for every workload. Unqualified repository names
-are looked up in the selected ECR account; fully qualified image
-references can be supplied directly. Review the resolved image and
-tag in the generated YAML. If an ECR lookup finds no images, the
-generator warns and falls back to a public image reference; this
-is not validation that the image or tag exists.
+Specify the image for every workload. Image references are written
+verbatim; repository discovery and image validation occur during
+planning. Task names must be unique within a stack. Unknown clause
+options and duplicate singleton options are rejected.
 
 Optional clause arguments:
 
@@ -637,9 +638,10 @@ Optional clause arguments:
 
 Use autoscaling for HTTP/HTTPS and daemon services; requests applies
 only to HTTP/HTTPS. WAF is available on HTTPS clauses. Edit the YAML
-for additional parameters. When setting several environment
-variables, check the generated environment mapping and add any
-missing entries directly.
+for additional parameters. Repeat env or environment to set multiple
+variables. Values may be empty or contain colons and equals signs.
+When a variable is repeated, the last value wins. Quote values
+containing shell metacharacters or spaces.
 
 Examples (assuming the example images have been published to ECR):
 
@@ -655,24 +657,26 @@ Examples (assuming the example images have been published to ECR):
 
 #### Output
 
-Prints YAML to STDOUT with the account, profile, region, application
-name, and workload definitions. By default also writes the YAML to
-APP-NAME.yml; an explicit or saved configuration filename can
-override that filename. Use an unused filename/project directory to
-avoid overwriting an existing stack configuration.
+Prints YAML to STDOUT with the application name and workload
+definitions. By default also writes the YAML to APP-NAME.yml, or to
+the explicitly specified configuration filename. An existing file
+is not overwritten unless --force is supplied.
 
 #### Options
 
     --config FILE             choose output filename
     --no-update               emit YAML without writing the YAML file
-    --profile PROFILE         select AWS credentials
-    --region REGION           select AWS region
+    --force                   permit overwriting an existing file
+    --profile PROFILE         record AWS profile
+    --region REGION           record AWS region
     --route53-profile PROFILE record DNS profile selection
 
-The command does not look up hosted zones or provision DNS records.
-Review the Route 53 profile in the generated configuration before
-planning a stack that uses a separate DNS account. This command also
-writes history directly; no-update is not a promise of zero local writes.
+Only explicitly supplied profile, region and DNS profile options are
+recorded. The DNS profile is written as `route53.profile`;
+`--dns-profile` is an alias for `--route53-profile`.
+No account ID, discovered resources or saved defaults are added.
+The command never updates history; `--no-update` emits YAML
+without writing a configuration file, even if the output file exists.
 
 #### Exit Status
 
@@ -1385,12 +1389,11 @@ command provides a shorthand syntax to do this. You only need to
 provide an overall application name, a service type, a service name,
 and the container image to use.
 
-This command shown below will create a file named `my-stack.yml` in your
-current directory. Make sure you have your AWS profile configured in
-your environment or pass it using the `--profile` option.
+The command below creates `my-stack.yml` in the current directory.
+No AWS credentials are required for this step. The optional
+`--profile` records the profile for subsequent deployment.
 
-    export AWS_PROFILE=my-profile
-    app-fargatestack create-stack my-stack daemon:my-stack-daemon image:app-fargatestack-helloworld
+    app-fargatestack --profile my-profile create-stack my-stack daemon:my-stack-daemon image:app-fargatestack-helloworld
 
 This will produce a configuration stub that looks something like this:
 
@@ -1399,7 +1402,7 @@ This will produce a configuration stub that looks something like this:
     profile: my-profile
     tasks:
       my-stack-daemon:
-        image: app-fargatestack-helloworld:latest
+        image: app-fargatestack-helloworld
         type: daemon
 
 This file contains the key pieces of information you provided:

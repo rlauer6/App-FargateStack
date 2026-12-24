@@ -202,7 +202,6 @@
 
 # ./lib/App/FargateStack/CreateStack.pm.in
 ./lib/App/FargateStack/CreateStack.pm: \
-    ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Constants.pm
 
 # ./lib/App/FargateStack/Init.pm.in

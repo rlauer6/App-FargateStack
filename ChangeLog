@@ -1,4 +1,35 @@
 Wed Dec 23 2026
+	[1.1.1-39]:
+
+	[code]:
+	* deps.mk: generated
+	* cpanfile: likewise
+	* lib/App/FargateStack.pm.in
+	(main)
+	- skip history for create-stack
+	* lib/App/FargateStack/Init.pm.in
+	(init)
+	- bypass AWS defaults for create-stack
+	* lib/App/FargateStack/CreateStack.pm.in
+	(cmd_create_stack)
+	- generate offline configuration from explicit options
+	- preserve image references and reject inconsistent clauses
+	- protect existing configuration files
+	(parse_environment_option)
+	- accumulate variables and preserve values
+	(parse_autoscaling_option, parse_waf_option)\
+	- preserve option values and validate clause syntax
+
+	[tests]:
+	* test-requires; +YAML
+	* t/create-stack.t: new
+	- cover offline generation, file handling and clause consistency
+
+	[documentation]:
+	* README.md.in, lib/App/FargateStack/Pod.pm.in
+	- document offline generation and output options
+
+Wed Dec 23 2026
 	[1.1.1-38a]:
 
 	[code]:

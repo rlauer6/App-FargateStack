@@ -33,5 +33,6 @@ requires "Text::Diff", "";
 requires "URI::Escape", "0";
 requires "URI::Escape", "5.40";
 requires "YAML", "1.31";
+requires "YAML", "1.321";
 requires "parent", "0.241";
 suggests "IO::Pager", "2.10";

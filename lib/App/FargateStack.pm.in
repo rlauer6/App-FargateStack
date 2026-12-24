@@ -1720,7 +1720,7 @@ sub main {
     'add-scheduled-action' => [ \&cmd_add_scheduled_action, 'error', { skip_init => $TRUE, skip_config => $FALSE } ],
     'check-permissions'    =>
       [ \&cmd_check_permissions, 'info', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
-    'create-stack'            => [ \&cmd_create_stack,              'error', { skip_init => $TRUE, skip_config => $TRUE } ],
+    'create-stack'            => [ \&cmd_create_stack, 'error', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
     'delete-daemon'           => [ \&cmd_delete_daemon,             'info',  { dryrun    => $TRUE } ],
     'delete-http-service'     => [ \&cmd_delete_http_service,       'info',  { dryrun    => $TRUE } ],
     'delete-scaling-policy'   => [ \&cmd_delete_autoscaling_policy, 'error', { skip_init => $TRUE, skip_config => $FALSE } ],

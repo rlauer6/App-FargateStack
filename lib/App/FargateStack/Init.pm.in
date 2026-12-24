@@ -58,6 +58,10 @@ sub init {
 
   $self->set_config($config);
 
+  # A configuration stub records only explicitly supplied CLI options.
+  return
+    if $command eq 'create-stack';
+
   # Standalone commands are independent of stack history and honor AWS_REGION.
   if ( ( $command eq 'deploy-image' || $command eq 'check-permissions' ) && !$self->get_region && $ENV{AWS_REGION} ) {
     $self->set_region( $ENV{AWS_REGION} );
