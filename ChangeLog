@@ -1,4 +1,26 @@
 Thu Dec 24 2026
+	[1.1.1-40g]:
+
+	[code]:
+	* lib/App/Events.pm.in
+	(validate_schedule)
+	- return rate expression instead of a Boolean, which replaced the
+	  schedule in the configuration
+	- accept rate(1 minute), rate(1 hour), rate(1 day) and larger values
+	- correct singular and plural units
+	- use '?' for day of month when day of week is specified
+	- reject at(), which EventBridge rules do not support
+	* lib/App/FargateStack/Constants.pm.in
+	- link to schedule expressions of EventBridge rules
+
+	[tests]:
+	* t/schedule.t: new
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document rate expressions
+
+Thu Dec 24 2026
 	[1.1.1-40f]:
 
 	[code]:

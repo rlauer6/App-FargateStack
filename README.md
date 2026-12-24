@@ -1989,14 +1989,16 @@ using AWS EventBridge. This is useful for recurring tasks like report generation
 batch processing, database maintenance, and other periodic workflows.
 
 A scheduled task is defined like any other task, using `type: task`, and
-adding a `schedule:` key in AWS EventBridge cron format.
+adding a `schedule:` key containing an EventBridge cron or rate
+expression.
 
 ## Scheduling a Task
 
 To schedule a task, add a `schedule:` key to your task definition. The
-value must be a valid AWS cron expression, such as:
+value must be a valid AWS cron or rate expression, such as:
 
     cron(0 2 * * ? *)   # every day at 2:00 AM UTC
+    rate(15 minutes)    # every 15 minutes
 
 Example:
 

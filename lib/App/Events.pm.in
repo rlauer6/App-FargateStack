@@ -187,54 +187,52 @@ sub put_targets {
 }
 
 ########################################################################
+# Returns the expression to use, which may be a corrected form of the
+# expression supplied, or false if it is not valid for an EventBridge
+# rule. One-time at() expressions require EventBridge Scheduler.
+########################################################################
 sub validate_schedule {
 ########################################################################
   my ( $self, $schedule ) = @_;
 
-  my ( $type, $args ) = ( $schedule =~ /^(cron|at|rate)[(]([^)].+)[)]$/xsm );
+  my ( $type, $args ) = ( ( $schedule // q{} ) =~ /\A(cron|rate)[(]([^)]+)[)]\z/xsm );
 
   return $FALSE
-    if !$type || !$args;
+    if !$type;
 
   my %validators = (
     rate => sub {
       my ($args) = @_;
 
-      my ( $value, $unit ) = split /\s+/xsm, $args;
+      my ( $value, $unit ) = $args =~ /\A\s*(\d+)\s+(minute|hour|day)s?\s*\z/xsm;
 
       return $FALSE
-        if !$value || !$unit;
+        if !$value || $value < 1;
 
-      return $TRUE
-        if $unit eq 'minutes'
-        && $value > 0
-        && $value <= 59;
-
-      return $TRUE
-        if $unit eq 'hours'
-        && $value > 0
-        && $value <= 59;
-
-      return $TRUE
-        if $unit eq 'days' && $value > 0;
-
-      return $FALSE;
+      # AWS requires a singular unit for 1 and a plural unit otherwise.
+      return sprintf 'rate(%d %s%s)', $value, $unit, $value == 1 ? q{} : q{s};
     },
     cron => sub {
       my ($args) = @_;
 
-      my @cron = split /\s+/xsm, $args;
+      my @cron = split q{ }, $args;
 
       return $FALSE
         if 6 != @cron;
 
       my ( $min, $hour, $dom, $month, $dow, $year ) = @cron;
 
-      # AWS stupid cron format - both dom and dow cannot be '*', but
-      # allow in our config
-      if ( $dow eq q{*} && $dom eq q{*} ) {
+      # AWS requires a '?' in exactly one of dom and dow, but allow the
+      # conventional '*' in our config
+      if ( $dom ne q{?} && $dow eq q{*} ) {
         $dow = q{?};
       }
+      elsif ( $dow ne q{?} && $dom eq q{*} ) {
+        $dom = q{?};
+      }
+
+      return $FALSE
+        if 1 != grep { $_ eq q{?} } ( $dom, $dow );
 
       if ( _validate_min($min)
         && _validate_hour($hour)
@@ -246,45 +244,6 @@ sub validate_schedule {
       }
 
       return $FALSE;
-    },
-    at => sub {
-      my ($args) = @_;
-
-      my ( $this_month, $today, $this_year ) = (localtime)[ 3, 4, 5 ];
-      $this_month++;
-      $this_year += 1900;
-
-      my ( $year, $month, $day, $hour, $min, $sec ) = ( $args =~ /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/xsm );
-
-      return $FALSE
-        if $year < $this_year;
-
-      return $FALSE
-        if $month < 1 || $month > 12;
-
-      return $FALSE
-        if $day < 1 || $day > 31;
-
-      return $FALSE
-        if $hour < 0 || $hour > 23;
-
-      return $FALSE
-        if $min < 0 || $min > 59;
-
-      return $FALSE
-        if $sec < 0 || $sec > 59;
-
-      return $FALSE
-        if $year == $this_year && $month < $this_month;
-
-      return $FALSE
-        if $year == $this_year && $month == $this_month && $day < $today;
-
-      # let's not get carried away with checking hour,
-      # min, seconds in the past...if someone does
-      # that it should blow up in there face...
-
-      return $TRUE;
     },
   );
 

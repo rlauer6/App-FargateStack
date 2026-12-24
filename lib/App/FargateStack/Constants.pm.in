@@ -357,7 +357,7 @@ Readonly::Hash our %DEFAULT_NAMES => (
 ########################################################################
 # EventBridge defaults & constants
 ########################################################################
-Readonly::Scalar our $EVENT_SCHEDULER_TYPE_URL => 'https://docs.aws.amazon.com/scheduler/latest/UserGuide/schedule-types.html';
+Readonly::Scalar our $EVENT_SCHEDULER_TYPE_URL => 'https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-scheduled-rule-pattern.html';
 
 ########################################################################
 # Help subjects
