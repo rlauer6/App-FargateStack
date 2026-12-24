@@ -1,4 +1,22 @@
-Wed Dec 23 2026
+Thu Dec 24 07:02:44 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-39a]:
+	* buildspec.yml: update perl version to 5.016
+	* requires: replace YAML w/YAML::Tiny
+	* lib/App/FargateStack.pm.in: likewise
+	* lib/App/FargateStack/Builder.pm.in: likewise
+	* lib/App/FargateStack/CreateStack.pm.in: likewise
+	* lib/App/FargateStack/Init.pm.in: likewise
+	* cpanfile: generated
+	* lib/App/ECS.pm.in: tidy
+	* requires: likewise
+
+	[tests]:
+	* t/create-stack.t: replace YAML w/YAML::Tiny
+	* test-requires
+	- -JSON::PP, YAML, parent
+	- +YAML::Tiny
+
 	[1.1.1-39]:
 
 	[code]:

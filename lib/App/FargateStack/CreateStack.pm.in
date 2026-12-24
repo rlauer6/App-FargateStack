@@ -8,7 +8,7 @@ use Carp;
 use CLI::Simple::Constants qw(:booleans :chars);
 use English qw(-no_match_vars);
 use Fcntl qw(O_CREAT O_EXCL O_TRUNC O_WRONLY);
-use YAML qw(Dump);
+use YAML::Tiny qw(Dump);
 
 use Role::Tiny;
 
@@ -135,7 +135,7 @@ sub cmd_create_stack {
     if !keys %{ $config->{tasks} };
 
   my $config_name = $self->get_config_name // "$app_name.yml";
-  my $yaml = Dump($config);
+  my $yaml        = Dump($config);
 
   if ( $self->get_update ) {
     my $flags = O_WRONLY | O_CREAT | ( $self->get_force ? O_TRUNC : O_EXCL );
@@ -168,8 +168,8 @@ sub parse_environment_option {
   my ( $task, $environment ) = @args{qw(task tag)};
 
   foreach my $tag ( @{$environment} ) {
-    my ( undef, $assignment ) = split /:/xsm, $tag, 2;
-    my ( $key, $value ) = split /=/xsm, $assignment, 2;
+    my ( undef, $assignment ) = split /:/xsm, $tag,        2;
+    my ( $key,  $value )      = split /=/xsm, $assignment, 2;
 
     croak sprintf 'ERROR: malformed environment declaration [%s]', $tag
       if !defined $key || !defined $value || $key !~ /\A[A-Za-z_][A-Za-z_0-9]*\z/xsm;
@@ -194,8 +194,8 @@ sub parse_autoscaling_option {
     scale_in_cooldown  => $DEFAULT_AUTOSCALING_SCALE_IN_COOLDOWN,
   };
 
-  my ( undef, $expression ) = split /:/xsm, $autoscaling, 2;
-  my ( $metric, $metric_value ) = split /=/xsm, $expression, 2;
+  my ( undef,   $expression )   = split /:/xsm, $autoscaling, 2;
+  my ( $metric, $metric_value ) = split /=/xsm, $expression,  2;
 
   croak 'ERROR: metric must be cpu or requests'
     if !defined $metric || $metric !~ /\A(?:cpu|requests)\z/xsm;

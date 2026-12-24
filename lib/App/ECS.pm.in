@@ -218,10 +218,8 @@ sub _request_with_role_retry {
       || $error !~ /"__type"\s*:\s*"ClientException"/xsm
       || $error !~ /ECS[ ]was[ ]unable[ ]to[ ]assume[ ]the[ ]role/xsm;
 
-    $self->get_logger->warn(
-      sprintf 'ecs: %s could not assume role; possible IAM propagation delay, retrying in %d seconds',
-      $operation, $delay
-    );
+    $self->get_logger->warn( sprintf 'ecs: %s could not assume role; possible IAM propagation delay, retrying in %d seconds',
+      $operation, $delay );
 
     $self->_role_retry_wait($delay);
     $result = $self->_request( $operation, $parameters );

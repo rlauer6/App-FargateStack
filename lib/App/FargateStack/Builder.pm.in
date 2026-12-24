@@ -18,7 +18,7 @@ use JSON qw(decode_json);
 use List::Util qw(pairs any none uniq);
 use Scalar::Util qw(reftype);
 use Text::ASCIITable::EasyTable;
-use YAML qw(DumpFile);
+use YAML::Tiny qw(DumpFile);
 use Term::ANSIColor;
 
 use Role::Tiny;
