@@ -114,6 +114,12 @@ subtest 'conflicts' => sub {
   local *App::FargateStack::Builder::confirm = sub { return 1; };
   ok !eval { $stack->build; 1; }, 'build stops';
   like $EVAL_ERROR, qr/used\sby\sanother\sstack/xsm, 'before creating resources';
+
+  $stack = Local::Stack->new;
+  local *Local::Stack::get_http              = sub { return 'web'; };
+  local *Local::Stack::check_domain_conflict = sub { die 'domain in use'; };
+  ok !eval { $stack->build; 1; }, 'build stops';
+  like $EVAL_ERROR, qr/domain\sin\suse/xsm, 'domain checked before creating resources';
 };
 
 subtest 'schedule state' => sub {

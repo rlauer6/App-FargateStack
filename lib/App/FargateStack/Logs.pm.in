@@ -71,7 +71,8 @@ sub cmd_logs {
     $next_timestamp = ( sort { $a <=> $b } map { $_->{timestamp} } @{$log_events} )[-1];
   }
   elsif ( !$self->get_log_wait ) {
-    croak sprintf "ERROR: no log events found for [%s] with prefix [%s]", $log_group_name, $log_stream_prefix;
+    die sprintf "ERROR: no log events found for [%s] with prefix [%s]; if the task just started, try again in a few seconds\n",
+      $log_group_name, $log_stream_prefix;
   }
 
   while ( $self->get_log_wait ) {

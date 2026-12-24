@@ -2381,6 +2381,11 @@ Review the plan before applying it. Applying the stack provisions the
 infrastructure and registers the task definition; deploy the ECS
 service separately. Stop the service before destroying its resources.
 
+Plan reports an error if the domain already has an address record or a
+CNAME that does not point to the stack's ALB, and apply stops before
+creating anything. Use C<--force> to replace an existing A record. The
+previous value is not saved. A CNAME must be removed first.
+
 An ALB may respond with HTTP 503 until its targets become healthy.
 Allow time for DNS changes and health checks. If the public name
 resolves outside the VPC but not inside it, check for a private

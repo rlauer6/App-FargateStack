@@ -1,4 +1,37 @@
 Thu Dec 24 2026
+	[1.1.1-40k]:
+
+	[code]:
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(check_domain_conflict, _find_alb_dns_name): new
+	- do not take over a domain that points to another resource
+	* lib/App/Route53.pm.in
+	(find_address_records): new
+	* lib/App/FargateStack/Builder.pm.in
+	(build)
+	- check domain before creating resources
+	(_delete_security_group)
+	- log ENI wait every 30 seconds
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(display_diffs)
+	- show simple values as old -> new; align tables
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	* lib/App/FargateStack/Builder/Autoscaling.pm.in
+	- show current value before new value
+	* lib/App/FargateStack/Logs.pm.in
+	(cmd_logs)
+	- suggest retry if there are no log events
+
+	[docs]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- domains already in use
+
+	[tests]:
+	* t/domain-conflict.t: new
+	* t/name-conflicts.t
+	- domain is checked before creating resources
+
+Thu Dec 24 2026
 	[1.1.1-40j]:
 
 	[code]:

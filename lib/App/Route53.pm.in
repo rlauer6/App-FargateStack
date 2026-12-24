@@ -218,6 +218,21 @@ sub list_resource_record_sets {
 }
 
 ########################################################################
+sub find_address_records {
+########################################################################
+  my ( $self, $zone_id, $domain_name ) = @_;
+
+  my $records = $self->list_resource_record_sets( $zone_id, 'ResourceRecordSets' );
+
+  return
+    if !$records;
+
+  my $name = _normalize_dns_name($domain_name);
+
+  return [ grep { _normalize_dns_name( $_->{Name} ) eq $name && $_->{Type} =~ /\A(?:A|AAAA|CNAME)\z/xsm } @{$records} ];
+}
+
+########################################################################
 sub find_alias_record {
 ########################################################################
   my ( $self, %args ) = @_;

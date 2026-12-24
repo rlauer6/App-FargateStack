@@ -150,7 +150,7 @@ sub _build_autoscaling {
 
   my $current_policy = $scaling_policy->{TargetTrackingScalingPolicyConfiguration};
 
-  my $diffs = $self->display_diffs( $policy_configuration, $current_policy );
+  my $diffs = $self->display_diffs( $current_policy, $policy_configuration );
 
   if ($diffs) {
     $self->log_error( "autoscaling: scaling policy: [%s] has changed:\n%s\n", $policy_name, $diffs );

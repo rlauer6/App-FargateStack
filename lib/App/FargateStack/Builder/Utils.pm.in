@@ -245,6 +245,19 @@ sub display_diffs {
 ########################################################################
   my ( $self, $old, $new, $options ) = @_;
 
+  # A table is not useful for simple values.
+  if ( $options && !ref $old && !ref $new ) {
+    return q{}
+      if ( $old // q{} ) eq ( $new // q{} );
+
+    my $log_level = $options->{log_level} // 'error';
+    my $diff      = sprintf '%s -> %s', $old // q{-}, $new // q{-};
+
+    $self->get_logger->$log_level( sprintf "\t%s: %s", $options->{title} // 'objects differ', $diff );
+
+    return $diff;
+  }
+
   my $json = JSON->new->canonical->pretty->allow_blessed->convert_blessed;
 
   my $old_str = $json->encode($old);
@@ -269,7 +282,7 @@ sub display_diffs {
   my $title     = $options->{title} //= 'objects differ:';
 
   $self->get_logger->$log_level( sprintf "\t%s",   $title );
-  $self->get_logger->$log_level( sprintf "\n\t%s", $diffs );
+  $self->get_logger->$log_level( sprintf "\n%s", $diffs );
 
   return $diffs;
 }

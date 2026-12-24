@@ -274,6 +274,9 @@ sub build {
   # -- before creating any resources --
   $self->check_name_conflicts;
 
+  $self->check_domain_conflict
+    if $self->get_http;
+
   # -- log groups --
   $self->build_log_group;
   $self->benchmark('log-groups');
@@ -2275,7 +2278,9 @@ sub _delete_security_group {
 
         sleep 2;
 
-        $self->log_info('ec2: waiting for ENI to release security group...');
+        # Repeat about every 30 seconds.
+        $self->log_info( 'ec2: waiting for ENI to release security group...%ds', 2 * $tries )
+          if $tries == 1 || $tries % 15 == 0;
       }
 
       _teardown_result( 'Task security group', $sg_id, $dryrun, $deleted );

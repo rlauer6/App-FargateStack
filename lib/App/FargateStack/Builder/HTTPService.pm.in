@@ -739,6 +739,87 @@ sub create_alb_security_group {
 }
 
 ########################################################################
+sub check_domain_conflict {
+########################################################################
+  my ($self) = @_;
+
+  my ( $config, $dryrun ) = $self->common_args(qw(config dryrun));
+
+  my $domain  = $config->{domain};
+  my $route53 = $self->fetch_route53;
+
+  my $records = $route53->find_address_records( $config->{route53}->{zone_id}, $domain );
+  $route53->check_result( message => 'ERROR: could not list DNS records for: [%s]', $domain );
+
+  return $TRUE
+    if !@{ $records // [] };
+
+  my $alb_dns_name = lc( $self->_find_alb_dns_name // q{} );
+
+  my ( @conflicts, $has_cname );
+
+  foreach my $record ( @{$records} ) {
+    my $alias = ( $record->{AliasTarget} // {} )->{DNSName};
+
+    if ( defined $alias ) {
+      ( my $target = lc $alias ) =~ s/\A(?:dualstack[.])?(.*?)[.]?\z/$1/xsm;
+
+      next
+        if length $alb_dns_name && $target eq $alb_dns_name;
+    }
+
+    $has_cname ||= $record->{Type} eq 'CNAME';
+
+    push @conflicts, sprintf '%s %s', $record->{Type}, $alias // join q{,},
+      map { $_->{Value} } @{ $record->{ResourceRecords} // [] };
+  }
+
+  return $TRUE
+    if !@conflicts;
+
+  my $message = sprintf 'ERROR: [%s] already has a DNS record (%s); choose another domain or remove the record', $domain,
+    join '; ', @conflicts;
+
+  if ( !$dryrun ) {
+    # Route 53 does not permit another record for the same name as a CNAME.
+    croak $message
+      if $has_cname;
+
+    croak "$message\nUse --force to replace its A record"
+      if !$self->get_force;
+  }
+
+  $self->log_error($message);
+
+  return $FALSE;
+}
+
+########################################################################
+sub _find_alb_dns_name {
+########################################################################
+  my ($self) = @_;
+
+  my $alb = $self->get_config->{alb} // {};
+  my $elb = $self->fetch_elbv2;
+
+  if ( $alb->{arn} ) {
+    my $alb_info = $elb->describe_load_balancer( $alb->{arn} );
+    $elb->check_result( message => 'ERROR: could not describe load balancer [%s]', $alb->{arn} );
+
+    return ( $alb_info // {} )->{DNSName};
+  }
+
+  return
+    if $self->get_create_alb || $alb->{create};
+
+  # The domain may already point to the ALB that create_alb will select. It
+  # reports any problem finding one.
+  my ($arn) = eval { return $elb->find_alb( $alb->{type} ); };
+
+  return $arn ? ( $elb->get_alb // {} )->{DNSName} : undef;
+}
+
+########################################################################
 sub create_alias {
 ########################################################################
   my ($self) = @_;
