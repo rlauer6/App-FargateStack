@@ -173,9 +173,15 @@ subtest 'filename and history' => sub {
   # The next command must select the new stack without --config.
   {
     local $ENV{AWS_PROFILE};
-    my $next = `$EXECUTABLE_NAME @{[ map { "'$_'" } @inc ]} -MApp::FargateStack -e 'exit App::FargateStack->main' -- state`;
+    my $next = `$EXECUTABLE_NAME @{[ map { "'$_'" } @inc ]} -MApp::FargateStack -e 'exit App::FargateStack->main' -- state 2>&1`;
     like $next, qr/named[.]yml/xsm, 'following command uses the new configuration';
     like $next, qr/sandbox/xsm, 'following command uses the explicit profile';
+    like $next, qr/Current\sDefaults:\snamed\b/xsm, 'state identifies the configuration';
+    unlike $next, qr/uninitialized/xsm, 'no warnings';
+
+    $next = `$EXECUTABLE_NAME @{[ map { "'$_'" } @inc ]} -MApp::FargateStack -e 'exit App::FargateStack->main' -- state safe 2>&1`;
+    like $next, qr/Current\sDefaults:\ssafe\b/xsm, 'extension is optional when selecting a configuration';
+    like defaults()->{config}, qr{/safe[.]yml\z}xsm, 'selected configuration saved';
   }
 
   # A stub that was written is a success even if defaults cannot be saved.

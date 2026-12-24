@@ -173,7 +173,7 @@ sub cmd_state {
 
     $path = realpath($path);
 
-    my $fqp = sprintf '%s/%s%s', $path, $name, $ext || 'yml';
+    my $fqp = sprintf '%s/%s%s', $path, $name, $ext || '.yml';
 
     die sprintf "ERROR: file not found: [%s]\n", $fqp
       if !-s $fqp;
@@ -182,6 +182,9 @@ sub cmd_state {
 
     $self->write_json_file( $defaults_file, $options );
     $config_name = $name;
+  }
+  elsif ( defined $options->{config} ) {
+    ($config_name) = fileparse( $options->{config}, qr/[.][^.]+$/xsm );
   }
 
   my $data = [
@@ -196,7 +199,7 @@ sub cmd_state {
   my @columns = ( 'Profile', 'DNS Profile', 'Region', 'Config', 'Max Events' );
 
   print {*STDOUT} easy_table(
-    table_options => { headingText => sprintf 'Current Defaults: %s', $config_name },
+    table_options => { headingText => sprintf 'Current Defaults: %s', $config_name // q{-} },
     columns       => \@columns,
     data          => $data,
   );
