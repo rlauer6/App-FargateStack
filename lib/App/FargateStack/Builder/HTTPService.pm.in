@@ -576,12 +576,13 @@ sub create_alb {
       'http-service: no ALB defined in your configuration and no usable ALB found...an ALB will be created...%s', $dryrun );
   }
 
+  my $alb_name = $alb->{name} // $self->create_default('alb-name');
+  _validate_elb_name( 'load balancer', $alb_name, 'alb.name' );
+  $alb->{name} = $alb_name;
+
   my $subnets = $self->select_alb_subnets($alb_type);
 
   my $alb_sg = $self->create_alb_security_group;
-
-  my $alb_name = $alb->{name} // $self->create_default('alb-name');
-  $alb->{name} = $alb_name;
 
   $self->inc_required_resources(
     alb => sub {
@@ -739,6 +740,48 @@ sub create_alb_security_group {
 }
 
 ########################################################################
+sub check_elb_names {
+########################################################################
+  my ($self) = @_;
+
+  my $config = $self->get_config;
+  my $task   = $config->{tasks}->{ $self->get_http };
+  my $alb    = $config->{alb} // {};
+
+  _validate_elb_name( 'target group', $task->{target_group_name} // $self->create_default('target-group-name'), 'target_group_name' )
+    if !$task->{target_group_arn};
+
+  # Without this option an existing ALB may be used, see create_alb.
+  _validate_elb_name( 'load balancer', $alb->{name} // $self->create_default('alb-name'), 'alb.name' )
+    if !$alb->{arn} && ( $self->get_create_alb || $alb->{create} );
+
+  return $TRUE;
+}
+
+########################################################################
+sub _validate_elb_name {
+########################################################################
+  my ( $type, $name, $setting ) = @_;
+
+  my $reason;
+
+  if ( length $name > 32 ) {
+    $reason = sprintf 'it has %d characters and the maximum is 32', length $name;
+  }
+  elsif ( $name !~ /\A[[:alnum:]](?:[[:alnum:]-]*[[:alnum:]])?\z/xsm ) {
+    $reason = 'it may only have letters, digits and hyphens, and may not begin or end with a hyphen';
+  }
+  elsif ( $type eq 'load balancer' && $name =~ /\Ainternal-/xsmi ) {
+    $reason = 'AWS does not allow names that begin with "internal-"';
+  }
+
+  return $TRUE
+    if !$reason;
+
+  croak sprintf 'ERROR: invalid %s name [%s]: %s; change the app name or set %s', $type, $name, $reason, $setting;
+}
+
+########################################################################
 sub check_domain_conflict {
 ########################################################################
   my ($self) = @_;
@@ -880,7 +923,7 @@ sub create_alias {
 
   $route53->check_result( message => 'ERROR: could not create alias record for [%s]', $domain );
 
-  $self->log_warn( 'http-service: successfully create alias record for [%s]', $domain );
+  $self->log_warn( 'http-service: successfully created alias record for [%s]', $domain );
 
   return;
 }

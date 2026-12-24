@@ -253,6 +253,9 @@ sub build {
   croak 'ERROR: bucket.policy is no longer supported; configure bucket access through the task IAM role'
     if $config->{bucket} && $config->{bucket}->{policy};
 
+  $self->check_elb_names
+    if $self->get_http;
+
   my $domain = $config->{domain};
 
   my $subnets = $self->get_subnets();

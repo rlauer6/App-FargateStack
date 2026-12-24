@@ -108,6 +108,7 @@ subtest 'conflicts' => sub {
   no warnings qw(redefine once);
   $stack = Local::Stack->new(%other);
   local *Local::Stack::benchmark       = sub { return; };
+  local *Local::Stack::get_http        = sub { return; };
   local *Local::Stack::get_subnets     = sub { return {}; };
   local *Local::Stack::section_break   = sub { return; };
   local *Local::Stack::build_log_group = sub { die 'unexpected resource creation'; };
@@ -117,6 +118,7 @@ subtest 'conflicts' => sub {
 
   $stack = Local::Stack->new;
   local *Local::Stack::get_http              = sub { return 'web'; };
+  local *Local::Stack::check_elb_names       = sub { return 1; };
   local *Local::Stack::check_domain_conflict = sub { die 'domain in use'; };
   ok !eval { $stack->build; 1; }, 'build stops';
   like $EVAL_ERROR, qr/domain\sin\suse/xsm, 'domain checked before creating resources';

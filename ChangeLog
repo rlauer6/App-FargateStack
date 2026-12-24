@@ -1,4 +1,23 @@
 Thu Dec 24 2026
+	[1.1.1-40l]:
+
+	[code]:
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(check_elb_names, _validate_elb_name): new
+	- reject invalid load balancer and target group names
+	(create_alb)
+	- validate name before creating the security group
+	(create_alias)
+	- correct message
+	* lib/App/FargateStack/Builder.pm.in
+	(build)
+	- validate names before creating resources
+
+	[tests]:
+	* t/elb-names.t: new
+	* t/name-conflicts.t
+
+Thu Dec 24 2026
 	[1.1.1-40k]:
 
 	[code]:
