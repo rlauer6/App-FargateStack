@@ -106,11 +106,52 @@ foreach my $case ( [ 'custom', 'custom', 'job' ], [ undef, 'job', 'job' ] ) {
 }
 
 subtest 'stop-task' => sub {
-  my $stack = Local::Stack->new( 'custom', args => ['job'] );
+  my $prefix  = 'arn:aws:ecs:us-east-1:123456789012:task/demo-cluster';
+  my @running = (
+    { taskArn => "$prefix/aaa", group => 'family:custom' },
+    { taskArn => "$prefix/bbb", group => 'family:custom' },
+    { taskArn => "$prefix/ccc", group => 'service:web' },
+  );
 
-  is eval { $stack->cmd_stop_task }, 0, 'task found by family'
-    or diag $EVAL_ERROR;
-  is $stack->{ecs}->{stopped}, 'arn:task/1', 'task stopped';
+  no warnings qw(redefine once);
+  local *Local::ECS::list_tasks     = sub { return [ map { $_->{taskArn} } @running ]; };
+  local *Local::ECS::describe_tasks = sub { return [@running]; };
+
+  my $stop = sub {
+    my @args  = @_;
+    my $stack = Local::Stack->new( 'custom', args => \@args );
+    my $status = eval { $stack->cmd_stop_task; };
+
+    return ( $status, $stack->{ecs}->{stopped}, $EVAL_ERROR );
+  };
+
+  foreach my $target ( 'bbb', "$prefix/bbb", 'ccc' ) {
+    my ( $status, $stopped ) = $stop->($target);
+    is $status, 0, "[$target] accepted";
+    is $stopped, $target =~ /ccc/xsm ? "$prefix/ccc" : "$prefix/bbb", 'requested task stopped';
+  }
+
+  foreach my $target ( 'job', undef ) {
+    my ( $status, $stopped, $error ) = $stop->( $target // () );
+    is $stopped, undef, sprintf '[%s] is ambiguous; nothing stopped', $target // 'no argument';
+    like $error, qr/2\srunning\stasks.*aaa.*bbb/xsm, 'running tasks listed';
+  }
+
+  foreach my $target ( 'zzz', 'bb', 'web', 'arn:aws:ecs:us-east-1:123456789012:task/other/bbb' ) {
+    my ( $status, $stopped, $error ) = $stop->($target);
+    is $stopped, undef, "[$target] stops nothing";
+    like $error, qr/not\sa\sconfigured\stask/xsm, 'diagnostic';
+  }
+
+  shift @running;
+  foreach my $target ( 'job', undef ) {
+    my ( $status, $stopped ) = $stop->( $target // () );
+    is $stopped, "$prefix/bbb", 'single running task stopped by name or default';
+  }
+
+  @running = ();
+  my ( $status, $stopped, $error ) = $stop->('bbb');
+  like $error, qr/no\srunning\stasks/xsm, 'empty cluster';
 };
 
 subtest 'verify_service' => sub {

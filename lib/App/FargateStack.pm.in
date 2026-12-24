@@ -1129,10 +1129,20 @@ sub cmd_stop_task {
 
   my ( $config, $tasks ) = $self->common_args(qw(config tasks));
 
-  my ($task_name) = $self->get_default_task_name('task');
+  my ($target) = $self->get_args;
 
-  croak sprintf "ERROR: no task found to stop\n"
-    if !$task_name;
+  # A configured task name takes precedence; anything else must be the ARN
+  # or ID of a running task. Never fall back to a different task.
+  my $task_name = $target;
+
+  if ( !defined $target ) {
+    $task_name = $self->get_default_task_name('task');
+
+    croak 'ERROR: specify a task ARN, task ID or task name'
+      if !$task_name;
+  }
+
+  my $by_name = exists $tasks->{$task_name} && ( $tasks->{$task_name}->{type} // 'task' ) eq 'task';
 
   my $cluster_name = $config->{cluster}->{name};
 
@@ -1141,23 +1151,40 @@ sub cmd_stop_task {
   my $task_arns = $ecs->list_tasks( $cluster_name, 'taskArns' );
   $ecs->check_result( message => 'ERROR: could not list tasks for cluster: [%s]', $cluster_name );
 
-  log_die( $self, 'ERROR: no running tasks' )
-    if !@{$task_arns};
+  my @candidates = @{ $task_arns // [] };
 
-  my $running = $ecs->describe_tasks( $cluster_name, $task_arns, 'tasks' );
-  $ecs->check_result( message => 'ERROR: could not describe tasks for: [%s]', join q{,}, @{$task_arns} );
+  croak sprintf 'ERROR: no running tasks in cluster: [%s]', $cluster_name
+    if !@candidates;
 
-  my $group    = sprintf 'family:%s', $tasks->{$task_name}->{family} // $task_name;
-  my ($task)   = grep { ( $_->{group} // q{} ) eq $group } @{ $running // [] };
-  my $task_arn = $task ? $task->{taskArn} : undef;
+  if ($by_name) {
+    my $running = $ecs->describe_tasks( $cluster_name, \@candidates, 'tasks' );
+    $ecs->check_result( message => 'ERROR: could not describe tasks for: [%s]', join q{,}, @candidates );
 
-  die sprintf "ERROR: no running task for: [%s]\n", $task_name
-    if !$task_arn;
+    my $group = sprintf 'family:%s', $tasks->{$task_name}->{family} // $task_name;
+    @candidates = map { $_->{taskArn} } grep { ( $_->{group} // q{} ) eq $group } @{ $running // [] };
+
+    croak sprintf 'ERROR: no running task for: [%s]', $task_name
+      if !@candidates;
+
+    croak sprintf "ERROR: [%s] has %d running tasks; specify a task ID:\n%s\n", $task_name, scalar(@candidates),
+      join "\n", map { '  ' . basename($_) } @candidates
+      if @candidates > 1;
+  }
+  else {
+    @candidates = grep { $_ eq $target || basename($_) eq $target } @candidates;
+
+    croak sprintf 'ERROR: [%s] is not a configured task or a running task in cluster: [%s]', $target, $cluster_name
+      if @candidates != 1;
+  }
+
+  my ($task_arn) = @candidates;
 
   my $result = $ecs->stop_task( $cluster_name, $task_arn );
 
-  log_die( $self, "ERROR: could not stop task: [%s]\n%s", $task_name, $ecs->get_error )
+  log_die( $self, "ERROR: could not stop task: [%s]\n%s", $task_arn, $ecs->get_error )
     if !$result;
+
+  $self->log_warn( 'stop-task: stopping task [%s]', $task_arn );
 
   return $SUCCESS;
 }

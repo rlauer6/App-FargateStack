@@ -147,7 +147,7 @@ object-oriented use. As such, this section is intentionally omitted.
     state                    [config-file]                            inspect/select saved defaults
     status                   [service-name]                           show service status
     stop-service             [service-name]                           stop service
-    stop-task                task-arn|task-id                         stop running task
+    stop-task                [task-arn|task-id|task-name]             stop running task
     tasks                                                             summarize stack tasks
     update-policy                                                     deprecated; use --no-cache
     update-service           [service-name]                           use latest task definition
@@ -977,10 +977,16 @@ The default is 5.
 
 ### stop-task
 
-    stop-task task-arn|task-id
+    stop-task [task-arn|task-id|task-name]
 
 Stops a running task. To get the task id, use the `list-tasks`
 command.
+
+You can use the task name if only one copy started by `run-task` is
+running. If more than one is running, the command lists their ids and
+does not stop any of them. If you omit the argument, the command uses
+the task of type `task`, but only if exactly one is defined in your
+configuration file.
 
 ### stop-service
 

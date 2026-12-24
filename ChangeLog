@@ -1,4 +1,21 @@
 Thu Dec 24 2026
+	[1.1.1-40b]:
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	(cmd_stop_task)
+	- stop the requested task ARN or ID
+	- refuse ambiguous task names and list running task IDs
+
+	[tests]:
+	* t/task-family.t
+	- cover stop-task by ARN, ID and name
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document stop-task arguments
+
+Thu Dec 24 2026
 	[1.1.1-40a]:
 	* .gitignore: +smoke-tests/*-run.yml
 	* examples/app-fargatestack-docs.css: new
