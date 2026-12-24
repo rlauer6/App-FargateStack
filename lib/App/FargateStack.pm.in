@@ -129,32 +129,27 @@ sub show_config {
 ########################################################################
 sub check_service_name {
 ########################################################################
-  my ( $self, $service_name, $return_on_missing ) = @_;
+  my ( $self, $service_name ) = @_;
 
   my $tasks = $self->common_args('tasks');
 
-  return $service_name
-    if $service_name && $tasks->{$service_name};
+  my @services = sort grep { ( $tasks->{$_}->{type} // q{} ) =~ /\A(?:daemon|https?)\z/xsm } keys %{$tasks};
 
-  # if only 1 service in config, then let's stat that
-  my ( $default_service, $error ) = grep { $tasks->{$_}->{type} =~ /daemon|http/xsm } keys %{$tasks};
+  die "ERROR: no services defined in configuration\n"
+    if !@services;
 
-  return $default_service
-    if $default_service || ( !$default_service && $return_on_missing );
+  # Never fall back to a different service when a name was given.
+  if ( defined $service_name && length $service_name ) {
+    return $service_name
+      if any { $_ eq $service_name } @services;
 
-  if ($error) {
-    $self->log_error('ERROR: multiple service defined in configuration.');
-  }
-  elsif ($service_name) {
-    $self->log_error( 'ERROR: no such service: [%s] in configuration', $service_name );
-  }
-  else {
-    $self->log_error('ERROR: no services defined in configuration');
+    die sprintf "ERROR: no service named [%s] in configuration; services: [%s]\n", $service_name, join q{, }, @services;
   }
 
-  die sprintf "usage: %s status service-name\n", $ENV{SCRIPT_NAME};
+  die sprintf "ERROR: more than one service in configuration; specify one of: [%s]\n", join q{, }, @services
+    if @services > 1;
 
-  return $service_name;
+  return $services[0];
 }
 
 ########################################################################
@@ -649,15 +644,12 @@ sub get_task_status {
 ########################################################################
 sub get_default_service_name {
 ########################################################################
-  my ( $self, $skip_arg ) = @_;
+  my ($self) = @_;
 
-  # skip retrieving the arg (used when we want to allow a count as the first arg)
-  if ( !$skip_arg ) {
-    my ($service_name) = $self->get_args;
+  my ($service_name) = $self->get_args;
 
-    return $service_name
-      if $service_name;
-  }
+  return $service_name
+    if $service_name;
 
   my $tasks = $self->get_config->{tasks};
 
@@ -669,7 +661,7 @@ sub cmd_deploy_service {
 ########################################################################
   my ($self) = @_;
 
-  my ( $config, $tasks ) = $self->common_args(qw(config tasks));
+  my $tasks = $self->common_args('tasks');
 
   my ( $task_name, $desired_count ) = $self->get_args;
 
@@ -678,21 +670,7 @@ sub cmd_deploy_service {
     $task_name     = $EMPTY;
   }
 
-  if ( !$task_name || !exists $tasks->{$task_name} ) {
-    ( $task_name, my $err ) = $self->get_default_service_name($TRUE);  # skip arg
-
-    if ( $err || !$task_name ) {
-      if ($err) {
-        $self->log_error('ERROR: multiple services in configuration.');
-      }
-      elsif ( !$task_name ) {
-        $self->log_error( 'ERROR: %s',
-          $task_name ? "service: [$task_name] not found in configuration" : 'no service types in configuration' );
-      }
-
-      die sprintf "usage: %s deploy-service service-name\n", $ENV{SCRIPT_NAME};
-    }
-  }
+  $task_name = $self->check_service_name($task_name);
 
   if ( !$desired_count || !looks_like_number $desired_count ) {
     $desired_count = $tasks->{$task_name}->{desired_count} // 1;
@@ -879,10 +857,11 @@ sub cmd_update_service {
     columns => [ 'Status', 'Running Count', 'Pending Count', 'Desired Count' ]
   );
 
-  print {*STDOUT} <<'END_OF_NOTE';
-* Note that this command will not force redeployment of your services! To force redeployment of your servicce:
+  print {*STDOUT} sprintf <<'END_OF_NOTE', $service_name;
+Containers are replaced only if the task definition has changed. To
+replace them anyway, for example to use a new image with the same tag:
 
- app-FargateStack redeploy [service-name]
+ app-fargatestack redeploy %s
 
 END_OF_NOTE
 
@@ -929,24 +908,12 @@ sub cmd_start_stop_service {
   $task_name = $self->check_service_name($task_name);
   my $command = $self->command;
 
-  if ( $command eq 'start-service' ) {
-    $count ||= 1;
-  }
-  elsif ( $command eq 'update-service' ) {
-  }
-  else {
-    $count = 0;
-  }
+  $count
+    = $command eq 'start-service'
+    ? $count || $self->common_args('tasks')->{$task_name}->{desired_count} || 1
+    : 0;
 
-  if ( !$task_name ) {
-    if ( $count == 0 ) {
-      die sprintf "usage: %s -c config-name stop-service task-name\n", $ENV{SCRIPT_NAME};
-    }
-
-    die sprintf "usage: %s -c config-name start-service task-name [count]\n", $ENV{SCRIPT_NAME};
-  }
-
-  my $result = $self->update_task_count( $task_name, $count );
+  $self->update_task_count( $task_name, $count );
 
   sleep 2;  # wait a few seconds for status to be updated
 
@@ -1486,10 +1453,7 @@ sub cmd_redeploy {
 
   my $cluster_name = $cluster->{name};
 
-  my ( $service_name, $err ) = $self->get_default_service_name;
-
-  die sprintf "usage: %s redeploy service-name\n", $ENV{SCRIPT_NAME}
-    if !$service_name || $err;
+  my $service_name = $self->check_service_name( $self->get_args );
 
   my $ecs = $self->get_ecs;
 

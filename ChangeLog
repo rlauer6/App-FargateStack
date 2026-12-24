@@ -1,4 +1,34 @@
 Thu Dec 24 2026
+	[1.1.1-40j]:
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	(check_service_name)
+	- never use a different service when the name is unknown
+	- require a name if there is more than one service
+	(cmd_deploy_service, cmd_redeploy)
+	- use check_service_name
+	(cmd_start_stop_service)
+	- start-service: default to configured desired_count
+	(cmd_update_service)
+	- correct note about replacing containers
+	(get_default_service_name)
+	- remove unused argument
+	* lib/App/FargateStack/Autoscaling.pm.in
+	(cmd_delete_autoscaling_policy)
+	- use check_service_name
+	* lib/App/FargateStack/Builder.pm.in
+	(build)
+	- do not include confirmation prompt in build time
+
+	[docs]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- start-service default count
+
+	[tests]:
+	* t/service-name.t: new
+
+Thu Dec 24 2026
 	[1.1.1-40i]:
 
 	[code]:

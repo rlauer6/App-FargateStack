@@ -1018,7 +1018,7 @@ configuration file.
     start-service service-name [count]
 
 Start a service. `count` is the desired count of tasks. The default
-count is 1.
+is the configured desired_count or 1.
 
 If you omit `service-name`, the command will attempt to determine the
 target service by selecting the task of type `daemon`, `http`, or

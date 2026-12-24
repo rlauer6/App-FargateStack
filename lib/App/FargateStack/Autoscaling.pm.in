@@ -83,10 +83,7 @@ sub cmd_delete_autoscaling_policy {
 
   my ( $config, $tasks ) = $self->common_args(qw(config tasks));
 
-  my ($task_name) = $self->get_default_service_name;
-
-  croak sprintf "usage: delete-autoscaling-policy task-name\n"
-    if !$task_name;
+  my $task_name = $self->check_service_name( $self->get_args );
 
   my $app_autoscaling = $self->fetch_application_autoscaling;
 

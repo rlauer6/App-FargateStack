@@ -248,8 +248,6 @@ sub build {
 ########################################################################
   my ($self) = @_;
 
-  $self->benchmark;
-
   my ( $config, $dryrun, $tasks ) = $self->common_args(qw(config dryrun tasks));
 
   croak 'ERROR: bucket.policy is no longer supported; configure bucket access through the task IAM role'
@@ -266,6 +264,9 @@ sub build {
       $self->log_die('Aborting...');
     }
   }
+
+  # Do not include the time spent waiting for confirmation.
+  $self->benchmark;
 
   $self->log_info( 'Beginning %s phase...', $dryrun ? 'plan' : 'apply' );
   $self->section_break;
