@@ -14,6 +14,7 @@ IMAGES = \
 DOCKERHUB_USER ?= rlauer
 PROJECT        ?= app-fargatestack-dev
 CLI_IMAGE       = app-fargatestack
+PUBLIC_SAMPLES  = $(IMAGES:%=.cache/public-%.digest)
 TARBALL        ?= ../App-FargateStack-$(shell cat ../VERSION).tar.gz
 CPAN_MIRROR    ?= https://cpan.openbedrock.net/orepan2
 
@@ -26,11 +27,12 @@ images: $(IMAGES) $(PROJECT) $(CLI_IMAGE)
 # of a remote repository (the profile or region may have changed).
 install: $(addprefix .cache/,$(addsuffix .digest,$(IMAGES)))
 
-public: public-dev public-cli
+public: public-dev public-cli public-samples
 
-.PHONY: public-dev public-cli
+.PHONY: public-dev public-cli public-samples
 public-dev: .cache/$(PROJECT).digest
 public-cli: .cache/$(CLI_IMAGE).digest
+public-samples: $(PUBLIC_SAMPLES)
 
 .cache:
 	$(NO_ECHO)mkdir -p $@
@@ -147,6 +149,17 @@ $(CLI_IMAGE): .cache/$(CLI_IMAGE).id
 	repo="$(DOCKERHUB_USER)/$$image"; \
 	docker login -u "$(DOCKERHUB_USER)" --password-stdin < "$$HOME/.ssh/dockerhub.token"; \
 	docker tag "$$image:latest" "$$repo:$$tag"; \
+	docker push "$$repo:$$tag" 2>&1 | tee "$@.log"; \
+	$(record-digest)
+
+# The sample images are published for the tutorials. The local names are
+# short, the Docker Hub repositories have the project prefix.
+$(PUBLIC_SAMPLES): .cache/public-%.digest: .cache/%.id FORCE | .cache
+	$(NO_ECHO)trap 'rm -f "$@.tmp"' EXIT; \
+	tag=latest; \
+	repo="$(DOCKERHUB_USER)/app-fargatestack-$*"; \
+	docker login -u "$(DOCKERHUB_USER)" --password-stdin < "$$HOME/.ssh/dockerhub.token"; \
+	docker tag "$*:latest" "$$repo:$$tag"; \
 	docker push "$$repo:$$tag" 2>&1 | tee "$@.log"; \
 	$(record-digest)
 

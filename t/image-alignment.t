@@ -7,6 +7,8 @@ use App::FargateStack;
 use English qw(-no_match_vars);
 use Test::More;
 
+my $image = '123456789012.dkr.ecr.us-east-1.amazonaws.com/team/worker:1.2.3';
+
 {
   package Local::ECR;
 
@@ -48,7 +50,7 @@ use Test::More;
     return bless {
       tasks => {
         worker => {
-          image        => 'team/worker:1.2.3',
+          image        => $image,
           family       => 'worker',
           image_digest => 'sha256:previous',
         },
@@ -83,7 +85,7 @@ subtest 'configured image alignment' => sub {
   my $task  = $stack->{tasks}->{worker};
 
   is_deeply $stack->get_latest_image('worker'), { imageDigest => 'sha256:versioned' }, 'resolved configured image';
-  is_deeply $stack->{ecr}->{calls}, ['team/worker:1.2.3'], 'full image reference passed to ECR';
+  is_deeply $stack->{ecr}->{calls}, [$image], 'full image reference passed to ECR';
 
   $task->{image_digest} = 'sha256:versioned';
 
@@ -118,7 +120,7 @@ subtest 'record digest on registration' => sub {
 
   is $ecs->{calls}, 1, 'new revision registered';
   is $task->{image_digest}, 'sha256:versioned', 'new revision records configured image digest';
-  is_deeply $stack->{ecr}->{calls}, ['team/worker:1.2.3'], 'registered image resolved';
+  is_deeply $stack->{ecr}->{calls}, [$image], 'registered image resolved';
 
   $stack->{changed}      = 0;
   $stack->{ecr}->{digest} = 'sha256:new';
@@ -133,6 +135,38 @@ subtest 'record digest on registration' => sub {
   $stack->register_task_definition('worker');
 
   is $task->{image_digest}, 'sha256:versioned', 'failed lookup preserves recorded digest';
+};
+
+subtest 'images outside of ECR' => sub {
+  my $stack = Local::Stack->new( changed => 1, dryrun => 0 );
+  my $task  = $stack->{tasks}->{worker};
+  my @errors;
+
+  no warnings qw(redefine once);
+  local *Local::Stack::log_error = sub { push @errors, $_[1]; return; };
+
+  $task->{image} = 'rlauer/app-fargatestack-helloworld:latest';
+  $stack->register_task_definition('worker');
+
+  is $stack->{ecs}->{calls}, 1, 'revision registered';
+  ok !exists $task->{image_digest}, 'digest of previous image removed';
+  ok $stack->check_latest_image('worker'), 'no digest comparison';
+  is_deeply \@errors, [], 'no missing ECR image error';
+  is_deeply $stack->{ecr}->{calls}, [], 'ECR not consulted';
+
+  $task->{image} = 'helloworld';
+  $stack->{ecr}->{digest} = undef;
+  $stack->register_task_definition('worker');
+  is scalar @errors, 1, 'missing ECR image is still reported';
+};
+
+subtest 'ECR image names' => sub {
+  my $is_ecr = \&App::FargateStack::Builder::Utils::is_ecr_image;
+
+  ok $is_ecr->($_), "ECR: $_" foreach $image, 'web', 'web:v1',
+    '123456789012.dkr.ecr.cn-north-1.amazonaws.com.cn/web', '123456789012.dkr.ecr.us-east-1.amazonaws.com/web@sha256:abc';
+  ok !$is_ecr->($_), "other registry: $_" foreach 'rlauer/web', 'docker.io/library/nginx:1.27',
+    'public.ecr.aws/nginx/nginx', 'registry.example:5000/web', 'example.com/123456789012.dkr.ecr.us-east-1.amazonaws.com/web';
 };
 
 done_testing;

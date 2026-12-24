@@ -42,6 +42,7 @@ our @EXPORT = qw(
   dmp
   elapsed_time
   format_ecs_timestamp
+  is_ecr_image
   log_die
   normalize_name
   normalize_time_range
@@ -66,6 +67,17 @@ our @EXPORT = qw(
   fetch_api
   fetch_wafv2
 );
+
+########################################################################
+# ECS pulls an image name containing a slash as written. Only names
+# without one are resolved to a repository in the account's registry.
+########################################################################
+sub is_ecr_image {
+########################################################################
+  my ($image) = @_;
+
+  return $image !~ m{/}xsm || $image =~ m{\A\d{12}[.]dkr[.]ecr[.][a-z0-9-]+[.]amazonaws[.]com(?:[.]cn)?/}xsm;
+}
 
 ########################################################################
 sub backend_port {

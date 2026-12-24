@@ -590,6 +590,11 @@ and common NAT or endpoint prerequisites within a VPC, not proof that
 individual subnet routes, security groups or endpoint policies permit
 access. A successful list or describe call does not prove write permissions.
 
+Without a NAT gateway or the common endpoints, the Egress check fails and
+workloads report NO. One-shot tasks report MAYBE if a candidate VPC has an
+internet gateway, because `run-task --subnet-id` can place them in a
+public subnet.
+
 Exit codes:
 
     0  All performed checks PASS
@@ -950,7 +955,8 @@ it against the configured image tag (default `latest`) or digest
 before launching a task. If they differ,
 the command aborts unless force is supplied. Run plan and
 register-task to refresh the recorded image baseline when needed.
-This check does not pin a mutable image tag to a digest.
+This check does not pin a mutable image tag to a digest. Images in
+other registries, such as Docker Hub, are not checked.
 
 ### state
 
@@ -1748,13 +1754,17 @@ Default profiles:
     daemon                     medium
     http/https                 medium
 
-Explicit cpu and memory values take precedence over the profile
-defaults. CPU is specified in CPU units (1024 units = 1 vCPU),
-memory in MiB. Use a supported Fargate CPU/memory combination.
+To change the profile, change size and run plan again.
 
-Plan and apply populate cpu and memory in the YAML. When changing
-size, remove the previous cpu and memory values so the new profile
-can be used. The generated task definition has a single container.
+To use other values, specify cpu and memory instead of size. CPU is
+specified in CPU units (1024 units = 1 vCPU), memory in MiB. Use a
+supported Fargate CPU/memory combination. If only one of them is
+specified, the other is taken from the profile.
+
+It is an error to specify a size together with a different cpu and
+memory. Earlier versions saved cpu and memory in the YAML along with
+size. Plan and apply remove them if they match the profile.
+The generated task definition has a single container.
 
     [Back to Table of Contents](#table-of-contents)
 

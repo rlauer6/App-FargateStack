@@ -11,7 +11,7 @@ package App::FargateStack;
 use strict;
 use warnings;
 
-use App::FargateStack::Builder::Utils qw(format_ecs_timestamp dmp confirm);
+use App::FargateStack::Builder::Utils qw(format_ecs_timestamp dmp confirm is_ecr_image);
 use App::FargateStack::Constants;
 use App::FargateStack::Checker ();
 use App::FargateStack::Pod;
@@ -325,7 +325,9 @@ sub display_task_status {
 
     my $latest_task_definition_arn = $self->get_latest_task_definition($service_name);
 
-    my $latest_image_digest = $self->get_latest_image($service_name)->{imageDigest};
+    my $latest_image_digest;
+    $latest_image_digest = ( $self->get_latest_image($service_name) // {} )->{imageDigest}
+      if is_ecr_image( $self->get_config->{tasks}->{$service_name}->{image} );
 
     $last_status = $self->maybe_color( $last_status eq 'RUNNING' ? $GREEN : $YELLOW => $last_status );
 
@@ -349,6 +351,9 @@ sub display_task_status {
     $image_digest //= q{};
 
     my $image_digest_status = choose {
+      return q{-}
+        if !defined $latest_image_digest;
+
       return $self->maybe_color( $GREEN => 'Current' )
         if $image_digest eq $latest_image_digest;
 
@@ -597,6 +602,10 @@ sub check_latest_image {
   my ( $self, $task_name ) = @_;
 
   my $tasks = $self->common_args('tasks');
+
+  # There is no recorded digest to compare for images outside of ECR.
+  return $TRUE
+    if !is_ecr_image( $tasks->{$task_name}->{image} );
 
   my $latest_image   = $self->get_latest_image($task_name);
   my $latest_digest  = $latest_image->{imageDigest}         // $EMPTY;
@@ -980,10 +989,15 @@ sub cmd_register_task_definition {
 
     $tasks->{$task_name}->{arn} = $task_definition_arn;
 
-    my $latest_image = $self->get_latest_image($task_name);
+    if ( is_ecr_image( $tasks->{$task_name}->{image} ) ) {
+      my $latest_image = $self->get_latest_image($task_name);
 
-    $self->log_info( 'register: updating image digest: [%s]', $latest_image->{imageDigest} );
-    $tasks->{$task_name}->{image_digest} = $latest_image->{imageDigest};
+      $self->log_info( 'register: updating image digest: [%s]', $latest_image->{imageDigest} );
+      $tasks->{$task_name}->{image_digest} = $latest_image->{imageDigest};
+    }
+    else {
+      delete $tasks->{$task_name}->{image_digest};
+    }
 
     $self->update_config;  # record new task definition arn
   }
@@ -1385,7 +1399,7 @@ END_OF_TITLE
 
     my $environment = join "\n", map { sprintf '%s: %s', $_, $task->{environment}->{$_} } keys %{ $task->{environment} // {} };
 
-    push @data, { Task => $task_name, Type => $task->{type}, Size => $task->{size}, Environment => $environment };
+    push @data, { Task => $task_name, Type => $task->{type}, Size => $task->{size} // sprintf( '%s/%s', map { $_ // q{-} } @{$task}{qw(cpu memory)} ), Environment => $environment };
   }
 
   print {*STDOUT} easy_table(

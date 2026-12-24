@@ -1,4 +1,49 @@
 Thu Dec 24 2026
+	[1.1.1-40f]:
+
+	[code]:
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(define_task_size)
+	- use changed size; do not save cpu and memory of profile
+	- reject size that conflicts with cpu and memory
+	(create_taskdef_files)
+	- likewise
+	(register_task_definition)
+	- do not look for images of other registries in ECR
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(is_ecr_image): new
+	* lib/App/FargateStack.pm.in
+	(check_latest_image, display_task_status, cmd_register_task_definition)
+	- do not look for images of other registries in ECR
+	(cmd_tasks)
+	- show cpu and memory when there is no size
+	* lib/App/FargateStack/Init.pm.in
+	(init)
+	- use current year in copyright
+	(_init_tasks)
+	- validate only ECR images
+	* lib/App/FargateStack/Builder.pm.in
+	(count_resources): new
+	(build)
+	- count individual resources and report result of apply
+	- log benchmarks at debug level
+
+	[docker]:
+	* docker/Makefile
+	- add public-samples target
+
+	[tests]:
+	* t/task-size.t: new
+	* t/image-alignment.t
+	- cover images outside of ECR
+	* t/efs-secrets.t: remove conflicting task size
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document task size and image checks
+	* docker/README.md.in: document public-samples
+
+Thu Dec 24 2026
 	[1.1.1-40e]:
 	* LICENSE: include text of GPL and Artistic License
 

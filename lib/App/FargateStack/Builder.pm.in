@@ -393,9 +393,13 @@ sub build {
   # -- finished --
   $self->log_info( 'builder: build completed in %ds', $self->benchmark('elapsed_time') );
 
-  $self->log_info( 'builder: %d resources will be created.', scalar keys %{ $self->get_required_resources // {} } // 0 );
+  $self->log_info(
+    'builder: %d %s created or updated',
+    count_resources( $self->get_required_resources ),
+    $dryrun ? 'resources will be' : 'resources were'
+  );
 
-  $self->log_info( 'builder: %d resources already exist', scalar keys %{ $self->get_existing_resources // {} } // 0 );
+  $self->log_info( 'builder: %d resources already exist', count_resources( $self->get_existing_resources ) );
 
   $self->section_break;
 
@@ -411,7 +415,7 @@ sub build {
     table_options => { headingText => 'Benchmarks' },
   );
 
-  $self->log_info("\n$table");
+  $self->log_debug("\n$table");
 
   # -- resources --
   foreach my $p ( pairs Required => $self->get_required_resources, Existing => $self->get_existing_resources ) {
@@ -445,6 +449,20 @@ sub build {
   $self->update_config;
 
   return $SUCCESS;
+}
+
+########################################################################
+sub count_resources {
+########################################################################
+  my ($resources) = @_;
+
+  my $count = 0;
+
+  foreach my $value ( values %{ $resources // {} } ) {
+    $count += ref $value && reftype($value) eq 'ARRAY' ? scalar @{$value} : 1;
+  }
+
+  return $count;
 }
 
 # resolves the resource value from the hash of resources

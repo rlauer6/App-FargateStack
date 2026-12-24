@@ -367,7 +367,7 @@ sub check_egress {
   if ( !$ready ) {
     my ( $ok_igw, $gateways ) = try_aws( sub { return $ec2->describe_internet_gateways('InternetGateways'); } );
 
-    my %igw = map { $_->{VpcId} => 1 } grep { $_->{VpcId} } map { @{ $_->{Attachments} // [] } } @{ $gateways // [] };
+    my %igw    = map  { $_->{VpcId} => 1 } grep { $_->{VpcId} } map { @{ $_->{Attachments} // [] } } @{ $gateways // [] };
     my @public = grep { $igw{$_} } @{$candidates};
 
     if (@public) {

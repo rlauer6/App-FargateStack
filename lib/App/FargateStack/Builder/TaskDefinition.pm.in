@@ -4,7 +4,7 @@ use strict;
 use warnings;
 
 use App::FargateStack::Constants;
-use App::FargateStack::Builder::Utils qw(log_die backend_port);
+use App::FargateStack::Builder::Utils qw(log_die backend_port is_ecr_image);
 use CLI::Simple::Utils qw(choose);
 use Carp;
 use Data::Dumper;
@@ -61,7 +61,7 @@ sub register_task_definition {
     my $task_definition = sprintf 'taskdef-%s.json', $task_name;
 
     $self->log_warn(
-      'register-task-definition: task definition for [%s] changed or does is not registered...will be registered...%s',
+      'register-task-definition: task definition for [%s] has changed or is not registered...will be registered...%s',
       $task_name, $dryrun );
 
     if ( !$dryrun ) {
@@ -85,7 +85,11 @@ sub register_task_definition {
     $self->inc_existing_resources( task => [ $task_definitions[-1] ] );
   }
 
-  if ( $registered || !$tasks->{$task_name}->{image_digest} ) {
+  if ( !is_ecr_image( $tasks->{$task_name}->{image} ) ) {
+    # A digest recorded for a previous ECR image does not apply.
+    delete $tasks->{$task_name}->{image_digest};
+  }
+  elsif ( $registered || !$tasks->{$task_name}->{image_digest} ) {
     # update image digest in configuration
     my $latest_image  = $self->get_latest_image($task_name);
     my $latest_digest = $latest_image->{imageDigest};
@@ -153,40 +157,39 @@ sub define_task_size {
 
   my ( $cpu, $memory, $size ) = @{$task}{qw(cpu memory size)};
 
-  return ( $cpu, $memory, $size )
-    if defined $size && defined $cpu && defined $memory;
+  croak sprintf 'ERROR: unknown profile: [%s], valid profiles: [%s]', $size, join q{,}, sort keys %ECS_TASK_PROFILES
+    if defined $size && !$ECS_TASK_PROFILES{$size};
+
+  # An explicit CPU and memory setting does not need a profile.
+  if ( !defined $size && !( defined $cpu && defined $memory ) ) {
+    my $logical_type = choose {
+      return 'web'    if $type =~ /http/xsm;
+      return 'daemon' if $type eq 'daemon';
+      return 'job'    if $type eq 'task' && $task->{schedule};
+      return 'task';
+    };
+
+    $size = $ECS_TASK_PROFILE_TYPES{$logical_type};
+    $task->{size} = $size;
+  }
+
+  return ( $cpu, $memory )
+    if !defined $size;
+
+  my $profile = $ECS_TASK_PROFILES{$size};
 
   if ( defined $cpu && defined $memory ) {
-    ($size) = grep { $ECS_TASK_PROFILES{$_}->{cpu} eq $cpu && $ECS_TASK_PROFILES{$_}->{memory} eq $memory }
-      keys %ECS_TASK_PROFILES;
+    croak sprintf
+      "ERROR: size [%s] is cpu: %s, memory: %s, but the task specifies cpu: %s, memory: %s\nRemove size to use cpu and memory, or remove cpu and memory to use size",
+      $size, @{$profile}{qw(cpu memory)}, $cpu, $memory
+      if $cpu ne $profile->{cpu} || $memory ne $profile->{memory};
 
-    if ($size) {
-      $task->{size} = $size;
-    }
-
-    return ( $cpu, $memory, $size );
+    # Earlier versions saved the values of the profile. Remove them, so
+    # that changing size is effective.
+    delete @{$task}{qw(cpu memory)};
   }
 
-  my $logical_type = choose {
-    return 'web'    if $type =~ /http/xsm;
-    return 'daemon' if $type eq 'daemon';
-    return 'job'    if $type eq 'task' && $task->{schedule};
-    return 'task';
-  };
-
-  $size //= $ECS_TASK_PROFILE_TYPES{$logical_type};
-
-  if ($size) {
-    my $profile = $ECS_TASK_PROFILES{$size};
-
-    croak sprintf "ERROR: unknown profile: [%s], valid profiles: [%s]\n", $size, join q{,}, keys %ECS_TASK_PROFILES
-      if !$profile;
-
-    $cpu    //= $profile->{cpu};
-    $memory //= $profile->{memory};
-  }
-
-  return ( $cpu, $memory, $size );
+  return ( $cpu // $profile->{cpu}, $memory // $profile->{memory}, $size );
 }
 
 ########################################################################
@@ -233,10 +236,7 @@ sub create_taskdef_files {
     $task->{family} //= $task_name;
 
     # -- task size --
-    my ( $cpu, $memory, $size ) = define_task_size( $task, $type );
-    $task->{size}   //= $size;
-    $task->{memory} //= $memory // $DEFAULT_MEMORY_SIZE;
-    $task->{cpu}    //= $cpu    // $DEFAULT_CPU_SIZE;
+    my ( $cpu, $memory ) = define_task_size( $task, $type );
 
     # -- secrets (from App::Fargate::Builder::Secrets)
     my $secrets = $self->add_secrets($task) // [];
@@ -270,7 +270,7 @@ sub create_taskdef_files {
     my $taskdef = {
       executionRoleArn     => $self->create_role_arn($role_name),
       taskRoleArn          => $self->create_role_arn($task_role_name),
-      memory               => "$task->{memory}",
+      memory               => "$memory",
       containerDefinitions => [
         { logConfiguration => {
             options => {
@@ -290,7 +290,7 @@ sub create_taskdef_files {
           mountPoints => $mount_points // [],
         }
       ],
-      cpu                     => "$task->{cpu}",
+      cpu                     => "$cpu",
       requiresCompatibilities => [q{FARGATE}],
       networkMode             => q{awsvpc},
       family                  => $task->{family},

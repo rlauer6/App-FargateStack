@@ -4,7 +4,7 @@ use strict;
 use warnings;
 
 use App::FargateStack::Constants;
-use App::FargateStack::Builder::Utils qw(log_die dmp backend_ingress_ports);
+use App::FargateStack::Builder::Utils qw(log_die dmp backend_ingress_ports is_ecr_image);
 
 use Carp;
 use Data::Dumper;
@@ -80,7 +80,7 @@ sub init {
 
   $self->section_break;
 
-  $self->log_info( '%s %s (c) Copyright 2025 TBC Development Group, LLC', ref $self, $VERSION );
+  $self->log_info( '%s %s (c) Copyright %d TBC Development Group, LLC', ref $self, $VERSION, 1900 + (localtime)[5] );
   $self->section_break;
 
   my $vpc_id = $config->{vpc_id};
@@ -254,7 +254,7 @@ sub _init_tasks {
 
   my $ecr = $self->fetch_ecr();
 
-  $ecr->validate_images(@images);
+  $ecr->validate_images( grep { is_ecr_image($_) } @images );
 
   return;
 }

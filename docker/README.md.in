@@ -205,15 +205,18 @@ the launcher does not mount the host's Docker configuration directory.
 # Publishing to Docker Hub
 
 ```sh
-make public-dev  # publish the development image
-make public-cli  # publish the CLI image
-make public      # publish both
+make public-dev      # publish the development image
+make public-cli      # publish the CLI image
+make public-samples  # publish the sample images used by the tutorials
+make public          # publish all of them
 ```
 
 The targets use `DOCKERHUB_USER` (default: rlauer) and read the login
 token from `$HOME/.ssh/dockerhub.token`. The development image retains
 its existing tag (`rlauer/app-fargatestack-dev:app-fargatestack-dev`);
-the CLI is published as `rlauer/app-fargatestack:latest`.
+the CLI is published as `rlauer/app-fargatestack:latest` and the samples
+as `rlauer/app-fargatestack-helloworld:latest` and
+`rlauer/app-fargatestack-http-test:latest`.
 
 @TOC_BACK@
 

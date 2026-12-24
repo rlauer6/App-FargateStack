@@ -321,7 +321,7 @@ sub respond {
   subtest 'shared secret permissions' => sub {
     my $other_name = '/example/email';
     my $other_arn  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:$other_name-ghijkl";
-    my %task = ( type => 'task', image => 'example:latest', cpu => 256, memory => 512, size => 'small' );
+    my %task = ( type => 'task', image => 'example:latest', size => 'small' );
 
     $builder->{config} = {
       app       => { name => 'example' },
