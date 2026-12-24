@@ -467,6 +467,8 @@ sub cmd_run_task {
     }
   };
 
+  $self->check_name_conflicts($task_name);
+
   # check for latest image...
   $self->check_latest_image($task_name);
 
@@ -696,6 +698,8 @@ sub cmd_deploy_service {
     $desired_count = $tasks->{$task_name}->{desired_count} // 1;
   }
 
+  $self->check_name_conflicts($task_name);
+
   $self->log_info('service: checking to see if task and configured image are aligned...');
 
   $self->check_latest_image($task_name);
@@ -843,6 +847,8 @@ sub cmd_update_service {
 
   my $ecs = $self->fetch_ecs;
 
+  $self->check_name_conflicts($service_name);
+
   my $task_definition_arn = $self->get_latest_task_definition($service_name);
 
   my $result = $ecs->update_service(
@@ -968,6 +974,8 @@ sub cmd_register_task_definition {
 
   log_die( $self, "ERROR: no task definition file found for %s\n", $task_name )
     if !-s $task_definition_file;
+
+  $self->check_name_conflicts($task_name);
 
   my $task_definition_arn;
 
@@ -1103,6 +1111,8 @@ sub cmd_update_target {
 
   croak 'ERROR: specify a configured scheduled task'
     if !$task || $task->{type} ne 'task' || !$task->{schedule};
+
+  $self->check_name_conflicts($task_name);
 
   my $arn = $self->get_latest_task_definition($task_name);
 

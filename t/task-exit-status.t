@@ -42,6 +42,7 @@ use Test::More;
   sub get_subnet_id         { return shift->{subnet_id}; }
   sub get_subnets           { return shift->{subnets} // { private => ['subnet-test'] }; }
   sub check_latest_image    { return; }
+  sub check_name_conflicts  { return 1; }
   sub get_wait              { return shift->{wait}; }
   sub get_task_timeout      { return shift->{timeout}; }
   sub get_global_options    { return {}; }

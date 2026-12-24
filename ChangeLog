@@ -1,4 +1,39 @@
 Thu Dec 24 2026
+	[1.1.1-40h]:
+
+	[code]:
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(owns_task_definition, check_name_conflicts): new
+	- detect task names in use by another stack
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(rule_cluster_conflict): new
+	(build_events)
+	- preserve state of disabled schedules
+	- correct messages; do not report success during plan
+	(update_rule_state)
+	- reject rule of another stack
+	* lib/App/FargateStack/Builder.pm.in
+	(build)
+	- check for name conflicts before creating resources
+	(_delete_task_definitions, _delete_scheduled_task, _teardown_rule)
+	- retain task definitions and rules of other stacks
+	* lib/App/FargateStack.pm.in
+	(cmd_run_task, cmd_deploy_service, cmd_register_task_definition,
+	 cmd_update_service, cmd_update_target)
+	- check for name conflicts
+
+	[tests]:
+	* t/name-conflicts.t: new
+	* t/stack-teardown.t
+	- cover resources of another stack
+	* t/autoscaling.t, t/task-exit-status.t, t/task-family.t, t/update-target.t
+	- update mocks
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document task names
+
+Thu Dec 24 2026
 	[1.1.1-40g]:
 
 	[code]:

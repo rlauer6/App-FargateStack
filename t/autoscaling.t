@@ -62,6 +62,7 @@ sub respond {
   with 'App::FargateStack::Builder::Service';
   with 'App::FargateStack::Autoscaling';
 
+  sub check_name_conflicts { return 1; }
   sub new {
     my ( $class, $autoscaling ) = @_;
 

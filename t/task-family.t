@@ -13,6 +13,7 @@ use Test::More;
   sub new             { my ( $class, %args ) = @_; return bless {%args}, $class; }
   sub check_result    { return 1; }
   sub get_error       { return 'simulated error'; }
+  sub describe_task_definition { return; }
   sub cluster_exists  { return 1; }
   sub list_services   { return $_[0]->{services} // []; }
   sub list_tasks      { return ['arn:task/1']; }
@@ -83,6 +84,7 @@ use Test::More;
   sub fetch_iam          { return Local::IAM->new; }
   sub has_events         { return 'job'; }
   sub check_latest_image { return 1; }
+  sub rule_cluster_conflict { return; }
   sub has_task_autoscaling { return 0; }
 }
 

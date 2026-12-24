@@ -1341,6 +1341,14 @@ have been verified for every resource and task.
 For a scheduled task, events_role is the role that EventBridge assumes
 to launch the task and pass the ECS roles.
 
+=head2 Task Names
+
+Task definition families and schedule rules are named after the task and
+are shared by all stacks in the same account and region. Use distinct task
+names in different stacks. Plan reports a name that is in use by another
+stack and apply stops before creating resources, unless force is
+supplied. A different family can be specified for a task definition.
+
 =head2 Single IAM Task Role
 
 All tasks in a stack share the same task role and the same execution

@@ -9,12 +9,69 @@ use CLI::Simple::Utils qw(choose);
 use Carp;
 use Data::Dumper;
 use English qw(-no_match_vars);
-use File::Basename qw(fileparse);
+use File::Basename qw(basename fileparse);
 use Data::Compare;
 use List::Util qw(uniq);
 use JSON;
 
 use Role::Tiny;
+
+########################################################################
+# Task definition families and EventBridge rules are named after the
+# task, and are shared by all stacks in the account and region. The
+# execution role identifies the stack that registered a definition.
+########################################################################
+sub owns_task_definition {
+########################################################################
+  my ( $self, $taskdef ) = @_;
+
+  my $role_name = ( $self->get_config->{role} // {} )->{name} // $self->create_default( 'role-name', 'ecs' );
+
+  return basename( $taskdef->{executionRoleArn} // q{} ) eq $role_name;
+}
+
+########################################################################
+sub check_name_conflicts {
+########################################################################
+  my ( $self, @task_names ) = @_;
+
+  my $tasks = $self->get_config->{tasks};
+  my $ecs   = $self->fetch_ecs;
+  my @conflicts;
+
+  foreach my $task_name ( @task_names ? @task_names : sort keys %{$tasks} ) {
+    my $task   = $tasks->{$task_name};
+    my $family = $task->{family} // $task_name;
+
+    # An error here usually means that the family does not exist.
+    my $taskdef = $ecs->describe_task_definition( $family, 'taskDefinition' );
+
+    push @conflicts,
+      sprintf 'task definition family [%s] is used by another stack (role [%s]); rename the task or set its family',
+      $family, basename( $taskdef->{executionRoleArn} // q{-} )
+      if $taskdef && !$self->owns_task_definition($taskdef);
+
+    next
+      if !$task->{schedule};
+
+    my $cluster = $self->rule_cluster_conflict($task_name);
+
+    push @conflicts, sprintf 'schedule of task [%s] is used by another stack (cluster [%s]); rename the task', $task_name, $cluster
+      if $cluster;
+  }
+
+  return $TRUE
+    if !@conflicts;
+
+  my $message = join "\n", map {"ERROR: $_"} @conflicts;
+
+  croak "$message\nUse --force to continue anyway"
+    if !$self->get_dryrun && !$self->get_force;
+
+  $self->log_error($message);
+
+  return $FALSE;
+}
 
 ########################################################################
 sub register_task_definition {

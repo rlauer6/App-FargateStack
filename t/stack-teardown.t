@@ -4,6 +4,8 @@ use strict;
 use warnings;
 
 use App::FargateStack::Builder;
+use App::FargateStack::Builder::Events;
+use App::FargateStack::Builder::TaskDefinition;
 use English qw(-no_match_vars);
 use Storable qw(dclone);
 use Test::More;
@@ -61,6 +63,14 @@ use Test::More;
   sub list_services { return shift->{services}; }
   sub describe_services { return [shift->{service}]; }
   sub describe_rule { return shift->{rule}; }
+  sub target_exists { return shift->{target}; }
+  sub describe_task_definition {
+    my ( $self, $arn ) = @_;
+
+    return { executionRoleArn => sprintf 'arn:aws:iam::123456789012:role/%s', $self->{roles}->{$arn} // 'example' };
+  }
+  sub owns_task_definition { return App::FargateStack::Builder::TaskDefinition::owns_task_definition(@_); }
+  sub rule_cluster_conflict { return App::FargateStack::Builder::Events::rule_cluster_conflict(@_); }
   sub list_tasks { return shift->{arns} // []; }
   sub describe_tasks { return shift->{details} // []; }
 
@@ -352,6 +362,48 @@ subtest 'report preserves original failure and unconfirmed resources' => sub {
   like $EVAL_ERROR, qr/still running/sm, 'preflight exception propagates';
   is $builder->{report}->{'ECS cluster'}->{example}->{Status}, 'Remaining', 'preflight failure retains unconfirmed inventory';
   is_deeply $builder->{calls}, [], 'report does not perform deletion or save';
+};
+
+subtest 'resources of another stack with the same task names' => sub {
+  my $builder = Local::Teardown->new;
+
+  $builder->{definitions} = {
+    ACTIVE   => [ 'arn:task-definition/job:3', 'arn:task-definition/job:4' ],
+    INACTIVE => [ 'arn:task-definition/job:1', 'arn:task-definition/job:2' ],
+  };
+  $builder->{roles} = { 'arn:task-definition/job:1' => 'other', 'arn:task-definition/job:3' => 'other' };
+
+  my $report = {};
+  {
+    local $App::FargateStack::Builder::TEARDOWN_REPORT = $report;
+    App::FargateStack::Builder::_delete_task_definitions( $builder, 0, 'job' );
+  }
+
+  is_deeply $builder->{calls}, [ 'inactive:arn:task-definition/job:2', 'active:arn:task-definition/job:4' ],
+    'only definitions of this stack deleted';
+  is $report->{'Task definition family'}->{job}->{Status}, 'Removed', 'own definitions reported';
+  is $report->{'Task definitions'}->{'job (2)'}->{Status}, 'Retained', 'other definitions reported as retained';
+
+  $builder = Local::Teardown->new;
+  $builder->{target} = { Arn => 'arn:aws:ecs:us-east-1:123456789012:cluster/other' };
+  $builder->{rule}->{State} = 'ENABLED';
+
+  ok !defined $builder->_teardown_rule('cron'), 'enabled rule of another stack does not block teardown';
+
+  $report = {};
+  {
+    no warnings qw(redefine once);
+    local *Local::Teardown::remove_targets = sub { die 'unexpected target removal'; };
+    local *Local::Teardown::delete_rule    = sub { die 'unexpected rule deletion'; };
+    local $App::FargateStack::Builder::TEARDOWN_REPORT = $report;
+    ok eval { App::FargateStack::Builder::_delete_scheduled_task( $builder, 0, 'cron' ); 1; }, 'rule not deleted'
+      or diag $EVAL_ERROR;
+  }
+  my ($rule) = values %{ $report->{'EventBridge rule'} };
+  is $rule->{Status}, 'Retained', 'rule reported as retained';
+
+  $builder->{target}->{Arn} = 'arn:aws:ecs:us-east-1:123456789012:cluster/example';
+  ok !eval { $builder->_teardown_rule('cron'); 1; }, 'own rule must still be disabled first';
 };
 
 done_testing;

@@ -270,6 +270,9 @@ sub build {
   $self->log_info( 'Beginning %s phase...', $dryrun ? 'plan' : 'apply' );
   $self->section_break;
 
+  # -- before creating any resources --
+  $self->check_name_conflicts;
+
   # -- log groups --
   $self->build_log_group;
   $self->benchmark('log-groups');
@@ -849,6 +852,10 @@ sub _teardown_rule {
 
   return
     if !$found;
+
+  # The state of a rule of another stack is not relevant to this one.
+  return
+    if $self->rule_cluster_conflict($task_name);
 
   croak sprintf 'ERROR: no rule state for [%s]', $name
     if !$rule || !defined $rule->{State};
@@ -1905,12 +1912,25 @@ sub _delete_task_definitions {
 
     my $family = $tasks->{$task_name}->{family} // $task_name;
 
-    my $count = 0;
+    my $count    = 0;
+    my $retained = 0;
     foreach my $status (qw(INACTIVE ACTIVE)) {
       my $definitions = $ecs->list_task_definitions( $family, 'taskDefinitionArns', $status );
       $ecs->check_result( message => 'ERROR: could not list task definitions for: [%s]', $task_name );
 
-      my @definitions = grep {m{/\Q$family\E:\d+\z}xsm} @{ $definitions // [] };
+      my @definitions;
+
+      foreach my $arn ( grep {m{/\Q$family\E:\d+\z}xsm} @{ $definitions // [] } ) {
+        my $taskdef = $ecs->describe_task_definition( $arn, 'taskDefinition' );
+        $ecs->check_result( message => 'ERROR: could not describe task definition [%s]', $arn );
+
+        if ( $taskdef && $self->owns_task_definition($taskdef) ) {
+          push @definitions, $arn;
+        }
+        else {
+          ++$retained;
+        }
+      }
 
       next if !@definitions;
 
@@ -1929,6 +1949,11 @@ sub _delete_task_definitions {
     }
     else {
       _teardown_record( 'Task definition family', $family, 'Absent', 'No ACTIVE or INACTIVE revisions found' );
+    }
+
+    if ($retained) {
+      $self->log_warn( 'task: retaining %d definition(s) for [%s] registered by another stack', $retained, $family );
+      _teardown_record( 'Task definitions', sprintf( '%s (%d)', $family, $retained ), 'Retained', 'Registered by another stack' );
     }
 
     delete $tasks->{$task_name}->{arn}
@@ -1959,6 +1984,13 @@ sub _delete_scheduled_task {
     my $rule_id    = $self->create_default( 'rule-id',   $task_name );
     my $rule_key   = "$bus/$rule_name";
     my $target_key = "$rule_key/$rule_id";
+
+    if ( my $cluster = $self->rule_cluster_conflict($task_name) ) {
+      $self->log_warn( 'scheduled task: rule [%s] belongs to cluster [%s]...retaining', $rule_name, $cluster );
+      _teardown_record( 'EventBridge rule',   $rule_key,   'Retained', 'Used by another stack' );
+      _teardown_record( 'EventBridge target', $target_key, 'Retained', 'Used by another stack' );
+      return;
+    }
 
     if ( !$self->_teardown_rule($task_name) ) {
       _teardown_result( 'EventBridge rule',   $rule_key,   $FALSE, $FALSE );
@@ -1997,7 +2029,7 @@ sub _delete_scheduled_task {
       );
       _teardown_result( 'EventBridge rule', $rule_key, $dryrun, $rule_deleted );
 
-      $self->log_warn( 'schedule task: scheduled task: [%s] successfully deleted...', $task_name );
+      $self->log_warn( 'scheduled task: [%s] successfully deleted...', $task_name );
     }
     else {
       _teardown_result( 'EventBridge rule',   $rule_key,   $dryrun );

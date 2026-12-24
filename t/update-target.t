@@ -21,6 +21,7 @@ my $prefix = 'arn:aws:ecs:us-east-1:123456789012:task-definition';
   }
 
   sub register_task_definition { die 'unexpected task registration'; }
+  sub describe_task_definition { return; }
   sub check_result { return 1; }
 }
 
@@ -87,6 +88,8 @@ my $prefix = 'arn:aws:ecs:us-east-1:123456789012:task-definition';
   sub fetch_events { return shift->{events}; }
   sub get_skip_register { return shift->{skip_register}; }
   sub get_dryrun { return shift->{dryrun}; }
+  sub get_force { return; }
+  sub rule_cluster_conflict { return; }
   sub log_info { return; }
 
   sub update_config {
