@@ -1,4 +1,19 @@
 Thu Dec 24 2026
+	[1.1.1-40i]:
+
+	[code]:
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(build_events_iam_role)
+	- save events role when apply is run without a previous plan
+	* lib/App/FargateStack/Builder.pm.in
+	(build)
+	- use singular for one resource
+
+	[tests]:
+	* t/schedule.t
+	- cover events role of a new stack
+
+Thu Dec 24 2026
 	[1.1.1-40h]:
 
 	[code]:

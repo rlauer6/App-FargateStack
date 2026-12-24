@@ -79,6 +79,31 @@ subtest 'configuration during plan' => sub {
   like $EVAL_ERROR, qr/invalid\sschedule\sexpression/xsm, 'diagnostic';
 };
 
+{
+  package Local::Role;
+
+  our @ISA = ('Local::Builder');
+
+  sub new             { my ( $class, %config ) = @_; return bless { config => {%config} }, $class; }
+  sub common_args     { my ($self) = @_; return ( $self->{config}, $self->{dryrun} // q{} ); }
+  sub get_config      { return $_[0]->{config}; }
+  sub create_events_role { return ( 'EventsRole', $_[0]->{dryrun} ? undef : 'arn:role/EventsRole' ); }
+  sub create_default     { return 'EventsPolicy'; }
+  sub add_events_policy  { return; }
+  sub fetch_iam          { return $_[0]; }
+}
+
+subtest 'events role is saved' => sub {
+  # Without a plan there is no events_role in the configuration.
+  foreach my $config ( {}, { events_role => {} } ) {
+    my $builder = Local::Role->new( %{$config} );
+    App::FargateStack::Builder::Events::build_events_iam_role($builder);
+    is_deeply $builder->{config}->{events_role},
+      { name => 'EventsRole', arn => 'arn:role/EventsRole', policy_name => 'EventsPolicy' },
+      $config->{events_role} ? 'apply after plan' : 'apply without plan';
+  }
+};
+
 done_testing;
 
 1;

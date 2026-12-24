@@ -396,10 +396,13 @@ sub build {
   # -- finished --
   $self->log_info( 'builder: build completed in %ds', $self->benchmark('elapsed_time') );
 
+  my $count = count_resources( $self->get_required_resources );
+
   $self->log_info(
     'builder: %d %s created or updated',
-    count_resources( $self->get_required_resources ),
-    $dryrun ? 'resources will be' : 'resources were'
+    $count, join q{ },
+    $count == 1 ? 'resource'  : 'resources',
+    $dryrun     ? 'will be' : $count == 1 ? 'was' : 'were'
   );
 
   $self->log_info( 'builder: %d resources already exist', count_resources( $self->get_existing_resources ) );
