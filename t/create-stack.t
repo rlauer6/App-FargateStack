@@ -7,6 +7,7 @@ use Cwd qw(getcwd abs_path);
 use English qw(-no_match_vars);
 use File::Temp qw(tempdir);
 use IPC::Open3 qw(open3);
+use JSON;
 use Symbol qw(gensym);
 use Test::More;
 use YAML qw(Load LoadFile);
@@ -45,6 +46,15 @@ sub invoke {
   return ( $CHILD_ERROR >> 8, $output // q{}, $error // q{} );
 }
 
+########################################################################
+sub defaults {
+########################################################################
+  open my $fh, '<', '.fargatestack/defaults.json' or die $OS_ERROR;
+  local $INPUT_RECORD_SEPARATOR;
+
+  return JSON->new->decode(<$fh>);
+}
+
 my $cwd = getcwd;
 my $dir = tempdir( CLEANUP => 1 );
 chdir $dir or die $OS_ERROR;
@@ -62,7 +72,7 @@ subtest 'offline and explicit options' => sub {
     tasks => { hello => { type => 'task', image => 'helloworld' } },
   }, 'minimal stub; no ambient AWS defaults';
   is_deeply LoadFile('demo.yml'), Load($output), 'file and stdout agree';
-  ok !-e '.fargatestack', 'no history directory';
+  is_deeply defaults(), { config => 'demo.yml' }, 'only the configuration filename is remembered';
 
   ( $status, $output ) = invoke(
     qw(--profile sandbox --region us-east-1 --dns-profile prod --no-update create-stack web https:frontend),
@@ -78,6 +88,7 @@ subtest 'offline and explicit options' => sub {
     tasks => { frontend => { type => 'https', image => 'registry.example:5000/team/web@sha256:abc' } },
   }, 'canonical DNS profile and verbatim image';
   ok !-e 'web.yml', 'no-update does not write';
+  is_deeply defaults(), { config => 'demo.yml' }, 'no-update does not change defaults';
 };
 
 subtest 'workload clauses and environment' => sub {
@@ -114,9 +125,8 @@ subtest 'workload clauses and environment' => sub {
 };
 
 subtest 'filename and history' => sub {
-  mkdir '.fargatestack' or die $OS_ERROR;
   open my $fh, '>', '.fargatestack/defaults.json' or die $OS_ERROR;
-  print {$fh} '{"config":"history.yml","profile":"old","region":"old"}';
+  print {$fh} '{"config":"history.yml","profile":"old","region":"old","route53_profile":"old","max_events":9}';
   close $fh;
 
   open $fh, '>', 'history.yml' or die $OS_ERROR;
@@ -127,6 +137,7 @@ subtest 'filename and history' => sub {
   is $status, 0, 'ignores history';
   ok -e 'safe.yml', 'default filename derived from app';
   ok !exists Load($output)->{profile}, 'history did not supply profile';
+  is_deeply defaults(), { config => 'safe.yml', max_events => 9 }, 'previous stack credentials discarded';
 
   ( $status, $output, $error ) = invoke(qw(create-stack safe task:job image:two));
   isnt $status, 0, 'refuses overwrite';
@@ -147,9 +158,35 @@ subtest 'filename and history' => sub {
   is Load($output)->{tasks}->{job}->{image}, 'four', 'new stub on stdout';
   is LoadFile('safe.yml')->{tasks}->{job}->{image}, 'two', 'file untouched';
 
-  open $fh, '<', '.fargatestack/defaults.json' or die $OS_ERROR;
-  is scalar <$fh>, '{"config":"history.yml","profile":"old","region":"old"}', 'history unchanged';
-  close $fh;
+  is defaults()->{config}, 'explicit.yml', 'explicit filename remembered';
+
+  ( $status, $output ) = invoke(qw(--no-history create-stack private task:job image:five));
+  is $status, 0, 'no-history';
+  is defaults()->{config}, 'explicit.yml', 'defaults unchanged with no-history';
+
+  ( $status, $output ) = invoke(
+    qw(--profile sandbox --region us-east-2 --dns-profile prod create-stack named task:job image:six));
+  is_deeply defaults(), {
+    config => 'named.yml', profile => 'sandbox', region => 'us-east-2', route53_profile => 'prod', max_events => 9,
+  }, 'explicit options remembered';
+
+  # The next command must select the new stack without --config.
+  {
+    local $ENV{AWS_PROFILE};
+    my $next = `$EXECUTABLE_NAME @{[ map { "'$_'" } @inc ]} -MApp::FargateStack -e 'exit App::FargateStack->main' -- state`;
+    like $next, qr/named[.]yml/xsm, 'following command uses the new configuration';
+    like $next, qr/sandbox/xsm, 'following command uses the explicit profile';
+  }
+
+  # A stub that was written is a success even if defaults cannot be saved.
+  unlink '.fargatestack/defaults.json' or die $OS_ERROR;
+  mkdir '.fargatestack/defaults.json' or die $OS_ERROR;
+  ( $status, $output, $error ) = invoke(qw(create-stack unsaved task:job image:seven));
+  is $status, 0, 'failure to save defaults is not fatal';
+  ok -e 'unsaved.yml', 'stub written';
+  like $error, qr/could\snot\ssave/xsm, 'warning displayed';
+  rmdir '.fargatestack/defaults.json' or die $OS_ERROR;
+
   open $fh, '<', 'history.yml' or die $OS_ERROR;
   is scalar <$fh>, "keep\n", 'old configuration untouched';
   close $fh;

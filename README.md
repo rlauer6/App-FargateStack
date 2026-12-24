@@ -437,7 +437,9 @@ different region or account. Check the region in that YAML as well.
 
 Use `--no-history` to skip normal startup history processing. The
 `state` command also accesses history directly.
-The `create-stack` command neither reads nor writes history.
+The `create-stack` command does not use saved values. It saves the new
+configuration filename and any profile, region or Route 53 profile you
+specify, replacing those of the previous stack.
 Use `state` to inspect defaults or select a different configuration
 file. Use `reset-history` to clear the saved values.
 
@@ -675,8 +677,14 @@ Only explicitly supplied profile, region and DNS profile options are
 recorded. The DNS profile is written as `route53.profile`;
 `--dns-profile` is an alias for `--route53-profile`.
 No account ID, discovered resources or saved defaults are added.
-The command never updates history; `--no-update` emits YAML
-without writing a configuration file, even if the output file exists.
+
+The new file becomes the default configuration, so you can run `plan`
+without `--config`. Only the filename and explicitly supplied profile,
+region and DNS profile are saved; those of a previous stack are
+discarded. Use `--no-history` to leave the saved defaults unchanged.
+
+`--no-update` emits YAML without writing a configuration file or
+saving defaults, even if the output file exists.
 
 #### Exit Status
 

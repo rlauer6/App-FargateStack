@@ -1,4 +1,23 @@
 Thu Dec 24 2026
+	[1.1.1-40c]:
+
+	[code]:
+	* lib/App/FargateStack/CreateStack.pm.in
+	(remember_stack): new
+	- save new configuration filename and explicit profile options
+	- discard profile and region of previous stack
+	(cmd_create_stack)
+	- make new configuration the default
+
+	[tests]:
+	* t/create-stack.t
+	- cover saved defaults, no-history and no-update
+
+	[documentation]:
+	* lib/App/FargateStack/Pod.pm.in, README.md.in
+	- document defaults saved by create-stack
+
+Thu Dec 24 2026
 	[1.1.1-40b]:
 
 	[code]:
