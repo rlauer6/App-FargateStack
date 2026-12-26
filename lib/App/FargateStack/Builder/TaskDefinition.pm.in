@@ -270,7 +270,11 @@ sub create_taskdef_files {
     my $portMapping = define_port_mapping( $task, $type );
 
     if ($portMapping) {
-      @{$task}{qw(container_port host_port)} = @{ $portMapping->[0] }{qw(containerPort hostPort)};
+      $task->{container_port} = $portMapping->[0]->{containerPort};
+
+      # The ports agree, so container_port is sufficient. Earlier versions
+      # saved host_port. Remove it, so that changing container_port is effective.
+      delete @{$task}{qw(port host_port)};
     }
 
     # -- log group/stream prefix --

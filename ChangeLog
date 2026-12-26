@@ -1,4 +1,39 @@
 Sat Dec 26 2026
+	[1.1.1-42]:
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	- do not add empty cpu and memory keys when listing tasks
+	- correct message when a task definition cannot be registered
+	* lib/App/FargateStack/Builder.pm.in
+	(configure_alb)
+	- remove redirect_80 saved in the arn section by earlier versions
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(create_taskdef_files)
+	- save container_port only, remove port and host_port
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(backend_port)
+	- do not add empty port keys to the task
+	- show the conflicting settings
+	* lib/App/FargateStack/Builder/WafV2.pm.in
+	(check_web_acl_state)
+	- print differences on a new line
+
+	[tests]:
+	* t/efs-secrets.t
+	- only container_port is saved, and it can be changed
+	* t/http-configuration.t
+	- resolving a port does not add keys, conflicting settings are named
+	- redirect_80 is removed from the arn section
+	* t/waf-state.t
+	(log_warn): record messages
+	- differences start on a new line
+
+	[doc]:
+	* README.md.in
+	* lib/App/FargateStack/Pod.pm.in: only save config with container_port
+
+Sat Dec 26 2026
 	[1.1.1-41]:
 
 	* docker/cli/Dockerfile: use cpm

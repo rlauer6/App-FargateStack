@@ -84,14 +84,17 @@ sub backend_port {
 ########################################################################
   my ($task) = @_;
 
-  my @ports = grep { defined $_ } @{$task}{qw(container_port port host_port)};
+  # Look up each key: passing a hash slice to grep would create missing keys.
+  my @keys  = grep { defined $task->{$_} } qw(container_port port host_port);
+  my @ports = map  { $task->{$_} } @keys;
   my $port  = $ports[0] // $DEFAULT_PORT;
 
   foreach my $value (@ports) {
     croak 'ERROR: invalid task port (expected 1-65535)'
       if $value !~ /\A[0-9]+\z/xsm || $value < 1 || $value > 65535;
 
-    croak 'ERROR: container_port, port and host_port must agree for Fargate'
+    croak sprintf 'ERROR: container_port, port and host_port must agree for Fargate, found [%s]; keep only container_port',
+      join ', ', map {"$_: $task->{$_}"} @keys
       if $value != $port;
   }
 

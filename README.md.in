@@ -2285,6 +2285,7 @@ The task `container_port` setting defaults to 80 and is independent
 of the ALB listener port. It controls both ECS port mappings, the target
 group port, and ALB-to-task security group ingress. The legacy `port`
 and `host_port` settings are accepted but must agree if specified.
+The configuration is saved with `container_port` only.
 An explicit health check port also receives ALB-to-task ingress.
 Existing target groups are not recreated when the port changes.
 

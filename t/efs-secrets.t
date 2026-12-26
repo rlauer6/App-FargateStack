@@ -365,6 +365,28 @@ sub respond {
     is_deeply App::FargateStack::Builder::IAM::create_fargate_task_policy($builder)->{Statement},
       [$statement], 'task policy includes same distinct ARNs';
 
+    # Earlier versions saved host_port with container_port.
+    my $web = $builder->{config}->{tasks}->{web};
+    my $type = $web->{type};
+    $web->{type} = 'http';
+
+    foreach my $ports ( { container_port => 80, host_port => 80 }, { port => 80 }, {} ) {
+      delete @{$web}{qw(container_port port host_port)};
+      @{$web}{ keys %{$ports} } = values %{$ports};
+
+      App::FargateStack::Builder::TaskDefinition::create_taskdef_files($builder);
+
+      is $web->{container_port}, 80, 'container_port saved';
+      ok !exists $web->{$_}, "$_ not saved" foreach qw(port host_port);
+    }
+
+    $web->{container_port} = 8080;
+    App::FargateStack::Builder::TaskDefinition::create_taskdef_files($builder);
+    is_deeply $builder->{definitions}->{web}->{containerDefinitions}->[0]->{portMappings},
+      [ { protocol => 'tcp', containerPort => 8080, hostPort => 8080 } ], 'container_port can be changed';
+    delete $web->{container_port};
+    $web->{type} = $type;
+
     $builder->{config}->{efs} = { name => 'site-data' };
     $builder->{config}->{tasks}->{web}->{efs} = { mount_point => '/mnt/site' };
     $builder->{dryrun} = 1;

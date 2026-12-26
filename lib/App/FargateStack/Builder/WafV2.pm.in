@@ -241,7 +241,7 @@ sub check_web_acl_state {
     my $message = sprintf 'waf: [%s] has out-of-band changes or no verified baseline; use --force to overwrite with YAML rules',
       $name;
 
-    $self->log_warn( '%s\n%s', $message, $diff // q{} );
+    $self->log_warn( "%s\n%s", $message, $diff // q{} );
 
     croak $message
       if !$self->get_dryrun && !$self->get_force;

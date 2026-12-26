@@ -952,7 +952,7 @@ sub cmd_register_task_definition {
 
   if ( !$dryrun ) {
     my $task_definition = $ecs->register_task_definition($task_definition_file);
-    $ecs->check_result( message => 'ERROR: register: could not register [%s]\n%s', $task_definition_file );
+    $ecs->check_result( message => 'ERROR: register: could not register [%s]', $task_definition_file );
     $self->log_trace( sub { return Dumper( [ task_definition => $task_definition ] ) } );
 
     $task_definition_arn = $task_definition->{taskDefinition}->{taskDefinitionArn};
@@ -1380,7 +1380,7 @@ END_OF_TITLE
       {
       Task        => $task_name,
       Type        => $task->{type},
-      Size        => $task->{size} // sprintf( '%s/%s', map { $_ // q{-} } @{$task}{qw(cpu memory)} ),
+      Size        => $task->{size} // sprintf( '%s/%s', map { $task->{$_} // q{-} } qw(cpu memory) ),
       Environment => $environment
       };
   }

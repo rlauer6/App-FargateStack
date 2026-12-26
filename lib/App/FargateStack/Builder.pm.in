@@ -623,6 +623,14 @@ sub configure_alb {
 
   $config->{alb} = $alb_config;
 
+  # Earlier versions saved redirect_80 in the wrong section.
+  if ( ref $config->{arn} eq 'HASH' ) {
+    delete $config->{arn}->{redirect_80};
+
+    delete $config->{arn}
+      if !%{ $config->{arn} };
+  }
+
   return;
 }
 

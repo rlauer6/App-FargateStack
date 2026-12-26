@@ -161,7 +161,7 @@ sub snapshot {
   sub display_diffs { return 'rule diff'; }
   sub get_logger { return shift; }
   sub error { return; }
-  sub log_warn { return; }
+  sub log_warn { my ( $self, $format, @args ) = @_; push @{ $self->{warnings} }, sprintf $format, @args; return; }
   sub log_info { return; }
   sub log_debug { return; }
   sub inc_required_resources {
@@ -292,6 +292,7 @@ subtest 'legacy baseline and failed synchronization' => sub {
   $config->{managed_rules} = ['linux'];
 
   my $upgraded = eval { $builder->build_waf; 1 };
+  like $builder->{warnings}->[-1], qr/YAML\srules\n/xsm, 'differences start on a new line';
   ok !$upgraded, 'legacy baseline cannot authorize replacement of potentially custom rules';
   like $EVAL_ERROR, qr/use --force/sm, 'migration requires explicit overwrite';
   ok !exists $config->{md5_version}, 'legacy baseline retained';

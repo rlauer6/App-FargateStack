@@ -165,6 +165,37 @@ subtest 'backend port resolution' => sub {
   is $stack->{target_group}->{health_check}->{port}, 8080, 'default health check port';
 };
 
+subtest 'resolving a port does not change the task' => sub {
+  my $task = { type => 'http', container_port => 8080 };
+
+  App::FargateStack::Builder::TaskDefinition::define_port_mapping( $task, 'http' );
+  is_deeply $task, { type => 'http', container_port => 8080 }, 'no empty keys added';
+
+  $task->{host_port} = 80;
+  eval { App::FargateStack::Builder::TaskDefinition::define_port_mapping( $task, 'http' ); };
+  like $EVAL_ERROR, qr/\Qmust agree for Fargate, found [container_port: 8080, host_port: 80]\E/xsm, 'conflicting settings named';
+};
+
+subtest 'redirect saved in the wrong section' => sub {
+  my $stack = Local::HTTP->new( 'https', { type => 'public' } );
+  my $config = $stack->{config};
+
+  $config->{arn} = { redirect_80 => 1 };
+  App::FargateStack::Builder::configure_alb($stack);
+  ok !exists $config->{arn}, 'obsolete section removed';
+  ok $config->{alb}->{redirect_80}, 'redirect enabled';
+
+  $config->{arn} = { redirect_80 => 1, other => 'x' };
+  $config->{alb}->{redirect_80} = 0;
+  App::FargateStack::Builder::configure_alb($stack);
+  is_deeply $config->{arn}, { other => 'x' }, 'other settings kept';
+  is $config->{alb}->{redirect_80}, 0, 'explicit setting kept';
+
+  delete $config->{arn};
+  App::FargateStack::Builder::configure_alb($stack);
+  ok !exists $config->{arn}, 'section not created';
+};
+
 subtest 'health checks cannot be disabled' => sub {
   foreach my $enabled ( 'false', 0 ) {
     my $stack = Local::HTTP->new( 'http', { type => 'private' } );
