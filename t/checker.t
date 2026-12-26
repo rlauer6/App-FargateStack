@@ -62,12 +62,22 @@ use Test::More;
     return { Account => '123456789012', Arn => 'arn:aws:iam::123456789012:user/deployer' };
   }
 
-  sub role_exists { return {}; }
-  sub describe_vpcs { return shift->{vpcs}; }
+  # Like the real adapters: record the error and return undef.
+  sub get_error { return shift->{error}; }
+  sub result {
+    my ( $self, $operation, $value ) = @_;
+
+    $self->{error} = ( $self->{errors} // {} )->{$operation};
+
+    return $self->{error} ? undef : $value;
+  }
+
+  sub role_exists { my ( $self, $role ) = @_; return $self->result( $role, {} ); }
+  sub describe_vpcs { my ($self) = @_; return $self->result( vpcs => $self->{vpcs} ); }
   sub describe_subnets { return shift->{subnets}; }
-  sub describe_nat_gateways { return shift->{nat}; }
+  sub describe_nat_gateways { my ($self) = @_; return $self->result( nat => $self->{nat} ); }
   sub describe_vpc_endpoints { return shift->{endpoints}; }
-  sub describe_internet_gateways { return shift->{gateways}; }
+  sub describe_internet_gateways { my ($self) = @_; return $self->result( gateways => $self->{gateways} ); }
   sub list_clusters { return []; }
   sub list_task_definitions { return []; }
   sub describe_load_balancers { return []; }
@@ -75,14 +85,14 @@ use Test::More;
   sub describe_repositories { return []; }
   sub list_event_buses { return []; }
   sub list_hosted_zones { return []; }
-  sub list_certificates { return []; }
+  sub list_certificates { return shift->result( acm => [] ); }
 
   sub simulate_passrole {
     my ( $self, @args ) = @_;
 
     push @{ $self->{simulations} }, \@args;
 
-    return $self->{decisions};
+    return $self->result( simulate => $self->{decisions} );
   }
 }
 
@@ -245,6 +255,111 @@ subtest 'one-shot tasks in a public subnet' => sub {
   ( $egress, $caps ) = $assess->( gateways => $attached );
   is $caps->{$_}, 'YES', "$_ ready with NAT" foreach 'One-shot tasks', @workloads;
   unlike $egress->{Detail}, qr/subnet-id/xsm, 'no public subnet advice with NAT';
+};
+
+subtest 'errors are reduced to one line' => sub {
+  my $json = <<'END_OF_ERROR';
+API ERROR(400): Amazon::API::ACM->ListCertificates
+{
+  "__type":"com.amazon.coral.service#AccessDeniedException",
+  "Message":"User: \"dev\" is not authorized to perform: acm:ListCertificates"
+}
+END_OF_ERROR
+
+  my $xml = <<'END_OF_ERROR';
+API ERROR(404): Amazon::API::IAM->GetRole
+{
+  "Error":{
+    "Type":"Sender",
+    "Message":"The role cannot be found.",
+    "Code":"NoSuchEntity"
+  }
+}
+END_OF_ERROR
+
+  my %expected = (
+    $json => 'AccessDeniedException: User: "dev" is not authorized to perform: acm:ListCertificates',
+    $xml  => 'NoSuchEntity: The role cannot be found.',
+    "API ERROR(503): Amazon::API::ACM->ListCertificates\n[ undef ]\n" => 'HTTP status 503',
+    "endpoint parameter 'ServiceType' is required at /opt/lib/Amazon/API.pm line 2332.\n" => q{endpoint parameter 'ServiceType' is required},
+    "first\nsecond\n" => 'first second',
+  );
+
+  is App::FargateStack::Checker::format_error($_), $expected{$_}, $expected{$_} foreach sort keys %expected;
+
+  is length App::FargateStack::Checker::format_error( 'x' x 1_000 ), 303, 'long error truncated';
+};
+
+subtest 'checks report the AWS error' => sub {
+  my $app = Local::Checker->new;
+  my $denied = 'AccessDenied: not authorized';
+
+  $app->{errors} = { acm => q{endpoint parameter 'ServiceType' is required at API.pm line 1.}, vpcs => $denied };
+
+  my $acm = App::FargateStack::Checker::check_acm($app);
+  is $acm->{Status}, 'FAIL', 'ACM failed';
+  is $acm->{Detail}, q{Cannot list certificates in region: endpoint parameter 'ServiceType' is required}, 'reason reported';
+
+  my $vpc = App::FargateStack::Checker::check_vpc_and_subnets( $app, {} );
+  is $vpc->{Detail}, "Cannot describe VPCs: $denied", 'denied is not an empty region';
+
+  $app->{errors} = {};
+  $app->{vpcs} = [];
+  is App::FargateStack::Checker::check_vpc_and_subnets( $app, {} )->{Detail}, 'No VPCs accessible in this region', 'empty region';
+
+  $app->{errors} = { nat => $denied };
+  my $egress = App::FargateStack::Checker::check_egress( $app, { candidates => ['vpc-one'] } );
+  is $egress->{Status}, 'WARN', 'egress not known';
+  like $egress->{Detail}, qr/Cannot\sdescribe\sNAT\sgateways:\s\Q$denied\E/xsm, 'NAT error reported';
+
+  $app->{args} = ['FargateExampleRole'];
+  $app->{errors} = { simulate => $denied };
+  my $passrole = App::FargateStack::Checker::check_passrole($app);
+  is $passrole->{Status}, 'WARN', 'simulation blocked';
+  like $passrole->{Detail}, qr/\ASimulation\sunavailable.*\Q$denied\E\z/xsm, 'simulation error reported';
+};
+
+subtest 'a role is missing only if AWS says so' => sub {
+  my $app = Local::Checker->new;
+  my $check = sub { return App::FargateStack::Checker::check_service_linked_roles($app); };
+
+  is $check->()->{Status}, 'PASS', 'roles visible';
+
+  $app->{errors} = { AWSServiceRoleForECS => 'NoSuchEntity: cannot be found' };
+  is $check->()->{Detail}, 'Missing required: AWSServiceRoleForECS', 'required role missing';
+
+  $app->{errors} = { AWSServiceRoleForElasticLoadBalancing => 'NoSuchEntity: cannot be found' };
+  is $check->()->{Detail}, 'Advisory missing: AWSServiceRoleForElasticLoadBalancing', 'advisory role missing';
+
+  $app->{errors} = { AWSServiceRoleForECS => 'AccessDenied: iam:GetRole' };
+  my $row = $check->();
+  is $row->{Status}, 'WARN', 'role not known';
+  is $row->{Detail}, 'Could not check AWSServiceRoleForECS: AccessDenied: iam:GetRole', 'not reported as missing';
+};
+
+subtest 'capabilities have a reason' => sub {
+  my @checks = (
+    'Credentials', 'VPC/Subnets', 'Egress', 'ECS perms', 'CloudWatch Logs perms',
+    'ALB subnet AZs', 'ELBv2 perms', 'Route 53', 'Events perms'
+  );
+  my @rows = map { { Check => $_, Status => 'PASS' } } @checks;
+
+  my $reasons = sub {
+    my (%status) = @_;
+
+    return ( App::FargateStack::Checker::summarize_capabilities(
+      [ @rows, map { { Check => $_, Status => $status{$_} } } keys %status ], 1, {} ) )[2];
+  };
+
+  my $result = $reasons->( 'iam:PassRole' => 'WARN', ACM => 'FAIL' );
+  is $result->{'HTTPS service'}, 'Failed: ACM', 'NO explained by the failure alone';
+  is $result->{'One-shot tasks'}, 'Not confirmed: iam:PassRole', 'MAYBE explained';
+
+  $result = $reasons->( 'iam:PassRole' => 'PASS', ACM => 'PASS' );
+  is $result->{'HTTPS service'}, q{}, 'YES needs no reason';
+
+  $result = $reasons->( 'iam:PassRole' => 'PASS' );
+  is $result->{'HTTPS service'}, 'Not confirmed: ACM', 'skipped check';
 };
 
 done_testing;

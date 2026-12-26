@@ -357,7 +357,8 @@ Readonly::Hash our %DEFAULT_NAMES => (
 ########################################################################
 # EventBridge defaults & constants
 ########################################################################
-Readonly::Scalar our $EVENT_SCHEDULER_TYPE_URL => 'https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-scheduled-rule-pattern.html';
+Readonly::Scalar our $EVENT_SCHEDULER_TYPE_URL =>
+  'https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-scheduled-rule-pattern.html';
 
 ########################################################################
 # Help subjects
@@ -366,7 +367,7 @@ Readonly::Hash our %HELP_SUBJECTS => (
   'tbd' => [
     'TBD' => <<'END_OF_TEXT'
 Our current TODO list. Add your request at
-https://github.com/rlauer6/App-Fargate
+https://github.com/rlauer6/App-FargateStack
 END_OF_TEXT
   ],
   'overview' => [

@@ -6,7 +6,10 @@ use warnings;
 use English qw(-no_match_vars);
 use List::Util qw(any);
 use Text::ASCIITable::EasyTable;
+use Readonly;
 use Sub::Util qw(subname);
+
+Readonly::Scalar our $MAX_ERROR_LENGTH => 300;
 
 ########################################################################
 sub check_fargate_env {
@@ -34,9 +37,9 @@ sub check_fargate_env {
 
   my $exit = render_table( $self, \@rows );
 
-  my ($caps) = summarize_capabilities( \@rows, $self->get_dns, \%network );
+  my ( $caps, undef, $reasons ) = summarize_capabilities( \@rows, $self->get_dns, \%network );
 
-  render_capabilities( $caps, $self->get_account, $self->get_region );
+  render_capabilities( $caps, $self->get_account, $self->get_region, $reasons );
 
   return $exit;
 }
@@ -88,16 +91,54 @@ sub dns_profile {
 ########################################################################
 sub try_aws {
 ########################################################################
-  my ($code_ref) = @_;
+  my ( $code_ref, $adapter ) = @_;
 
   my $out;
   my $ok  = eval { $out = $code_ref->(); 1; };
   my $err = $EVAL_ERROR;
 
-  return ( 0, undef, $err || 'AWS request returned no result' )
-    if !$ok || !defined $out;
+  return ( 1, $out, undef )
+    if $ok && defined $out;
 
-  return ( 1, $out, undef );
+  # The adapters do not throw, they record the error and return undef.
+  if ( !$err && $adapter && $adapter->can('get_error') ) {
+    $err = $adapter->get_error;
+  }
+
+  return ( 0, undef, format_error( $err || 'AWS request returned no result' ) );
+}
+
+########################################################################
+# Reduce an error to one line. The string form of an Amazon::API error is
+# a heading followed by the dumped response.
+########################################################################
+sub format_error {
+########################################################################
+  my ($err) = @_;
+
+  $err = "$err";
+
+  if ( $err =~ /\AAPI\sERROR[(](.*?)[)]/xsm ) {
+    my $http_status = $1;
+
+    my ($code)    = $err =~ /"(?:__type|Code|code)"\s*:\s*"(?:[^"]*[#])?([^"#]+)"/xsm;
+    my ($message) = $err =~ /"[Mm]essage"\s*:\s*"((?:[^"\\]|\\.)*)"/xsm;
+
+    if ( $code || $message ) {
+      $err = join ': ', grep {$_} $code, $message;
+      $err =~ s/\\([^n])/$1/gxsm;
+      $err =~ s/\\n/ /gxsm;
+    }
+    else {
+      $err = "HTTP status $http_status";
+    }
+  }
+
+  $err =~ s/\s+at\s\S+\sline\s\d+[.]?.*\z//xsm;
+  $err =~ s/\s+/ /gxsm;
+  $err =~ s/\A\s|\s\z//gxsm;
+
+  return length $err > $MAX_ERROR_LENGTH ? substr( $err, 0, $MAX_ERROR_LENGTH ) . '...' : $err;
 }
 
 ########################################################################
@@ -145,10 +186,10 @@ sub check_events_permissions {
   # Read-only probe; no mutation. Either of these is fine:
   # list-event-buses  => broad, minimal perms
   # list-rules        => stricter, proves rule visibility
-  my ( $ok, $buses, $err ) = try_aws( sub { $events->list_event_buses } );
+  my ( $ok, $buses, $err ) = try_aws( sub { $events->list_event_buses }, $events );
 
   if ( !$ok ) {
-    return row_fail( 'Events perms', 'Cannot list event buses' );
+    return row_fail( 'Events perms', "Cannot list event buses: $err" );
   }
 
   return row_ok( 'Events perms', 'ListEventBuses OK' );
@@ -162,10 +203,14 @@ sub check_credentials {
   $opt->set_account(undef);
   my $sts = new_client( $opt, 'STS' );
 
-  my ( $ok, $out, $err ) = try_aws( sub { $sts->get_caller_identity() } );
+  my ( $ok, $out, $err ) = try_aws( sub { $sts->get_caller_identity() }, $sts );
 
-  if ( !$ok || ref $out ne 'HASH' ) {
-    return row_fail( 'Credentials', 'Cannot call STS GetCallerIdentity' );
+  if ( !$ok ) {
+    return row_fail( 'Credentials', "Cannot call STS GetCallerIdentity: $err" );
+  }
+
+  if ( ref $out ne 'HASH' ) {
+    return row_fail( 'Credentials', 'Invalid response from STS GetCallerIdentity' );
   }
 
   my $acct = $out->{Account} || q{};
@@ -192,35 +237,38 @@ sub check_service_linked_roles {
 
   # If you intend to use service autoscaling, include this:
 
-  my @missing_req;
-  my @missing_adv;
+  my ( @missing_req, @missing_adv, @unknown );
 
-  foreach my $r (@required) {
-    my ( $ok, $role ) = try_aws( sub { $iam->role_exists($r) } );
-    if ( !$ok || !$role ) {
+  foreach my $r ( @required, @advisory ) {
+    my ( $ok, $role, $err ) = try_aws( sub { $iam->role_exists($r) }, $iam );
+
+    next if $ok;
+
+    # Only NoSuchEntity means that the role is missing. Any other error,
+    # such as AccessDenied, says nothing about the role.
+    if ( $err !~ /\bNoSuchEntity\b/xsm ) {
+      push @unknown, "$r: $err";
+    }
+    elsif ( any { $_ eq $r } @required ) {
       push @missing_req, $r;
     }
-  }
-
-  foreach my $r (@advisory) {
-    my ( $ok, $role ) = try_aws( sub { $iam->role_exists($r) } );
-    if ( !$ok || !$role ) {
+    else {
       push @missing_adv, $r;
     }
   }
 
-  if ( @missing_req && @missing_adv ) {
-    return row_warn( 'Service-linked roles',
-      'Missing required: ' . join( ', ', @missing_req ) . ' ; advisory missing: ' . join( ', ', @missing_adv ) );
-  }
+  my @details;
 
-  if (@missing_req) {
-    return row_warn( 'Service-linked roles', 'Missing required: ' . join ', ', @missing_req );
-  }
+  push @details, 'Missing required: ' . join ', ', @missing_req
+    if @missing_req;
 
-  if (@missing_adv) {
-    return row_warn( 'Service-linked roles', 'Advisory missing: ' . join ', ', @missing_adv );
-  }
+  push @details, 'Advisory missing: ' . join ', ', @missing_adv
+    if @missing_adv;
+
+  push @details, map {"Could not check $_"} @unknown;
+
+  return row_warn( 'Service-linked roles', join "\n", @details )
+    if @details;
 
   return row_ok( 'Service-linked roles', 'Required and advisory roles visible' );
 }
@@ -235,20 +283,28 @@ sub check_vpc_and_subnets {
   my ( $ok_vpc, $vpcs, $err_vpc ) = try_aws(
     sub {
       $ec2->describe_vpcs('Vpcs');
-    }
+    },
+    $ec2
   );
 
-  if ( !$ok_vpc || !$vpcs || !@{$vpcs} ) {
+  return row_fail( 'VPC/Subnets', "Cannot describe VPCs: $err_vpc" )
+    if !$ok_vpc;
+
+  if ( !$vpcs || !@{$vpcs} ) {
     return row_fail( 'VPC/Subnets', 'No VPCs accessible in this region' );
   }
 
   my ( $ok_sub, $subs, $err_sub ) = try_aws(
     sub {
       $ec2->describe_subnets( undef, 'Subnets' );
-    }
+    },
+    $ec2
   );
 
-  if ( !$ok_sub || !$subs || !@{$subs} ) {
+  return row_fail( 'VPC/Subnets', "Cannot describe subnets: $err_sub" )
+    if !$ok_sub;
+
+  if ( !$subs || !@{$subs} ) {
     return row_fail( 'VPC/Subnets', 'No subnets found' );
   }
 
@@ -304,9 +360,10 @@ sub check_egress {
 
   my $ec2 = new_client( $opt, 'EC2' );
 
-  my ( $ok_nat, $nat ) = try_aws( sub { return $ec2->describe_nat_gateways( state => 'available', query => 'NatGateways' ); } );
+  my ( $ok_nat, $nat, $err_nat )
+    = try_aws( sub { return $ec2->describe_nat_gateways( state => 'available', query => 'NatGateways' ); }, $ec2 );
 
-  my ( $ok_ep, $eps ) = try_aws( sub { return $ec2->describe_vpc_endpoints('VpcEndpoints'); } );
+  my ( $ok_ep, $eps, $err_ep ) = try_aws( sub { return $ec2->describe_vpc_endpoints('VpcEndpoints'); }, $ec2 );
 
   my %nat = map { $_->{VpcId} => 1 } grep { $_->{VpcId} && ( $_->{State} // q{} ) eq 'available' } @{ $nat // [] };
   my %endpoints;
@@ -327,6 +384,12 @@ sub check_egress {
 
   my @details;
   my $ready = 0;
+
+  push @details, "Cannot describe NAT gateways: $err_nat"
+    if !$ok_nat;
+
+  push @details, "Cannot describe VPC endpoints: $err_ep"
+    if !$ok_ep;
 
   foreach my $vpc ( @{$candidates} ) {
     if ( $nat{$vpc} ) {
@@ -365,7 +428,11 @@ sub check_egress {
   # run-task assigns a public IP when a public subnet is selected
   # explicitly, so a one-shot task needs only an internet gateway.
   if ( !$ready ) {
-    my ( $ok_igw, $gateways ) = try_aws( sub { return $ec2->describe_internet_gateways('InternetGateways'); } );
+    my ( $ok_igw, $gateways, $err_igw )
+      = try_aws( sub { return $ec2->describe_internet_gateways('InternetGateways'); }, $ec2 );
+
+    push @details, "Cannot describe internet gateways: $err_igw"
+      if !$ok_igw;
 
     my %igw    = map  { $_->{VpcId} => 1 } grep { $_->{VpcId} } map { @{ $_->{Attachments} // [] } } @{ $gateways // [] };
     my @public = grep { $igw{$_} } @{$candidates};
@@ -395,11 +462,19 @@ sub check_ecs_permissions {
 
   my $ecs = new_client( $opt, 'ECS' );
 
-  my ( $ok1, $clusters, $err1 ) = try_aws( sub { $ecs->list_clusters('clusterArns') } );
-  my ( $ok2, $tds,      $err2 ) = try_aws( sub { $ecs->list_task_definitions( undef, 'taskDefinitionArns' ) } );
+  my ( $ok1, $clusters, $err1 ) = try_aws( sub { $ecs->list_clusters('clusterArns') },                         $ecs );
+  my ( $ok2, $tds,      $err2 ) = try_aws( sub { $ecs->list_task_definitions( undef, 'taskDefinitionArns' ) }, $ecs );
 
   if ( !$ok1 || !$ok2 ) {
-    return row_fail( 'ECS perms', 'Missing list/describe permissions' );
+    my @details;
+
+    push @details, "Cannot list clusters: $err1"
+      if !$ok1;
+
+    push @details, "Cannot list task definitions: $err2"
+      if !$ok2;
+
+    return row_fail( 'ECS perms', join "\n", @details );
   }
 
   return row_ok( 'ECS perms', 'ListClusters/ListTaskDefinitions OK; write permissions not checked' );
@@ -413,10 +488,10 @@ sub check_elbv2_permissions {
   my $elbv2 = new_client( $opt, 'ElbV2' );
 
   my ( $ok, $lbs, $err )
-    = try_aws( sub { $elbv2->describe_load_balancers( query => 'LoadBalancers' ) } );
+    = try_aws( sub { $elbv2->describe_load_balancers( query => 'LoadBalancers' ) }, $elbv2 );
 
   if ( !$ok ) {
-    return row_fail( 'ELBv2 perms', 'Cannot describe load balancers' );
+    return row_fail( 'ELBv2 perms', "Cannot describe load balancers: $err" );
   }
 
   return row_ok( 'ELBv2 perms', 'Describe OK' );
@@ -429,10 +504,10 @@ sub check_logs_permissions {
 
   my $logs = new_client( $opt, 'Logs' );
 
-  my ( $ok, $lgs, $err ) = try_aws( sub { $logs->describe_log_groups } );
+  my ( $ok, $lgs, $err ) = try_aws( sub { $logs->describe_log_groups }, $logs );
 
   if ( !$ok ) {
-    return row_fail( 'CloudWatch Logs perms', 'Cannot describe log groups' );
+    return row_fail( 'CloudWatch Logs perms', "Cannot describe log groups: $err" );
   }
 
   return row_ok( 'CloudWatch Logs perms', 'Describe OK' );
@@ -445,10 +520,10 @@ sub check_route53 {
 
   my $r53 = new_client( $self, 'Route53', profile => dns_profile($self) );
 
-  my ( $ok, $hzs, $err ) = try_aws( sub { $r53->list_hosted_zones } );
+  my ( $ok, $hzs, $err ) = try_aws( sub { $r53->list_hosted_zones }, $r53 );
 
   if ( !$ok ) {
-    return row_fail( 'Route 53', 'Cannot list hosted zones' );
+    return row_fail( 'Route 53', "Cannot list hosted zones: $err" );
   }
 
   return row_ok( 'Route 53' => 'List OK' );
@@ -462,10 +537,10 @@ sub check_acm {
   my $acm = new_client( $opt, 'ACM' );
 
   my ( $ok, $certs, $err )
-    = try_aws( sub { $acm->list_certificates } );
+    = try_aws( sub { $acm->list_certificates }, $acm );
 
   if ( !$ok ) {
-    return row_fail( 'ACM', 'Cannot list certificates in region' );
+    return row_fail( 'ACM', "Cannot list certificates in region: $err" );
   }
 
   return row_ok( ACM => 'List OK' );
@@ -478,10 +553,10 @@ sub check_ecr_access {
 
   my $ecr = new_client( $opt, 'ECR' );
 
-  my ( $ok, $repos, $err ) = try_aws( sub { $ecr->describe_repositories } );
+  my ( $ok, $repos, $err ) = try_aws( sub { $ecr->describe_repositories }, $ecr );
 
   if ( !$ok ) {
-    return row_warn( 'ECR', 'Cannot describe repositories; image validation may fail' );
+    return row_warn( 'ECR', "Cannot describe repositories, image validation may fail: $err" );
   }
 
   return row_ok( 'ECR', 'Describe OK' );
@@ -518,9 +593,12 @@ sub check_passrole {
   my $sts = new_client( $opt, 'STS' );
   my $iam = new_client( $opt, 'IAM' );
 
-  my ( $ok, $id ) = try_aws( sub { return $sts->get_caller_identity(); } );
+  my ( $ok, $id, $err ) = try_aws( sub { return $sts->get_caller_identity(); }, $sts );
+  return row_fail( 'iam:PassRole', "Cannot resolve caller identity: $err" )
+    if !$ok;
+
   return row_fail( 'iam:PassRole', 'Cannot resolve caller identity' )
-    if !$ok || ref $id ne 'HASH';
+    if ref $id ne 'HASH';
 
   my $acct       = $id->{Account} || q{};
   my $caller_arn = $id->{Arn}     || q{};
@@ -548,13 +626,17 @@ sub check_passrole {
   my %decisions_by_service;
 
   foreach my $svc (@services) {
-    my $result = eval { _simulate_passrole_once( $iam, $policy_source_arn, $role_arns, $svc ) };
-    if ( $EVAL_ERROR
-      || ref $result ne 'ARRAY'
+    my ( $simulated, $result, $error )
+      = try_aws( sub { return _simulate_passrole_once( $iam, $policy_source_arn, $role_arns, $svc ); }, $iam );
+
+    # If org blocks simulation, warn rather than fail
+    return row_warn( 'iam:PassRole', "Simulation unavailable, verify PassRole manually: $error" )
+      if !$simulated;
+
+    if ( ref $result ne 'ARRAY'
       || @{$result} != @{$role_arns}
       || any { !defined $_ || !/\A(?:allowed|explicitDeny|implicitDeny)\z/xsm } @{$result} ) {
-      # If org blocks simulation, warn rather than fail
-      return row_warn( 'iam:PassRole', 'Simulation unavailable or incomplete; verify PassRole manually' );
+      return row_warn( 'iam:PassRole', 'Simulation incomplete; verify PassRole manually' );
     }
 
     # result is an arrayref of EvalDecision strings: allowed | explicitDeny | implicitDeny
@@ -655,6 +737,23 @@ sub _gate {
 }
 
 ########################################################################
+# the checks that explain why a capability is not YES
+########################################################################
+sub _reason {
+########################################################################
+  my ( $need, $caps ) = @_;
+
+  my @failed = grep { ( $caps->{$_} // q{} ) eq 'FAIL' } @{$need};
+
+  return 'Failed: ' . join ', ', @failed
+    if @failed;
+
+  my @unconfirmed = grep { ( $caps->{$_} // 'WARN' ) ne 'PASS' } @{$need};
+
+  return @unconfirmed ? 'Not confirmed: ' . join( ', ', @unconfirmed ) : q{};
+}
+
+########################################################################
 sub summarize_capabilities {
 ########################################################################
   my ( $rows, $dns, $network ) = @_;
@@ -673,33 +772,36 @@ sub summarize_capabilities {
   my @need_oneshot  = @default_needs;
   my @need_daemon   = @default_needs;
 
-  my %caps = (
-    'HTTP services'   => _gate( \@need_http,    $m ),
-    'HTTPS service'   => _gate( \@need_https,   $m ),
-    'Scheduled tasks' => _gate( \@need_sched,   $m ),
-    'One-shot tasks'  => _gate( \@need_oneshot, \%oneshot ),
-    'Daemon services' => _gate( \@need_daemon,  $m ),
+  my %needs = (
+    'HTTP services'   => [ \@need_http,    $m ],
+    'HTTPS service'   => [ \@need_https,   $m ],
+    'Scheduled tasks' => [ \@need_sched,   $m ],
+    'One-shot tasks'  => [ \@need_oneshot, \%oneshot ],
+    'Daemon services' => [ \@need_daemon,  $m ],
   );
 
-  return ( \%caps, $m );
+  my %caps    = map { ( $_ => _gate( @{ $needs{$_} } ) ) } keys %needs;
+  my %reasons = map { ( $_ => _reason( @{ $needs{$_} } ) ) } keys %needs;
+
+  return ( \%caps, $m, \%reasons );
 }
 
 ########################################################################
 sub render_capabilities {
 ########################################################################
-  my ( $caps, $account, $region ) = @_;
+  my ( $caps, $account, $region, $reasons ) = @_;
 
   my $title = sprintf "Capabilities Summary\nAccount [%s] Region: [%s]", $account // q{unknown}, $region;
 
   my @data;
 
   foreach my $k ( sort keys %{$caps} ) {
-    push @data, { 'Service Type' => $k, 'Available' => $caps->{$k} };
+    push @data, { 'Service Type' => $k, 'Available' => $caps->{$k}, 'Reason' => $reasons->{$k} // q{} };
   }
 
   print easy_table(
     table_options => { headingText => $title },
-    columns       => [ 'Service Type', 'Available' ],
+    columns       => [ 'Service Type', 'Available', 'Reason' ],
     data          => \@data
 
   );

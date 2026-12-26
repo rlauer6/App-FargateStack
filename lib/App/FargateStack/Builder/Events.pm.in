@@ -89,7 +89,8 @@ sub build_events {
 
         if ( ( ( $rule // {} )->{State} // $EMPTY ) eq 'DISABLED' ) {
           $state = $FALSE;
-          $self->log_warn( 'events: [%s] is disabled and will remain disabled; use enable-scheduled-task to resume', $rule_name );
+          $self->log_warn( 'events: [%s] is disabled and will remain disabled; use enable-scheduled-task to resume',
+            $rule_name );
         }
       }
 
@@ -127,7 +128,8 @@ sub rule_cluster_conflict {
   my $event = $self->fetch_events;
   $event->set_event_bus_name( $config->{tasks}->{$task_name}->{event_bus_name} // 'default' );
 
-  my $target = $event->target_exists( $self->create_default( 'rule-name', $task_name ), $self->create_default( 'rule-id', $task_name ) );
+  my $target
+    = $event->target_exists( $self->create_default( 'rule-name', $task_name ), $self->create_default( 'rule-id', $task_name ) );
 
   my ($cluster) = ( ( $target // {} )->{Arn} // q{} ) =~ m{:cluster/([^/]+)\z}xsm;
 

@@ -281,7 +281,7 @@ sub display_diffs {
   my $log_level = $options->{log_level} // 'error';
   my $title     = $options->{title} //= 'objects differ:';
 
-  $self->get_logger->$log_level( sprintf "\t%s",   $title );
+  $self->get_logger->$log_level( sprintf "\t%s", $title );
   $self->get_logger->$log_level( sprintf "\n%s", $diffs );
 
   return $diffs;

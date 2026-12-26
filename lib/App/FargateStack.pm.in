@@ -5,7 +5,7 @@ package App::FargateStack;
 # This is free software and may be modified or redistributed under the #
 # same terms as Perl itself.                                           #
 #                                                                      #
-# Repository: https://github.com/rlauer6/App-Fargate                   #
+# Repository: https://github.com/rlauer6/App-FargateStack                   #
 ########################################################################
 
 use strict;
@@ -1031,9 +1031,9 @@ Copyright $year (c) TBC Development Group, LLC.
 
 This module is free software; you can redistribute it and/or modify it
 under the same terms as Perl itself.  See
-L<https://dev.perl.org/licenses/> for more information.
+https://dev.perl.org/licenses/ for more information.
 
-Repository: https://github.com/rlauer6/App-Fargate
+Repository: https://github.com/rlauer6/App-FargateStack
 Report bugs at: https://github.com/rlauer6/App-FargateStack/issues
 END_OF_TEXT
 
@@ -1376,7 +1376,13 @@ END_OF_TITLE
 
     my $environment = join "\n", map { sprintf '%s: %s', $_, $task->{environment}->{$_} } keys %{ $task->{environment} // {} };
 
-    push @data, { Task => $task_name, Type => $task->{type}, Size => $task->{size} // sprintf( '%s/%s', map { $_ // q{-} } @{$task}{qw(cpu memory)} ), Environment => $environment };
+    push @data,
+      {
+      Task        => $task_name,
+      Type        => $task->{type},
+      Size        => $task->{size} // sprintf( '%s/%s', map { $_ // q{-} } @{$task}{qw(cpu memory)} ),
+      Environment => $environment
+      };
   }
 
   print {*STDOUT} easy_table(

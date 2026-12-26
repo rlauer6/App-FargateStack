@@ -1,3 +1,4 @@
+requires "Amazon::API", "2.8.3";
 requires "Amazon::API::ACM", "1.43.103";
 requires "Amazon::API::ApplicationAutoScaling", "1.43.103";
 requires "Amazon::API::CloudTrail", "1.43.103";

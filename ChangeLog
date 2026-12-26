@@ -1,3 +1,40 @@
+Sat Dec 26 2026
+	[1.1.1-41]:
+
+	* docker/cli/Dockerfile: use cpm
+	* docker/dev/Dockerfile: likewise
+	* project.mk: remove tutorial.mk
+
+	[code]:
+	* requires: +Amazon::API 2.8.3
+	* cpanfile: generated
+	* lib/App/FargateStack.pm.in: tidy
+	* lib/App/FargateStack/Builder.pm.in: likewise
+	* lib/App/FargateStack/Builder/Events.pm.in: likewise
+	* lib/App/FargateStack/Builder/HTTPService.pm.in: likewise
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in: likewise
+	* lib/App/FargateStack/Builder/Utils.pm.in: likewise
+	* lib/App/FargateStack/Checker.pm.in: likewise
+	* lib/App/FargateStack/Constants.pm.in: likewise, fix URLs
+	* lib/App/FargateStack/Pod.pm.in
+	- show errors when checks fail
+	* lib/App/FargateStack/Checker.pm.in
+	(format_error, _reason): new
+	(try_aws)
+	- return the error recorded by the adapter
+	(check_*)
+	- report the AWS error
+	(check_service_linked_roles)
+	- report a role as missing only if IAM returns NoSuchEntity
+	(summarize_capabilities, render_capabilities)
+	- add the reason a capability is not YES
+
+	[tests]:
+	* t/checker.t: check that errors are reported
+
+	[doc]:
+	* README.md.in
+
 Thu Dec 24 2026
 	[1.1.1-40l]:
 

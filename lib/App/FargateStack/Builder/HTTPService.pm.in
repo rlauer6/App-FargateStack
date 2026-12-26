@@ -748,7 +748,8 @@ sub check_elb_names {
   my $task   = $config->{tasks}->{ $self->get_http };
   my $alb    = $config->{alb} // {};
 
-  _validate_elb_name( 'target group', $task->{target_group_name} // $self->create_default('target-group-name'), 'target_group_name' )
+  _validate_elb_name( 'target group', $task->{target_group_name} // $self->create_default('target-group-name'),
+    'target_group_name' )
     if !$task->{target_group_arn};
 
   # Without this option an existing ALB may be used, see create_alb.

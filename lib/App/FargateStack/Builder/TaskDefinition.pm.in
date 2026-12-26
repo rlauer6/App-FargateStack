@@ -56,7 +56,8 @@ sub check_name_conflicts {
 
     my $cluster = $self->rule_cluster_conflict($task_name);
 
-    push @conflicts, sprintf 'schedule of task [%s] is used by another stack (cluster [%s]); rename the task', $task_name, $cluster
+    push @conflicts, sprintf 'schedule of task [%s] is used by another stack (cluster [%s]); rename the task', $task_name,
+      $cluster
       if $cluster;
   }
 

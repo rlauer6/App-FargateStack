@@ -408,8 +408,8 @@ sub build {
   $self->log_info(
     'builder: %d %s created or updated',
     $count, join q{ },
-    $count == 1 ? 'resource'  : 'resources',
-    $dryrun     ? 'will be' : $count == 1 ? 'was' : 'were'
+    $count == 1 ? 'resource' : 'resources',
+    $dryrun ? 'will be' : $count == 1 ? 'was' : 'were'
   );
 
   $self->log_info( 'builder: %d resources already exist', count_resources( $self->get_existing_resources ) );
@@ -1963,7 +1963,11 @@ sub _delete_task_definitions {
 
     if ($retained) {
       $self->log_warn( 'task: retaining %d definition(s) for [%s] registered by another stack', $retained, $family );
-      _teardown_record( 'Task definitions', sprintf( '%s (%d)', $family, $retained ), 'Retained', 'Registered by another stack' );
+      _teardown_record(
+        'Task definitions',
+        sprintf( '%s (%d)', $family, $retained ),
+        'Retained', 'Registered by another stack'
+      );
     }
 
     delete $tasks->{$task_name}->{arn}

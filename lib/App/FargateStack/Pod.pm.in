@@ -702,7 +702,9 @@ does not read any secret values or validate task-role secret permissions.
 
 The result includes PASS, WARN and FAIL rows and a YES, MAYBE or NO
 capability summary for HTTP, HTTPS, scheduled tasks, one-shot tasks and
-daemons. A skipped required check yields MAYBE rather than YES; an
+daemons. The Reason column names the checks that prevent a YES, and a
+failed check shows the error returned by AWS.
+A skipped required check yields MAYBE rather than YES; an
 explicitly disabled DNS check is excluded from HTTP and HTTPS readiness.
 Regional networking checks are preliminary: they look for candidate
 VPCs and common NAT or endpoint prerequisites within a VPC, not proof
