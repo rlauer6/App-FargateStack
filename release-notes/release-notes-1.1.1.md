@@ -62,6 +62,8 @@ changed.
   existing file unless `--force` is used.
 - `--dry-run` is an alias of `--dryrun` and is rejected by commands that
   do not support it.
+- `check-permissions` shows the AWS error for each failed check and
+  why a workload is NO or MAYBE.
 
 ---
 
@@ -75,6 +77,7 @@ changed.
 - Configuration files on another filesystem are saved correctly, and
   failures to save are reported.
 - AWS errors are reported when an IAM role cannot be created.
+- - Requires Amazon::API 2.8.3. ACM requests fail with 2.8.2.
 
 ---
 
@@ -96,6 +99,10 @@ changed.
 - **Services and scheduled tasks require a private subnet.** `run-task`
   also uses a private subnet unless you select a public one with
   `--subnet-id`.
+- Only `container_port` is saved. `plan` removes `port` and
+  `host_port` from existing configurations.
+- The first WAF update of a stack created by an earlier version may
+  require `--force`. Review the differences shown by `plan` first.
 
 ---
 

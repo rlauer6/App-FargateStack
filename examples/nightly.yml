@@ -1,0 +1,10 @@
+---
+app:
+  name: nightly
+tasks:
+  report:
+    environment:
+      RUN_ONCE: 1
+    image: rlauer/app-fargatestack-helloworld:latest
+    schedule: rate(5 minutes)
+    type: task

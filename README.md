@@ -1,10 +1,185 @@
-    [Back to Table of Contents](#table-of-contents)
+# Table of Contents
+
+* [NAME](#name)
+* [SYNOPSIS](#synopsis)
+* [DESCRIPTION](#description)
+* [VERSION](#version)
+* [CURRENT STATUS OF `App::FargateStack`](#current-status-of-appfargatestack)
+  * [Caveats](#caveats)
+* [FEATURES](#features)
+* [METHODS AND SUBROUTINES](#methods-and-subroutines)
+* [USAGE](#usage)
+  * [Commands](#commands)
+  * [Options](#options)
+  * [Notes](#notes)
+* [OVERVIEW](#overview)
+  * [Additional Features](#additional-features)
+  * [Minimal Configuration](#minimal-configuration)
+  * [Web Applications](#web-applications)
+  * [Adding or Changing Resources](#adding-or-changing-resources)
+  * [Configuration as State](#configuration-as-state)
+* [CLI OPTION DEFAULTS](#cli-option-defaults)
+  * [Disabling and Resetting](#disabling-and-resetting)
+  * [Notes](#notes)
+* [COMMAND LIST](#command-list)
+  * [Configuration File Naming](#configuration-file-naming)
+  * [Command Logging](#command-logging)
+  * [Command Descriptions](#command-descriptions)
+    * [help](#help)
+    * [add-scaling-policy](#add-scaling-policy)
+    * [add-scheduled-action](#add-scheduled-action)
+    * [delete-scaling-policy](#delete-scaling-policy)
+    * [delete-scheduled-action](#delete-scheduled-action)
+    * [apply](#apply)
+    * [check-permissions](#check-permissions)
+    * [create-stack](#create-stack)
+      * [Service clause grammar](#service-clause-grammar)
+      * [Output](#output)
+      * [Options](#options)
+      * [Exit Status](#exit-status)
+      * [NOTES](#notes)
+    * [deploy-image](#deploy-image)
+    * [deploy-service](#deploy-service)
+    * [delete-daemon](#delete-daemon)
+    * [delete-schedule](#delete-schedule)
+    * [delete-task](#delete-task)
+    * [delete-http-service](#delete-http-service)
+    * [destroy](#destroy)
+    * [disable-scheduled-task](#disable-scheduled-task)
+    * [enable-scheduled-task](#enable-scheduled-task)
+    * [list-tasks](#list-tasks)
+    * [list-zones](#list-zones)
+    * [logs](#logs)
+    * [show](#show)
+    * [plan](#plan)
+    * [redeploy](#redeploy)
+    * [register-task](#register-task)
+    * [remove-service](#remove-service)
+    * [run-task](#run-task)
+    * [state](#state)
+    * [reset-history](#reset-history)
+    * [status](#status)
+    * [stop-task](#stop-task)
+    * [stop-service](#stop-service)
+    * [start-service](#start-service)
+    * [tasks](#tasks)
+    * [update-policy](#update-policy)
+    * [update-service](#update-service)
+    * [update-target](#update-target)
+    * [version              ](#version)
+  * [Notes on Deletion of Resources](#notes-on-deletion-of-resources)
+* [DEPLOYMENT WORKFLOW GUIDE](#deployment-workflow-guide)
+  * [How to Use This Matrix](#how-to-use-this-matrix)
+  * [Notes on the Workflow](#notes-on-the-workflow)
+* [CLOUDWATCH LOG GROUPS](#cloudwatch-log-groups)
+  * [Log Group Notes](#log-group-notes)
+* [IAM PERMISSIONS](#iam-permissions)
+  * [Task Execution Role vs. Task Role](#task-execution-role-vs-task-role)
+  * [Task Names](#task-names)
+  * [Single IAM Task Role](#single-iam-task-role)
+  * [Policy Management](#policy-management)
+* [SECURITY GROUPS](#security-groups)
+* [FILESYSTEM SUPPORT](#filesystem-support)
+  * [Field Descriptions](#field-descriptions)
+  * [Additional Notes](#additional-notes)
+  * [Stack-managed EFS](#stack-managed-efs)
+  * [EFS retention and deletion](#efs-retention-and-deletion)
+* [CONFIGURATION](#configuration)
+  * [GETTING STARTED](#getting-started)
+    * [Prerequisites](#prerequisites)
+    * [Step 1: Create a Configuration Stub](#step-1-create-a-configuration-stub)
+    * [Step 2: Plan the Deployment (Dry Run)](#step-2-plan-the-deployment-dry-run)
+    * [Step 3: Apply the Plan](#step-3-apply-the-plan)
+    * [Step 4: Deploy and Start the Service](#step-4-deploy-and-start-the-service)
+    * [Resource Configuration](#resource-configuration)
+  * [VPC AND SUBNET DISCOVERY](#vpc-and-subnet-discovery)
+  * [SUBNET SELECTION](#subnet-selection)
+    * [Task placement and Availability Zones](#task-placement-and-availability-zones)
+  * [REQUIRED SECTIONS](#required-sections)
+  * [FULL SCHEMA OVERVIEW](#full-schema-overview)
+    * [Managed State](#managed-state)
+* [TASK SIZE](#task-size)
+* [ENVIRONMENT VARIABLES](#environment-variables)
+  * [Basic Usage](#basic-usage)
+  * [Security Note](#security-note)
+  * [Injecting Secrets from Secrets Manager](#injecting-secrets-from-secrets-manager)
+  * [Environment Variable Best Practices](#environment-variable-best-practices)
+* [SQS QUEUES](#sqs-queues)
+  * [Basic Queue Configuration](#basic-queue-configuration)
+  * [Customizing IAM Permissions](#customizing-iam-permissions)
+    * [Example](#example)
+  * [Default Queue Attributes](#default-queue-attributes)
+  * [Queue Attribute and DLQ Reconciliation](#queue-attribute-and-dlq-reconciliation)
+  * [Queue Retention and Deletion](#queue-retention-and-deletion)
+  * [IAM Policy Updates for Queues](#iam-policy-updates-for-queues)
+* [SCHEDULED TASKS](#scheduled-tasks)
+  * [Scheduling a Task](#scheduling-a-task)
+  * [Running an Adhoc Task](#running-an-adhoc-task)
+  * [Services vs Tasks](#services-vs-tasks)
+* [S3 BUCKETS](#s3-buckets)
+  * [Basic Bucket Configuration](#basic-bucket-configuration)
+  * [Restricted Bucket Access](#restricted-bucket-access)
+  * [IAM Based Bucket Access Enforcement](#iam-based-bucket-access-enforcement)
+  * [Using Existing Buckets](#using-existing-buckets)
+  * [Bucket Retention and Deletion](#bucket-retention-and-deletion)
+* [HTTP SERVICES](#http-services)
+  * [Overview](#overview)
+  * [Behavior by Task Type](#behavior-by-task-type)
+  * [Architecture](#architecture)
+  * [Example Minimal Configuration](#example-minimal-configuration)
+  * [Application Load Balancer](#application-load-balancer)
+    * [Port and Listener Rules](#port-and-listener-rules)
+    * [Target Health Checks](#target-health-checks)
+  * [ACM Certificate Management](#acm-certificate-management)
+  * [AWS WAF Support](#aws-waf-support)
+    * [Enabling WAF Protection](#enabling-waf-protection)
+    * [Configuring Managed Rules](#configuring-managed-rules)
+      * [Rule Set Keywords](#rule-set-keywords)
+      * [Rule Bundles](#rule-bundles)
+    * [The Bootstrap Process (First Run)](#the-bootstrap-process-first-run)
+    * [Ongoing Management (Subsequent Runs)](#ongoing-management-subsequent-runs)
+    * [Conflict and Drift Management](#conflict-and-drift-management)
+    * [Estimated Cost](#estimated-cost)
+  * [Roadmap for HTTP Services](#roadmap-for-http-services)
+* [AUTOSCALING](#autoscaling)
+  * [Overview](#overview)
+  * [Enabling Autoscaling](#enabling-autoscaling)
+  * [Configuration Parameters](#configuration-parameters)
+  * [Example: Scaling on CPU Utilization](#example-scaling-on-cpu-utilization)
+  * [Example: Scaling on ALB Requests](#example-scaling-on-alb-requests)
+  * [Scheduled Scaling Configuration](#scheduled-scaling-configuration)
+  * [Example: Combined Metric and Scheduled Scaling](#example-combined-metric-and-scheduled-scaling)
+  * [Drift Detection and Management](#drift-detection-and-management)
+    * [The `autoscaling` keyword](#the-autoscaling-keyword)
+* [CURRENT LIMITATIONS](#current-limitations)
+* [TROUBLESHOOTING](#troubleshooting)
+  * [Check the environment first](#check-the-environment-first)
+  * [Warning: task placed in a public subnet](#warning-task-placed-in-a-public-subnet)
+  * [Why does my task fail with a "ResourceInitializationError" message?](#why-does-my-task-fail-with-a-resourceinitializationerror-message)
+  * [My task failed to start and the reason is unclear](#my-task-failed-to-start-and-the-reason-is-unclear)
+  * [My scheduled task never starts](#my-scheduled-task-never-starts)
+  * [My HTTP/HTTPS service is not reachable](#my-httphttps-service-is-not-reachable)
+  * [Why is my task or service still using an old image?](#why-is-my-task-or-service-still-using-an-old-image)
+* [ROADMAP](#roadmap)
+* [FAQ](#faq)
+  * [Can I configure multiple tasks and daemons in the same cluster using a single configuration file?](#can-i-configure-multiple-tasks-and-daemons-in-the-same-cluster-using-a-single-configuration-file)
+  * [Do I need to know (or install) Perl to use this?](#do-i-need-to-know-or-install-perl-to-use-this)
+  * [Can I modify the generated task definition file manually?](#can-i-modify-the-generated-task-definition-file-manually)
+  * [Will App::FargateStack delete resources it doesn't manage?](#will-appfargatestack-delete-resources-it-doesnt-manage)
+  * [How can I contribute?](#how-can-i-contribute)
+* [BACKGROUND](#background)
+* [HOW IT WORKS](#how-it-works)
+  * [Native AWS API Clients](#native-aws-api-clients)
+  * [The YAML File as a State Record](#the-yaml-file-as-a-state-record)
+  * [Intermediate Artifacts](#intermediate-artifacts)
+* [ADDITIONAL RESOURCES](#additional-resources)
+* [SEE ALSO](#see-also)
+* [AUTHOR](#author)
+* [LICENSE](#license)
 
 # NAME
 
 App::FargateStack
-
-    [Back to Table of Contents](#table-of-contents)
 
 # SYNOPSIS
 
@@ -24,10 +199,8 @@ and region.
 
 Review the resulting YAML for additional configuration and resource IDs.
 The checker is advisory; provisioning requires suitable AWS permissions
-and resources incur charges. See [GETTING STARTED](#getting-started) and the examples
+and resources incur charges. See ["GETTING STARTED"](#getting-started) and the examples
 directory for complete deployment walkthroughs.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # DESCRIPTION
 
@@ -54,29 +227,24 @@ and defaults, but gives you escape hatches where needed.
 and Fargate without diving into the deep end of Terraform,
 CloudFormation, or the AWS Console.
 
-## Current Status of App::FargateStack
-
-_This is a work in progress._ Versions prior to B<1.1.0> are considered usable
-but may still contain issues related to edge cases or uncommon configuration
-combinations.
+# VERSION
 
 This documentation corresponds to version 1.1.1.
 
-The release of version B<1.1.0> will mark the first production-ready release.
-Until then, you're encouraged to try it out and provide feedback. Issues or
-feature requests can be submitted via
+# CURRENT STATUS OF `App::FargateStack`
+
+The release of version _1.1.x_ marks the first production-ready release.
+
+Issues or feature requests can be submitted via
 [GitHub](https://github.com/rlauer6/App-FargateStack/issues).
 
 ## Caveats
 
-- The documentation may be incomplete or inaccurate.
-- Features may change, and new ones will be added. See the
-["ROADMAP"](#roadmap) for details.
 - Deploying resources using this framework may result in AWS charges.
 - This software is provided "as is", without warranty of any kind.
 Use at your own risk.
 
-## Features
+# FEATURES
 
 - Minimal configuration: launch a Fargate service with just a task name
 and container image
@@ -98,14 +266,10 @@ internal-only)
 - Convenient CLI: start, stop, update, and tail logs for any service
 - Scheduled and metric based autoscaling
 
-    [Back to Table of Contents](#table-of-contents)
-
 # METHODS AND SUBROUTINES
 
 This class is implemented as a modulino and is not designed for traditional 
 object-oriented use. As such, this section is intentionally omitted.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # USAGE
 
@@ -156,7 +320,7 @@ object-oriented use. As such, this section is intentionally omitted.
 
 Aliases: `create-service` for `deploy-service` and
 `delete-autoscaling-policy` for `delete-scaling-policy`.
-See [COMMAND LIST](#command-list) for detailed descriptions.
+See ["COMMAND LIST"](#command-list) for detailed descriptions.
 
 ## Options
 
@@ -227,8 +391,6 @@ Use `--force` only with an understanding of the individual command.
 It does not universally disable safety checks. See destroy and Notes
 on Deletion of Resources for retention and confirmation behavior.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # OVERVIEW
 
 _NOTE: This is a brief introduction to `App::FargateStack`. To see a 
@@ -263,7 +425,7 @@ before building them
 ## Additional Features
 
 - inject secrets into the container's environment using a simple
-syntax (See ["INJECTING SECRETS FROM SECRETS MANAGER"](#injecting-secrets-from-secrets-manager))
+syntax (See ["Injecting Secrets from Secrets Manager"](#injecting-secrets-from-secrets-manager))
 - detection and re-use of existing resources like EFS files systems, load balancers, buckets and queues
 - automatic IAM role and policy generation based on configured resources
 - define and launch multiple independent Fargate tasks and services under a single stack
@@ -415,8 +577,6 @@ resources associated with the stack.
 This provides a single view of the application, not a continuously
 updated inventory of all AWS resources.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # CLI OPTION DEFAULTS
 
 With history enabled, the CLI reads and writes
@@ -454,8 +614,6 @@ AWS account.
 History is a convenience, not a record of provisioned AWS resources.
 Review the effective profile, region and configuration before
 provisioning or deleting resources.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # COMMAND LIST
 
@@ -569,17 +727,25 @@ for PassRole simulation against ECS tasks and EventBridge:
 
     app-fargatestack --profile sandbox check-permissions FargateExampleRole FargateExampleTaskRole
 
-Without target roles PassRole reports WARN rather than simulating invented
-roles. A denied or incomplete simulation requires review of the actual
-roles and services. Simulation does not guarantee authorization.
+Without target roles PassRole reports WARN rather than simulating
+invented roles. A denied or incomplete simulation requires review of the
+actual roles and services. Simulation does not guarantee authorization.
 
 Checker-specific options:
 
-- `--no-dns` skips Route 53 checks (enabled by default). Use
-  `--route53-profile` or its alias `--dns-profile` for a separate DNS account.
-- `--no-https` skips ACM checks (enabled by default).
-- `--no-check-secrets` skips Secrets Manager network checks (enabled by
-  default). No secret values are read or task-role secret permissions tested.
+- `--no-dns`
+
+    Skip Route 53 checks (enabled by default). Use `--route53-profile`
+    or its alias `--dns-profile` for a separate DNS account.
+
+- `--no-https`
+
+    Skip ACM checks (enabled by default).
+
+- `--no-check-secrets`
+
+    Skip Secrets Manager network checks (enabled by default). The checker
+    does not read any secret values or validate task-role secret permissions.
 
 The result includes PASS, WARN and FAIL rows and a YES, MAYBE or NO
 capability summary for HTTP, HTTPS, scheduled tasks, one-shot tasks and
@@ -587,10 +753,11 @@ daemons. The Reason column names the checks that prevent a YES, and a
 failed check shows the error returned by AWS.
 A skipped required check yields MAYBE rather than YES; an
 explicitly disabled DNS check is excluded from HTTP and HTTPS readiness.
-Regional networking checks are preliminary: they look for candidate VPCs
-and common NAT or endpoint prerequisites within a VPC, not proof that
-individual subnet routes, security groups or endpoint policies permit
-access. A successful list or describe call does not prove write permissions.
+Regional networking checks are preliminary: they look for candidate
+VPCs and common NAT or endpoint prerequisites within a VPC, not proof
+that individual subnet routes, security groups or endpoint policies
+permit access. A successful list or describe call does not prove write
+permissions.
 
 Without a NAT gateway or the common endpoints, the Egress check fails and
 workloads report NO. One-shot tasks report MAYBE if a candidate VPC has an
@@ -605,7 +772,8 @@ Exit codes:
 
 Use the same command via `app-FargateStack-docker` for the Docker CLI
 image. The former checker entry point and Docker checker wrapper remain
-available for compatibility.
+available for compatibility (`--secrets` and `--no-secrets` are accepted
+by the former Perl entry point).
 
 ### create-stack
 
@@ -734,10 +902,14 @@ Use this command to start the service:
     app-fargatestack deploy-service service-name
 
 If the stack has exactly one service, you may omit its name.
-The count defaults to the configured desired_count or 1. To start
+The count defaults to the configured desired\_count or 1. To start
 multiple tasks, include a count argument:
 
     app-fargatestack deploy-service service-name 2
+
+If ECS rejects service creation because it cannot assume the task role,
+the command retries the request for up to 75 seconds of backoff.
+Other errors are reported immediately. See ["run-task"](#run-task).
 
 ### delete-daemon
 
@@ -952,6 +1124,12 @@ A timeout does not stop the running task. An unsuccessful log retrieval
 also returns a nonzero status, preserving a nonzero container exit code.
 Without waiting, a successful launch returns zero.
 
+New IAM roles may take time to become available to ECS. If ECS explicitly
+rejects the launch because it cannot assume a role, the command retries
+after delays of 5, 10, 20 and 40 seconds. If the rejection persists, the
+AWS error is reported; check the role trust policy and iam:PassRole
+permissions. Other launch errors are not retried by this mechanism.
+
 The application records an ECR image digest in the YAML and checks
 it against the configured image tag (default `latest`) or digest
 before launching a task. If they differ,
@@ -1020,7 +1198,7 @@ configuration file.
     start-service service-name [count]
 
 Start a service. `count` is the desired count of tasks. The default
-is the configured desired_count or 1.
+is the configured desired\_count or 1.
 
 If you omit `service-name`, the command will attempt to determine the
 target service by selecting the task of type `daemon`, `http`, or
@@ -1077,19 +1255,17 @@ Outputs the current version of `App::FargateStack`.
 - You will be prompted to confirm the operation before any task is
 deleted.
 - Individual delete commands remove only the selected workload, even if
-  it is the last task in the configuration. Shared resources remain until
-  `destroy`. IAM roles and policies are not rebuilt during deletion;
-  review them separately using `--no-cache plan` if appropriate.
+it is the last task in the configuration. Shared resources remain until
+`destroy`. IAM roles and policies are not rebuilt during deletion;
+review them separately using `--no-cache plan` if appropriate.
 - Task entries remain as configuration skeletons unless `--purge-config`
-  is specified. Stop the workload and disable its schedule, if applicable,
-  before deleting it.
+is specified. Stop the workload and disable its schedule, if applicable,
+before deleting it.
 - `App::FargateStack` does not delete ECR images associated with tasks.
 - ACM certificates are retained by default. External or shared ALBs and
-  certificates still in use are retained. EFS filesystems, buckets and
-  queues are retained by default; see Bucket Retention and Deletion and
-  Queue Retention and Deletion and EFS retention and deletion.
-
-    [Back to Table of Contents](#table-of-contents)
+certificates still in use are retained. EFS filesystems, buckets and
+queues are retained by default; see Bucket Retention and Deletion and
+Queue Retention and Deletion and EFS retention and deletion.
 
 # DEPLOYMENT WORKFLOW GUIDE
 
@@ -1099,7 +1275,7 @@ Start by reviewing the stack configuration. Publish any changed images
 before planning. Use the workflow appropriate to your change:
 
     Change                             Commands (in order)
-    ----------------------------------  -----------------------------------------------
+    ---------------------------------  -----------------------------------------------
     New one-shot task                  plan, apply, run-task
     New daemon or HTTP/HTTPS service   plan, apply, deploy-service
     New scheduled task                 plan, apply
@@ -1137,8 +1313,6 @@ Changes to shared resources or IAM permissions may not require a new
 task definition; plan reports definition changes separately. AWS state
 is not reconciled simply by editing the local YAML.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # CLOUDWATCH LOG GROUPS
 
 Each stack uses a shared CloudWatch log group. By default it is named
@@ -1161,7 +1335,7 @@ Configure the log group at stack level, not inside a task:
 ## Log Group Notes
 
 A new log group defaults to 14 days of retention if not specified.
-An existing group is reused. Set retention_days explicitly to keep
+An existing group is reused. Set retention\_days explicitly to keep
 the desired retention policy: omitting it (or providing zero) for an
 existing group causes apply to remove the retention policy, storing
 logs indefinitely. Omitting it on first creation does not request
@@ -1174,8 +1348,6 @@ can affect logs from other workloads.
 
 Use the logs command to read or follow events for a task. See the
 command reference for its options and time-range syntax.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # IAM PERMISSIONS
 
@@ -1191,13 +1363,13 @@ write logs and retrieve configured secrets at container startup.
 The current execution policy also includes EFS client permissions
 when EFS is configured.
 
-The task role (task_role in YAML) is used by the application inside
+The task role (task\_role in YAML) is used by the application inside
 the container. Its generated policy includes configured S3 and SQS
 resources and permissions for the configured Secrets Manager ARNs.
 Review the generated policies rather than assuming that permissions
 have been verified for every resource and task.
 
-For a scheduled task, events_role is the role that EventBridge assumes
+For a scheduled task, events\_role is the role that EventBridge assumes
 to launch the task and pass the ECS roles.
 
 ## Task Names
@@ -1236,25 +1408,21 @@ every resource. Use a deployment identity with the permissions
 required for your intended operations rather than granting broad
 permissions to application tasks.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # SECURITY GROUPS
 
 The framework creates or reuses a stack security group for task ENIs
-(security_groups.fargate). HTTP and HTTPS tasks receive traffic from
+(security\_groups.fargate). HTTP and HTTPS tasks receive traffic from
 the ALB security group, not directly from an internet-facing client.
 The current ALB-to-task ingress rule uses the default application
 port (80); review ingress when using a non-default container port.
 
-Use security_groups.fargate.group_name to customize the generated
+Use security\_groups.fargate.group\_name to customize the generated
 name, or use a known group ID in an existing configuration. When
 using cached IDs, ensure the group belongs to the selected VPC.
-The ALB group is recorded under security_groups.alb.
+The ALB group is recorded under security\_groups.alb.
 
 EFS requires NFS connectivity between the task and EFS mount targets.
 You can opt in to managing that ingress rule as described below.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # FILESYSTEM SUPPORT
 
@@ -1290,9 +1458,9 @@ Example:
 Ensure that mount targets are reachable from the selected task subnets
 and the relevant filesystem permissions permit the intended access.
 
-With authorize_ingress enabled, App::FargateStack discovers the EFS
+With authorize\_ingress enabled, App::FargateStack discovers the EFS
 mount-target security groups and adds a TCP 2049 ingress rule
-referencing the stack's task security group. If security_groups is
+referencing the stack's task security group. If security\_groups is
 specified, only those groups are authorized and each must be attached
 to a mount target of the filesystem. Authorization fails if no
 mount-target security groups are found. This requires permission to
@@ -1332,8 +1500,8 @@ Purpose performance and Bursting throughput, a dedicated tagged
 security group and one mount target per Availability Zone represented
 by the configured private and public task subnets (preferring private
 subnets). Ingress from the stack task security group is authorized
-automatically. For these managed mounts, the task-level authorize_ingress
-and security_groups settings are unnecessary; use them only for
+automatically. For these managed mounts, the task-level authorize\_ingress
+and security\_groups settings are unnecessary; use them only for
 external filesystems specified by id.
 
 The filesystem is identified by a deterministic creation token and
@@ -1364,9 +1532,6 @@ deletes the filesystem and then attempts to remove the dedicated
 security group. External or unverified resources are not deleted.
 Review the teardown report for any remaining resources.
 
-
-    [Back to Table of Contents](#table-of-contents)
-
 # CONFIGURATION
 
 The `App::FargateStack` framework defines your application stack
@@ -1384,8 +1549,7 @@ inspect the deployment plan, and then apply it.
 ### Prerequisites
 
 - **AWS credentials** - configure a profile or use an IAM role. The AWS CLI
-  is not required for provisioning or image publication.
-
+is not required for provisioning or image publication.
 - Perl >= 5.16.3
 
     _NOTE: If you use `App::FargateStack-docker` you only need
@@ -1400,14 +1564,14 @@ for using the `app-FargateStack-docker` implementation
 - An appropriately configured **AWS account**
 
     You can check your current environment's suitability for building
-    Fargate applications using [check-permissions](#check-permissions).
+    Fargate applications using ["check-permissions"](#check-permissions).
 
         app-fargatestack --profile my-profile check-permissions
         app-FargateStack-docker --region us-east-1 check-permissions
 
     Your profile should allow creation of the resources you wish to
     provision, including the ability to create IAM roles and policies. Grant only
-the permissions required for the intended deployment.
+    the permissions required for the intended deployment.
 
 - A **Route53 Hosted Zone** if you are planning to deploy HTTP or HTTPS
 services.
@@ -1505,14 +1669,14 @@ its own ECS task definition containing a single container.
     Secrets injection           task                   container*
     EFS mount                   task                   container*
 
-* The task definition is task-specific, but generated IAM permissions
+\* The task definition is task-specific, but generated IAM permissions
 and the task security group are shared. A read-only EFS mount does
 not imply a read-only role policy. Separate task definitions cannot
 communicate using localhost simply because they belong to one stack.
 
 ## VPC AND SUBNET DISCOVERY
 
-Provide vpc_id explicitly if you have more than one suitable VPC or
+Provide vpc\_id explicitly if you have more than one suitable VPC or
 want to deploy to a particular VPC. Otherwise, discovery identifies
 VPCs attached to an internet gateway, including both VPCs with an
 available NAT gateway and VPCs without one. If no candidates are found,
@@ -1733,16 +1897,14 @@ and deployment sections of this manual.
 
 During plan and apply the framework adds names, IDs and ARNs of
 discovered or provisioned resources. Examples include account, id,
-last_updated, cluster.arn, role.arn, task_role.arn, events_role.arn,
-log_group.arn, queue.arn, queue.url, dlq.arn, task arn, image_digest,
-target_group_arn, listener rules, EFS ARN and WAF state.
+last\_updated, cluster.arn, role.arn, task\_role.arn, events\_role.arn,
+log\_group.arn, queue.arn, queue.url, dlq.arn, task arn, image\_digest,
+target\_group\_arn, listener rules, EFS ARN and WAF state.
 
 These are managed state, not inputs required for a fresh deployment.
 Do not copy resource IDs or state from another account or region.
 Keep the YAML and generated task definition JSON distinct; edit
 configuration inputs rather than the generated task definition.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # TASK SIZE
 
@@ -1775,8 +1937,6 @@ It is an error to specify a size together with a different cpu and
 memory. Earlier versions saved cpu and memory in the YAML along with
 size. Plan and apply remove them if they match the profile.
 The generated task definition has a single container.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # ENVIRONMENT VARIABLES
 
@@ -1840,8 +2000,6 @@ KMS permissions for your secrets. New tasks are needed to pick up
 changes to injected secret values; this is not a live configuration
 update inside an already running container.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # SQS QUEUES
 
 The framework supports one stack-level SQS queue and an optional
@@ -1852,7 +2010,7 @@ dead-letter queue (DLQ). Both are shared by the stack's task role.
     queue:
       name: my-worker-queue
 
-Include max_receive_count to request a DLQ when creating the main
+Include max\_receive\_count to request a DLQ when creating the main
 queue. The default DLQ name is the main queue name followed by -dlq.
 The optional dlq mapping can override its name and attributes.
 
@@ -1910,7 +2068,7 @@ overridden in the relevant queue or dlq mapping:
     maximum_message_size: 262144
 
 Time values are in seconds and message size is in bytes.
-The max_receive_count key is optional; if present but zero/empty,
+The max\_receive\_count key is optional; if present but zero/empty,
 the default is 5. Do not include that key unless a DLQ is desired.
 Creation defaults are not written back as configured attributes.
 
@@ -1939,7 +2097,7 @@ counts. The comparison ignores differences in JSON key order and
 numeric string representation. Plans use the anticipated ARN for a
 queue not yet created; apply discovers the actual ARN.
 
-Removing max_receive_count stops managing the DLQ and its redrive
+Removing max\_receive\_count stops managing the DLQ and its redrive
 policy; the framework does not detach the policy or delete queues.
 A remaining dlq mapping is inactive for provisioning and generated
 DLQ IAM permissions. Changing the DLQ target does not delete the old
@@ -1955,10 +2113,10 @@ are not atomic; rerun plan if an update fails partway through.
 Queues, including the DLQ, are retained by default. To request deletion
 during full stack teardown:
 
- queue:
-   name: my-worker-queue
-   max_receive_count: 3
-   retain: false
+    queue:
+      name: my-worker-queue
+      max_receive_count: 3
+      retain: false
 
 New queues receive a CreatedBy=App::FargateStack:stack-name tag in the
 create request. Existing queues are never tagged or adopted. Untagged
@@ -1989,8 +2147,6 @@ sqs:GetQueueUrl and sqs:DeleteQueue for optional deletion.
 Generated task-role permissions for configured queue ARNs are
 reconciled during apply. Review the proposed policy with plan and
 ensure it grants the actions required by your worker.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # SCHEDULED TASKS
 
@@ -2059,8 +2215,6 @@ A task of type `task` is run using `run-task` and may run once,
 forever, or periodically - but it will not be automatically restarted
 if it fails.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # S3 BUCKETS
 
 The framework creates or reuses one stack-level bucket. Its access
@@ -2099,12 +2253,12 @@ With readonly enabled, the generated object permissions include
 GetObject but not PutObject. Each path is appended literally to
 the bucket ARN to construct an IAM object resource pattern. Include
 the wildcard as appropriate. With paths omitted, object access defaults
-to the whole bucket. An explicit empty list (paths: []) grants bucket
+to the whole bucket. An explicit empty list (paths: \[\]) grants bucket
 listing only. A null value or a non-list paths value is invalid.
 
 Existing stacks that omitted paths previously received no effective
 object access. Review the proposed IAM policy with plan when upgrading;
-specify paths: [] to preserve list-only access.
+specify paths: \[\] to preserve list-only access.
 
 ListBucket is granted on the bucket itself and is not restricted by
 the paths list. The paths option restricts object operations, not
@@ -2128,9 +2282,9 @@ application actually uses.
 Buckets are retained by default. To request deletion of an empty,
 stack-owned bucket during full teardown:
 
- bucket:
-   name: my-app-bucket
-   retain: false
+    bucket:
+      name: my-app-bucket
+      retain: false
 
 New buckets receive a CreatedBy=App::FargateStack:stack-name tag
 in the create request. Existing buckets are reused without adding
@@ -2159,8 +2313,6 @@ to create a tagged bucket. Optional deletion requires
 s3:GetBucketTagging, s3:ListBucketVersions and s3:DeleteBucket.
 These are provisioning permissions, not application task-role
 permissions. The generated application access policy is unchanged.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # HTTP SERVICES
 
@@ -2439,8 +2591,6 @@ Check https://aws.amazon.com/waf/pricing/ before provisioning.
 
 Path-based routing on ALB listeners is not currently implemented.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # AUTOSCALING
 
 ## Overview
@@ -2587,8 +2737,6 @@ Omitting the value uses 60 for CPU or 500 for requests. The generator
 also supplies the metric capacity and cooldown defaults listed above.
 Review and customize the resulting YAML before provisioning.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # CURRENT LIMITATIONS
 
 App::FargateStack is intended for small, closely related applications
@@ -2601,8 +2749,6 @@ and tasks, rather than as a general-purpose orchestration framework.
 - All workloads in a stack share the ECS execution role and task role. Separate stacks are appropriate for workloads requiring independent permissions.
 - Load balancer routing, WAF rules, health checks and autoscaling expose a limited set of configuration options. Not all settings on reused AWS resources are reconciled in place.
 - Out-of-band changes may require manual reconciliation. The tool is not a continuous infrastructure controller.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # TROUBLESHOOTING
 
@@ -2777,8 +2923,6 @@ before making changes.
 
 Use versioned images where practical.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # ROADMAP
 
 Possible future enhancements include:
@@ -2790,8 +2934,6 @@ Possible future enhancements include:
 
 These are directions for investigation, not promised functionality
 or release dates.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # FAQ
 
@@ -2877,8 +3019,6 @@ The project favors lightweight deployment patterns and small,
 incremental improvements over features that require a full
 orchestration platform.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # BACKGROUND
 
 This framework is the logical evolution of many projects that required
@@ -2899,8 +3039,6 @@ evolved into the framework you see today: `App::FargateStack`.
 In version 1.1.1, native AWS APIs have replaced the AWS CLI wrappers
 for stack operations. The service adapters remain as a boundary between
 the framework and the AWS API.
-
-    [Back to Table of Contents](#table-of-contents)
 
 # HOW IT WORKS
 
@@ -2943,8 +3081,6 @@ The generated `web-acl.json` is a snapshot of the AWS web ACL, not a
 desired-state input file. Manage WAF rules in the YAML. Neither
 generated JSON file is intended for manual editing.
 
-    [Back to Table of Contents](#table-of-contents)
-
 # ADDITIONAL RESOURCES
 
 - Repository
@@ -2968,20 +3104,16 @@ generated JSON file is intended for manual editing.
     - [AWS ECS](https://aws.amazon.com/ecs/)
     - [AWS ECR](https://aws.amazon.com/ecr/)
 
-    [Back to Table of Contents](#table-of-contents)
-
 # SEE ALSO
 
 [Amazon::API](https://metacpan.org/pod/Amazon%3A%3AAPI), [Amazon::S3::Lite](https://metacpan.org/pod/Amazon%3A%3AS3%3A%3ALite), [Amazon::Credentials](https://metacpan.org/pod/Amazon%3A%3ACredentials), [CLI::Simple](https://metacpan.org/pod/CLI%3A%3ASimple)
-
-    [Back to Table of Contents](#table-of-contents)
 
 # AUTHOR
 
 Rob Lauer - rclauer@gmail.com
 
-    [Back to Table of Contents](#table-of-contents)
-
 # LICENSE
 
-This script is released under the same terms as Perl itself.
+This module is free software; you can redistribute it and/or modify it
+under the same terms as Perl itself.  See
+[https://dev.perl.org/licenses/](https://dev.perl.org/licenses/) for more information.

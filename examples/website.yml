@@ -1,0 +1,11 @@
+---
+alb:
+  create: true
+app:
+  name: website
+domain: hello.example.com
+tasks:
+  site:
+    image: rlauer/app-fargatestack-http-test:latest
+    size: tiny
+    type: https

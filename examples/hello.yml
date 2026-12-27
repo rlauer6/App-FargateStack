@@ -1,0 +1,9 @@
+---
+app:
+  name: hello
+tasks:
+  hello:
+    environment:
+      RUN_ONCE: 1
+    image: rlauer/app-fargatestack-helloworld:latest
+    type: task

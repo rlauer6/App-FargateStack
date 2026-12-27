@@ -47,3 +47,8 @@ release-*.status
 test-requires.cpanfile
 test-requires.scan
 smoke-tests/*-run.yml
+background/
+hello/
+http-test/
+nightly/
+nightly2/

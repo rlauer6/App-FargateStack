@@ -1,0 +1,7 @@
+---
+app:
+  name: background
+tasks:
+  worker:
+    image: rlauer/app-fargatestack-helloworld:latest
+    type: daemon

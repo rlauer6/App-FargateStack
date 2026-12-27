@@ -34,8 +34,9 @@ and region.
 
 Review the resulting YAML for additional configuration and resource IDs.
 The checker is advisory; provisioning requires suitable AWS permissions
-and resources incur charges. See L</GETTING STARTED> and the examples
-directory for complete deployment walkthroughs.
+and resources incur charges. See L</GETTING STARTED> and the
+L<App::FargateStack tutorials|https://app-fargatestack.tbcdevelopmentgroup.com/tutorial/index.html>
+for complete deployment walkthroughs.
 
 =head1 DESCRIPTION
 

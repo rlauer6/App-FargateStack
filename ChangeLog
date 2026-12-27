@@ -1,3 +1,37 @@
+Sun Dec 27 09:16:38 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-43]: align examples w/tutorial
+	* README.md: generated
+	* README.md.in: updated from App::FargateStack::Pod
+	* examples/.gitignore: deleted
+	* examples/Dockerfile: deleted
+	* examples/README.md: new
+	* examples/README.md.in: deleted
+	* examples/app-fargatestack-docs.css: deleted
+	* examples/backend.yml: new
+	* examples/background.yml: new
+	* examples/daemon/README.md.in: deleted
+	* examples/daemon/daemon.yml: deleted
+	* examples/examples.mk: deleted
+	* examples/hello.yml: new
+	* examples/http/README.md.in: deleted
+	* examples/http/http.yml: deleted
+	* examples/https/README.md.in: deleted
+	* examples/https/https.yml: deleted
+	* examples/multi-task.yml: renamed
+	* examples/multi-task/README.md.in: deleted
+	* examples/nightly.yml: new
+	* examples/scheduled-task/README.md.in: deleted
+	* examples/scheduled-task/scheduled-task.yml: deleted
+	* examples/task/README.md.in: deleted
+	* examples/task/task.yml: deleted
+	* examples/website.yml: new
+	* lib/App/FargateStack/Pod.pm.in: reference tutorial
+	* project.mk: remove include of examples
+	* release-notes/release-notes-1.1.1.md
+	- check-permissions now shows AWS errors
+	- requires Amazon::API 2.8.3
+
 Sat Dec 26 2026
 	[1.1.1-42]:
 

@@ -1,0 +1,15 @@
+---
+alb:
+  create: true
+app:
+  name: backend
+domain: api.tutorial.internal
+tasks:
+  api:
+    image: traefik/whoami:latest
+    size: tiny
+    type: http
+  client:
+    command: http://api.tutorial.internal/?[1-4]
+    image: curlimages/curl:latest
+    type: task
