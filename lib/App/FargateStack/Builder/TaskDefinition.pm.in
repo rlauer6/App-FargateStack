@@ -414,7 +414,7 @@ sub write_taskdef {
 
   my $taskdef_file = sprintf 'taskdef-%s.json', $task_name;
 
-  $self->compare_task_definition( $task_name, $taskdef, $taskdef_file );
+  $self->compare_task_definition( $task_name, $taskdef );
 
   $self->log_info( 'task: [%s] saving task definition file...[%s]', $task_name, $taskdef_file );
 
@@ -429,9 +429,12 @@ sub write_taskdef {
 }
 
 ########################################################################
+# The definition registered in AWS decides if there is a change. The
+# local taskdef file is only the input for the next registration.
+########################################################################
 sub compare_task_definition {
 ########################################################################
-  my ( $self, $task_name, $taskdef, $taskdef_file ) = @_;
+  my ( $self, $task_name, $taskdef ) = @_;
 
   my $config = $self->get_config;
 
@@ -449,11 +452,7 @@ sub compare_task_definition {
 
   $config->{tasks}->{$task_name}->{arn} = $current_taskdef->{taskDefinitionArn};
 
-  my $status = -s $taskdef_file ? $TRUE : $FALSE;
-
-  if ( !$status ) {
-    $self->log_warn( 'task: [%s] no task definition file [%s]...forces new task definition', $task_name, $taskdef_file );
-  }
+  my $status = $TRUE;
 
   foreach my $k ( keys %{$taskdef} ) {
     next if $k eq 'containerDefinitions';

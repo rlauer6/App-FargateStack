@@ -1,5 +1,18 @@
 Mon Dec 28 06:16:40 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-51]:
+	* release-notes/release-notes-1.1.1.md: updated
+
+	[code]:
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(compare_task_definition)
+	- don't treat a missing taskdef file as a change
+	(write_taskdef): don't pass the file name
+
+	[tests]:
+	* t/taskdef-status.t: new
+	* smoke-tests/smoke-test: --force
+
 	[1.1.1-50]:
 	* smoke-tests/*.yml
 	- keep only the required settings

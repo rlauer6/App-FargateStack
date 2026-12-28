@@ -79,6 +79,8 @@ changed.
   contain colons.
 - A task's `command` can have arguments, written as a string or a list.
   Previously the whole string was used as the name of the program.
+- `plan` and `apply` no longer treat a task definition as changed because
+  its local `taskdef-*.json` file is missing.
 - A custom task `family` is honored when running and stopping tasks,
   creating services and authorizing scheduled tasks.
 - `waf.enabled: false` disables WAF provisioning.
