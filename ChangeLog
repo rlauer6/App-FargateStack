@@ -1,4 +1,13 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
+	[1.1.2-3]:
+
+	[code]:
+	* lib/App/FargateStack/Init.pm.in
+	(_config_error): new
+	(_init_config): use _config_error
+
+	[tests]:
+	* t/config-missing.t: new
 
 	[1.1.2-2]:
 

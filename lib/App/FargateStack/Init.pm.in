@@ -212,7 +212,7 @@ sub _init_config {
 
   my $config_file = $self->get_config_name // $ENV{FARGATE_STACK_CONFIG} // 'fargate-stack.yml';
 
-  croak sprintf "ERROR: %s not found or is unreadable\n", $config_file
+  die $self->_config_error($config_file)
     if !-s $config_file || !-r $config_file;
 
   my $config = LoadFile($config_file);
@@ -222,6 +222,27 @@ sub _init_config {
   $self->set_config($config);
 
   return $config;
+}
+
+########################################################################
+# Say why this file was expected, if it was not named on the command line
+########################################################################
+sub _config_error {
+########################################################################
+  my ( $self, $config_file ) = @_;
+
+  my $error = sprintf "ERROR: configuration file [%s] not found, empty or unreadable\n", $config_file;
+
+  return $error
+    if $self->get_config;
+
+  return $error . "It is the last one used in this directory. Use --config to select another, or reset-history to forget it.\n"
+    if $self->get_config_name;
+
+  return $error . "It is set by FARGATE_STACK_CONFIG. Use --config to select another.\n"
+    if $ENV{FARGATE_STACK_CONFIG};
+
+  return $error . "Use --config to select one, or create-stack to create one.\n";
 }
 
 ########################################################################
