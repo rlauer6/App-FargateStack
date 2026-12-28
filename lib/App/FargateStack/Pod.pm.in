@@ -1668,7 +1668,12 @@ want to deploy to a particular VPC. Otherwise, discovery identifies
 VPCs attached to an internet gateway, including both VPCs with an
 available NAT gateway and VPCs without one. If no candidates are found,
 or multiple candidates are found, discovery fails and requires an
-explicit choice.
+explicit choice. If there are several, it lists them with the kinds of
+subnets that each one has, based on its route tables.
+
+An internet gateway alone is only enough for a one-shot task in a public
+subnet. Services and scheduled tasks need private subnets with a route
+through a NAT gateway, or VPC endpoints.
 
 Selection is not proof of network connectivity. The checker can report
 potential egress via NAT or endpoints but does not validate all routes

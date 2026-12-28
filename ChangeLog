@@ -1,4 +1,17 @@
 Mon Dec 28 06:16:40 2026  Rob Lauer  <rclauer@gmail.com>
+	[1.1.1-46]:
+
+	[code]:
+	* lib/App/EC2.pm.in
+	(new): say which VPC is used and why
+	(_vpc_choices, _vpc_label, _vpc_summary): new
+	* lib/App/FargateStack/Init.pm.in
+	(_check_profile): new
+	(_init_defaults): use it
+	* lib/App/FargateStack/Pod.pm.in: VPC discovery
+
+	[tests]:
+	* t/vpc-selection.t: new
 
 	[1.1.1-45]:
 	* lib/App/FargateStack/Pod.pm.in: Commands => Container Commands

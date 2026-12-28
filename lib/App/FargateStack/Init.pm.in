@@ -354,6 +354,8 @@ sub _init_defaults {
 
   $self->set_profile_source($profile_source);
 
+  $self->_check_profile( $profile, $profile_source );
+
   my %global_options = (
     profile    => $self->get_profile,
     region     => $self->get_region,
@@ -367,6 +369,29 @@ sub _init_defaults {
 
   my $cache = $self->get_cache;
   $self->set_cache( $cache && $last_updated ? '(cached)' : $EMPTY );
+
+  return;
+}
+
+########################################################################
+# Resources are created in this profile's account, so don't use one that
+# may be a surprise without saying so.
+########################################################################
+sub _check_profile {
+########################################################################
+  my ( $self, $profile, $source ) = @_;
+
+  return
+    if $self->get_no_profile;
+
+  if ( $source eq 'default' ) {
+    $self->log_warn( 'init-defaults: no profile was selected, using [%s]. Use --profile or AWS_PROFILE to select one.',
+      $profile );
+  }
+  elsif ( $source eq 'config' && $ENV{AWS_PROFILE} && $ENV{AWS_PROFILE} ne $profile ) {
+    $self->log_warn( 'init-defaults: using profile [%s] from the configuration file, not [%s] from AWS_PROFILE.',
+      $profile, $ENV{AWS_PROFILE} );
+  }
 
   return;
 }

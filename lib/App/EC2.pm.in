@@ -52,17 +52,21 @@ sub new {
 
   if ( !$self->get_vpc_id ) {
     my @eligible_vpcs = $self->find_eligible_vpcs;
-    $self->get_logger->info( sprintf 'eligible VPCS: [%s]', join q{,}, @eligible_vpcs );
 
-    croak 'ERROR: could not find a Fargate-compatible VPC'
+    die "ERROR: could not find a VPC with an internet gateway.\n"
+      . "To use another VPC, add its vpc_id and private subnets to the configuration file.\n"
       if !@eligible_vpcs;
 
-    croak sprintf "ERROR: found more than one Fargate-compatible VPC:\n%s", join "\n  - ", q{}, @eligible_vpcs
+    die $self->_vpc_choices(@eligible_vpcs)
       if @eligible_vpcs > 1;
 
-    $self->get_logger->warn( sprintf 'WARNING: no vpc_id set in config, using compatible VPC: [%s]', $eligible_vpcs[0] );
+    my ($vpc_id) = @eligible_vpcs;
 
-    $self->set_vpc_id( $eligible_vpcs[0] );
+    $self->set_vpc_id($vpc_id);
+
+    $self->get_logger->warn(
+      sprintf 'init-ec2: using VPC %s, the only one with an internet gateway: %s. Set vpc_id to use another one.',
+      $self->_vpc_label($vpc_id), $self->_vpc_summary($vpc_id) );
   }
 
   my $subnets = $self->get_subnets;
@@ -116,6 +120,70 @@ sub find_eligible_vpcs {
   }
 
   return uniq @vpcs_with_natgw, @vpcs_with_igw;
+}
+
+########################################################################
+# An internet gateway doesn't mean that a task can use it. That depends on
+# the routes, so say what the subnets of each VPC are good for.
+########################################################################
+sub _vpc_choices {
+########################################################################
+  my ( $self, @vpc_ids ) = @_;
+
+  my %summary = map { $_ => $self->_vpc_summary($_) } @vpc_ids;
+
+  # the most capable first, because it's the example
+  my @sorted = sort { $summary{$a} !~ /^private/xsm <=> $summary{$b} !~ /^private/xsm || $a cmp $b } @vpc_ids;
+
+  my $list = join q{}, map { sprintf "  %s\n    %s\n", $self->_vpc_label($_), $summary{$_} } @sorted;
+
+  return sprintf <<'END_OF_MESSAGE', $list, $sorted[0];
+ERROR: found more than one VPC with an internet gateway:
+
+%s
+Add the one to use to the configuration file and run the command again.
+For example:
+
+  vpc_id: %s
+END_OF_MESSAGE
+}
+
+########################################################################
+sub _vpc_label {
+########################################################################
+  my ( $self, $vpc_id ) = @_;
+
+  # only for display, so it doesn't matter if it isn't allowed
+  my $vpcs = eval { return $self->describe_vpcs('Vpcs'); };
+
+  my ($vpc)  = grep { ( $_->{VpcId} // q{} ) eq $vpc_id } @{ $vpcs // [] };
+  my ($name) = map  { $_->{Value} } grep { ( $_->{Key} // q{} ) eq 'Name' } @{ ( $vpc // {} )->{Tags} // [] };
+
+  my @details = grep { defined && length } $name, $vpc && $vpc->{IsDefault} ? 'default VPC' : undef;
+
+  return sprintf '[%s]%s', $vpc_id, @details ? sprintf ' (%s)', join q{, }, @details : q{};
+}
+
+########################################################################
+sub _vpc_summary {
+########################################################################
+  my ( $self, $vpc_id ) = @_;
+
+  my $subnets = eval { return $self->categorize_subnets($vpc_id); };
+
+  return 'could not check its subnets'
+    if !$subnets;
+
+  my %count = map { $_ => scalar @{ $subnets->{$_} // [] } } qw(private public);
+
+  return sprintf 'private subnets with a NAT gateway: %d, public subnets: %d', @count{qw(private public)}
+    if $count{private};
+
+  return sprintf 'public subnets: %d, no private subnets with a NAT gateway - one-shot tasks only, unless it has VPC endpoints',
+    $count{public}
+    if $count{public};
+
+  return 'no subnets with a route to the internet';
 }
 
 ########################################################################
