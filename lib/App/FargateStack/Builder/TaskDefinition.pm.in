@@ -11,8 +11,9 @@ use Data::Dumper;
 use English qw(-no_match_vars);
 use File::Basename qw(basename fileparse);
 use Data::Compare;
-use List::Util qw(uniq);
+use List::Util qw(any uniq);
 use JSON;
+use Text::ParseWords qw(shellwords);
 
 use Role::Tiny;
 
@@ -329,6 +330,8 @@ sub create_taskdef_files {
     # we actually create the roles. The role ARN is determistic...so
     # why not?
 
+    my $command = task_command( $self, $task_name );
+
     my $taskdef = {
       executionRoleArn     => $self->create_role_arn($role_name),
       taskRoleArn          => $self->create_role_arn($task_role_name),
@@ -347,7 +350,7 @@ sub create_taskdef_files {
           portMappings => $portMapping // [],
           essential    => JSON::true,
           name         => $task->{name},
-          $task->{command} ? ( command => [ $task->{command} ] ) : (),
+          $command ? ( command => $command ) : (),
           image       => $image,
           mountPoints => $mount_points // [],
         }
@@ -369,6 +372,37 @@ sub create_taskdef_files {
   $self->set_secrets( \@resolved_secrets );
 
   return $TRUE;
+}
+
+########################################################################
+# ECS takes a list of arguments. A string is split into one, following a
+# shell's rules for quotes, but no shell runs. A list is used as it is.
+########################################################################
+sub task_command {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my $command = $self->get_config->{tasks}->{$task_name}->{command};
+
+  return
+    if !defined $command || $command eq q{};
+
+  my @args = choose {
+    return shellwords($command)
+      if !ref $command;
+
+    return @{$command}
+      if ref $command eq 'ARRAY';
+
+    return;
+  };
+
+  # shellwords returns nothing if a quote is not closed
+  log_die( $self, 'ERROR: invalid command for task [%s]: use a string with matching quotes or a list of strings', $task_name )
+    if !@args || any { !defined || ref } @args;
+
+  # ECS rejects numbers
+  return [ map {"$_"} @args ];
 }
 
 ########################################################################

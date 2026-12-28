@@ -1,3 +1,16 @@
+Mon Dec 28 06:16:40 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-44]:
+
+	[code]:
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(task_command): new
+	(create_taskdef_files): use it
+	* lib/App/FargateStack/Pod.pm.in: Commands
+
+	[tests]:
+	* t/task-command.t: new
+
 Sun Dec 27 09:16:38 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-43]: align examples w/tutorial

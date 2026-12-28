@@ -1943,9 +1943,33 @@ should be quoted strings, including numbers and boolean-like values:
        DEBUG_MODE: "0"
 
 Values are passed literally to the container; shell substitutions
-are not performed. The optional command is passed as a single
-element of the container command array, not parsed as shell source.
-Use an image entrypoint or wrapper script for more complex commands.
+are not performed.
+
+=head2 Commands
+
+C<command> replaces the image's default command. It can have arguments,
+and quotes work the way they do in a shell:
+
+ command: /usr/local/bin/report.pl --days 7 --title "Daily Report"
+
+You can also use a list, which is passed to the container exactly as it
+is:
+
+ command:
+   - /usr/local/bin/report.pl
+   - --days
+   - 7
+   - --title
+   - Daily Report
+
+No shell runs your command, so pipes, redirection and variables do not
+work. If you need them, run a shell:
+
+ command: [/bin/sh, -c, 'extract.pl | report.pl > /mnt/reports/daily.txt']
+
+If the image has an C<ENTRYPOINT>, the command is passed to it as
+arguments. If that entrypoint is C<sh -c>, which expects one argument, use a
+list with one item.
 
 =head2 Security Note
 
