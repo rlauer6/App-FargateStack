@@ -1673,8 +1673,11 @@ sub cmd_check_vpcs {
         nat_subnets       => $_->{nat},
         endpoint_subnets  => $_->{private},
         public_subnets    => $_->{public},
+        isolated_subnets  => $_->{isolated},
+        endpoints         => $_->{endpoints},
         missing_endpoints => $_->{missing_endpoints},
         can_run           => [ $ec2->vpc_workloads($_) ],
+        to_run_more       => scalar $ec2->vpc_next_step($_),
       }
     } @vpcs;
 
@@ -1683,53 +1686,69 @@ sub cmd_check_vpcs {
     return $SUCCESS;
   }
 
-  my @data = map {
-    { 'VPC'           => $_->{vpc_id},
-      'Name'          => $_->{name},
-      'Private (NAT)' => scalar @{ $_->{nat} },
-      'Public'        => scalar @{ $_->{public} },
-      'Endpoints'     => _endpoint_summary( $_->{missing_endpoints} ),
-      'Can run'       => _workload_summary( $_, $ec2->vpc_workloads($_) ),
-    }
-  } @vpcs;
+  my @data;
 
-  print {*STDOUT} easy_table(
+  foreach my $vpc (@vpcs) {
+    my @private = App::EC2::VPC::private_subnets($vpc);
+
+    push @data,
+      { 'VPC'              => $vpc->{vpc_id},
+        'Name'             => $vpc->{name},
+        'Private'          => @private ? sprintf '%d (%s)', scalar @private, @{ $vpc->{nat} } ? 'NAT' : 'endpoints' : '0',
+        'Public'           => scalar @{ $vpc->{public} },
+        'Can run'          => _workload_summary( $vpc, $ec2->vpc_workloads($vpc) ),
+        'To run more, add' => $ec2->vpc_next_step($vpc) // q{},
+      };
+  }
+
+  my @columns = ( 'VPC', 'Name', 'Private', 'Public', 'Can run', 'To run more, add' );
+
+  my $table = easy_table(
     table_options => {
       headingText => join q{, },
       'VPCs in ' . $self->get_region, $self->get_no_profile ? () : 'profile ' . $self->get_profile
     },
     data    => \@data,
-    columns => [ 'VPC', 'Name', 'Private (NAT)', 'Public', 'Endpoints', 'Can run' ],
+    columns => \@columns,
   );
 
-  print {*STDOUT} <<'END_OF_TEXT';
+  $table->alignCol( 'Private', 'left' );
 
-Private (NAT)  subnets with a route to a NAT gateway
-Public         subnets with a route to an internet gateway
-Endpoints      ecr.api, ecr.dkr, logs and s3, which can replace a NAT gateway
-               if your images are in ECR
-END_OF_TEXT
+  print {*STDOUT} $table, _check_vpcs_notes( map { join q{ }, @{$_}{@columns} } @data );
 
   return $SUCCESS;
 }
 
 ########################################################################
-sub _endpoint_summary {
+# Only the notes that the table needs
 ########################################################################
-  my ($missing) = @_;
+sub _check_vpcs_notes {
+########################################################################
+  my (@rows) = @_;
 
-  return 'unknown'
-    if !$missing;
+  my $notes = <<'END_OF_TEXT';
 
-  return 'all'
-    if !@{$missing};
+Private  subnets that can reach AWS through a NAT gateway or endpoints
+Public   subnets with a route to an internet gateway
+END_OF_TEXT
 
-  no warnings 'once'; ## no critic
+  if ( any {/endpoints?\b/xsm} @rows ) {
+    $notes .= <<'END_OF_TEXT';
 
-  return 'none'
-    if @{$missing} == @App::EC2::VPC::ENDPOINTS;
+Endpoints can replace a NAT gateway if your images are in ECR. The ones that
+are needed are ecr.api, ecr.dkr, logs and s3.
+END_OF_TEXT
+  }
 
-  return 'missing ' . join q{, }, @{$missing};
+  if ( any {/[*]/xsm} @rows ) {
+    $notes .= <<'END_OF_TEXT';
+
+* AWS allows services and scheduled tasks in public subnets, but
+  App::FargateStack runs them only in private subnets.
+END_OF_TEXT
+  }
+
+  return $notes;
 }
 
 ########################################################################
@@ -1737,21 +1756,24 @@ sub _workload_summary {
 ########################################################################
   my ( $vpc, @workloads ) = @_;
 
-  no warnings 'once'; ## no critic
+  no warnings 'once';  ## no critic
 
   my @all = @App::EC2::VPC::WORKLOADS;
 
   return 'none'
     if !@workloads;
 
-  my $summary = @workloads == @all ? 'all' : join q{, }, @workloads;
+  return 'all'
+    if @workloads == @all;
 
-  # Without a NAT gateway only ECR can be reached
-  if ( !@{ $vpc->{nat} } && @{ $vpc->{private} } ) {
-    $summary .= ' (ECR images only)';
-  }
+  # Only here is it our rule, not one of AWS's, that sets the limit
+  return join( q{, }, @workloads ) . q{ *}
+    if !App::EC2::VPC::private_subnets($vpc);
 
-  return $summary;
+  my %can_run = map { $_ => 1 } @workloads;
+  my @cannot  = grep { !$can_run{$_} } @all;
+
+  return @cannot == 1 ? "all but $cannot[0]" : join q{, }, @workloads;
 }
 
 ########################################################################

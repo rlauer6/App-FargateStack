@@ -77,7 +77,17 @@ my ( %vpcs, %fail, @log );
       }
       elsif ( $operation eq 'DescribeVpcEndpoints' ) {
         push @result,
-          map { { VpcId => $id, ServiceName => "com.amazonaws.us-east-1.$_", State => 'available', RouteTableIds => $_ eq 's3' ? ["$id-vpce"] : [] } }
+          map {
+          my ( $service, $dns ) = split /:/xsm;
+
+          { VpcId       => $id,
+            ServiceName => "com.amazonaws.us-east-1.$service",
+            State       => 'available',
+            $service eq 's3'
+            ? ( VpcEndpointType => 'Gateway',   RouteTableIds     => ["$id-vpce"] )
+            : ( VpcEndpointType => 'Interface', PrivateDnsEnabled => $dns ? 'false' : 'true' ),
+          }
+          }
           @{ $vpc->{endpoints} // [] };
       }
       else {
@@ -98,6 +108,8 @@ my %samples = (
   'vpc-4' => { name => 'backend', subnets => [qw(vpce:a vpce:b)], endpoints => \@ALL },
   'vpc-5' => { name => 'old',     subnets => [qw(vpce:a)], endpoints => [qw(ecr.api ecr.dkr s3)] },
   'vpc-6' => { name => 'broken',  subnets => [qw(dead:a none:b)], endpoints => \@ALL },
+  'vpc-8' => { name => 'no dns',   subnets => [qw(vpce:a)], endpoints => [qw(ecr.api ecr.dkr:off logs s3)] },
+  'vpc-9' => { name => 'free',     subnets => [qw(vpce:a)], endpoints => ['s3'] },
   'vpc-7' => { name => 'apart',   subnets => [qw(igw:a igw:b nat:c nat:d)] },
 );
 
@@ -127,6 +139,8 @@ subtest 'what each VPC can run' => sub {
       'vpc-5' => q{},
       'vpc-6' => q{},
       'vpc-7' => 'one-shot scheduled daemon http',
+      'vpc-8' => q{},
+      'vpc-9' => q{},
     },
     'by route, endpoint and zone';
 
@@ -259,17 +273,37 @@ subtest 'check-vpcs' => sub {
   my %row = map { ( split /\s*[|]\s*/xsm )[1] => $_ } grep {/vpc-/xsm} split /\n/xsm, $text;
 
   like $text, qr/VPCs\sin\sus-east-1,\sprofile\ssandbox/xsm, 'where it looked';
-  like $row{'vpc-1'}, qr/sandbox\s*[|]\s*2\s*[|]\s*2\s*[|]\s*none\s*[|]\s*all\s*[|]/xsm,                      'all';
-  like $row{'vpc-2'}, qr/[(]AWS\sdefault[)]\s*[|]\s*0\s*[|]\s*3\s*[|]\s*none\s*[|]\s*one-shot\s*[|]/xsm,     'one-shot';
-  like $row{'vpc-3'}, qr/one-shot,\sscheduled,\sdaemon\s*[|]/xsm,                                          'a list';
-  like $row{'vpc-4'}, qr/[|]\s*all\s*[|]\s*one-shot,\sscheduled,\sdaemon,\shttp\s[(]ECR\simages\sonly[)]/xsm, 'endpoints';
-  like $row{'vpc-5'}, qr/missing\slogs\s*[|]\s*none\s*[|]/xsm,                                             'what is missing';
+  my %cells = map { my @c = split /\s*[|]\s*/xsm; ( $c[1] => [ @c[ 3 .. 6 ] ] ) } values %row;
+
+  is_deeply \%cells,
+    { 'vpc-1' => [ '2 (NAT)', 2, 'all', undef ],
+      'vpc-2' => [ 0, 3, 'one-shot *', 'private subnets, with a NAT gateway or endpoints' ],
+      'vpc-3' => [ '1 (NAT)', 1, 'one-shot, scheduled, daemon', 'subnets in a second zone' ],
+      'vpc-4' => [ '2 (endpoints)', 0, 'all but https', 'public subnets in two zones' ],
+      'vpc-5' => [ 0, 0, 'none', 'endpoint: logs' ],
+      'vpc-6' => [ 0, 0, 'none', 's3 endpoint for the route table of the private subnets' ],
+      'vpc-7' => [ '2 (NAT)', 2, 'all but https', q{private subnets in the public subnets' zones} ],
+      'vpc-8' => [ 0, 0, 'none', 'private DNS for endpoint: ecr.dkr' ],
+      'vpc-9' => [ 0, 0, 'none', 'NAT gateway or endpoints' ],
+    },
+    'what it has, what it can run and what to add';
+
+  like $text, qr/^[*]\sAWS\sallows/xsm, 'our rule';
 
   note $text;
 
   my $json = decode_json( $run->('json') );
   is_deeply $json->[4]->{missing_endpoints}, ['logs'], 'JSON';
   is_deeply $json->[0]->{can_run}, [qw(one-shot scheduled daemon http https)], 'JSON workloads';
+  is $json->[0]->{to_run_more}, undef, 'nothing to add';
+
+  %vpcs = %samples{'vpc-1'};
+  $text = $run->('text');
+  unlike $text, qr/[*]|ECR/xsm, 'only the notes that are needed';
+
+  %vpcs = %samples{'vpc-9'};
+  local $fail{DescribeVpcEndpoints} = 1;
+  like $run->('text'), qr/endpoints\snot\schecked/xsm, 'not allowed to look';
 };
 
 subtest 'profile' => sub {

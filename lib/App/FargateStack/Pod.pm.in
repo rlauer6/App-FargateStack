@@ -740,21 +740,39 @@ nothing is changed.
 
  app-fargatestack --profile sandbox --region us-east-1 check-vpcs
 
- | VPC          | Name          | Private (NAT) | Public | Endpoints    | Can run                     |
- | vpc-11111111 | sandbox       |             4 |      4 | none         | all                         |
- | vpc-22222222 | (AWS default) |             0 |      3 | none         | one-shot                    |
- | vpc-33333333 | small         |             1 |      1 | none         | one-shot, scheduled, daemon |
- | vpc-44444444 | old           |             0 |      0 | missing logs | none                        |
+ | VPC          | Name          | Private | Public | Can run                     | To run more, add         |
+ | vpc-11111111 | sandbox       | 4 (NAT) |      4 | all                         |                          |
+ | vpc-22222222 | (AWS default) | 0       |      3 | one-shot *                  | private subnets, with... |
+ | vpc-33333333 | small         | 1 (NAT) |      1 | one-shot, scheduled, daemon | subnets in a second zone |
+ | vpc-44444444 | old           | 0       |      0 | none                        | endpoint: logs           |
 
-C<Private (NAT)> and C<Public> are the number of subnets that are routed to a
-NAT gateway or an internet gateway. A gateway that no subnet is routed to
-does not count. C<Endpoints> are C<ecr.api>, C<ecr.dkr>, C<logs> and C<s3>.
-A VPC that has all of them does not need a NAT gateway, but its tasks can
-only use images in ECR.
+The subnets are counted by where they are routed. A gateway that no subnet is
+routed to does not count, and neither does an interface endpoint without
+private DNS. The last column is the next step, not everything that could be
+added. Use C<--output json> for the details, including subnet IDs and
+endpoints.
 
-The rules for C<http> and C<https> are those for a new load balancer. See
-L</SUBNET SELECTION>. Use C<--output json> for the details, including subnet
-IDs.
+Most of the rules come from AWS:
+
+=over 4
+
+=item * A task must be able to reach its image registry and CloudWatch Logs.
+
+=item * Endpoints for C<ecr.api>, C<ecr.dkr>, C<logs> and C<s3> can replace a
+NAT gateway, but they reach only images in ECR.
+
+=item * A new load balancer needs subnets in two Availability Zones.
+
+=item * A public load balancer needs public subnets.
+
+=back
+
+One is a choice made by App::FargateStack: services and scheduled tasks run
+only in private subnets, without a public IP address. AWS allows them in public
+subnets. A C<*> marks a VPC that could run more if it were not for that rule.
+
+The security groups of the endpoints are not checked. They must allow port 443
+from your tasks.
 
 C<plan> uses the same rules to select a VPC for a new stack.
 

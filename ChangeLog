@@ -1,5 +1,22 @@
 Mon Dec 28 06:16:40 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-48]:
+
+	[code]:
+	* lib/App/EC2/VPC.pm.in
+	(vpc_next_step, _private_next_step): new
+	(_missing_endpoints): removed
+	(_endpoints): check private DNS
+	(inventory_vpcs): isolated subnets, endpoints
+	* lib/App/FargateStack.pm.in
+	(cmd_check_vpcs): new columns
+	(_check_vpcs_notes): new
+	(_endpoint_summary): removed
+	* lib/App/FargateStack/Pod.pm.in: check-vpcs
+
+	[tests]:
+	* t/vpc-selection.t: likewise
+
 	[1.1.1-47]:
 	* release-notes/release-notes-1.1.1.md: likewise
 
