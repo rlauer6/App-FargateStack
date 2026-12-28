@@ -65,7 +65,8 @@ log=${smoke_test%.yml}.log
 run() {
     echo ">>> $*" | tee -a "$log" || return 125
     local -a result
-    if app-fargatestack --force --no-color -c "$smoke_test" "$@" 2>&1 | tee -a "$log"; then
+    # answer the prompt here, because --force also turns off safety checks
+    if app-fargatestack --no-color -c "$smoke_test" "$@" 2>&1 <<< y | tee -a "$log"; then
         return 0
     else
         result=("${PIPESTATUS[@]}")

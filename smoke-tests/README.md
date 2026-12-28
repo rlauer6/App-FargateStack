@@ -62,8 +62,8 @@ To include teardown, which also removes the copy:
 ./smoke-test lps-smoke-https.yml --destroy
 ```
 
-Answer the normal `app-fargatestack destroy` confirmation prompts when
-requested.
+`smoke-test` answers yes to the confirmation prompts. It does not use
+`--force`, which would also turn off checks that should fail a test.
 
 Run all tests, including teardown, stopping on the first failure:
 

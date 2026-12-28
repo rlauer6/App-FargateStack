@@ -200,7 +200,10 @@ sub confirm {
 ########################################################################
   my ( $prompt, @args ) = @_;
 
-  print sprintf "$prompt [y/n] ", @args;
+  print {*STDOUT} sprintf "$prompt [y/n] ", @args;
+
+  # when output goes to a pipe, the prompt would not be seen until it is answered
+  STDOUT->flush;
 
   chomp( my $answer = <STDIN> );
 

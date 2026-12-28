@@ -1,5 +1,17 @@
 Mon Dec 28 06:16:40 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-52]:
+	* smoke-tests/smoke-test
+	- answer the prompt instead of using --force
+	* smoke-tests/README.md: updated
+
+	[code]:
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(confirm): flush the prompt
+
+	[tests]:
+	* t/confirm.t: new
+
 	[1.1.1-51]:
 	* release-notes/release-notes-1.1.1.md: updated
 
