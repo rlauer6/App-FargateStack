@@ -1690,14 +1690,16 @@ sub cmd_check_vpcs {
 
   foreach my $vpc (@vpcs) {
     my @private = App::EC2::VPC::private_subnets($vpc);
+    my $route   = @{ $vpc->{nat} } ? q{ (NAT)} : q{ (endpoints)};
 
     push @data,
-      { 'VPC'              => $vpc->{vpc_id},
-        'Name'             => $vpc->{name},
-        'Private'          => @private ? sprintf '%d (%s)', scalar @private, @{ $vpc->{nat} } ? 'NAT' : 'endpoints' : '0',
-        'Public'           => scalar @{ $vpc->{public} },
-        'Can run'          => _workload_summary( $vpc, $ec2->vpc_workloads($vpc) ),
-        'To run more, add' => $ec2->vpc_next_step($vpc) // q{},
+      {
+      'VPC'              => $vpc->{vpc_id},
+      'Name'             => $vpc->{name},
+      'Private'          => @private . ( @private ? $route : q{} ),
+      'Public'           => scalar @{ $vpc->{public} },
+      'Can run'          => _workload_summary( $vpc, $ec2->vpc_workloads($vpc) ),
+      'To run more, add' => $ec2->vpc_next_step($vpc) // q{},
       };
   }
 
@@ -1756,7 +1758,7 @@ sub _workload_summary {
 ########################################################################
   my ( $vpc, @workloads ) = @_;
 
-  no warnings 'once';  ## no critic
+  no warnings 'once'; ## no critic
 
   my @all = @App::EC2::VPC::WORKLOADS;
 
@@ -1770,7 +1772,7 @@ sub _workload_summary {
   return join( q{, }, @workloads ) . q{ *}
     if !App::EC2::VPC::private_subnets($vpc);
 
-  my %can_run = map { $_ => 1 } @workloads;
+  my %can_run = map  { $_ => 1 } @workloads;
   my @cannot  = grep { !$can_run{$_} } @all;
 
   return @cannot == 1 ? "all but $cannot[0]" : join q{, }, @workloads;

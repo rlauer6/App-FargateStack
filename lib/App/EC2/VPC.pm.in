@@ -60,7 +60,7 @@ sub inventory_vpcs {
     my %ready = map { $_->{service} => 1 } grep { !$_->{dns_off} } @found;
 
     $entry{endpoints}         = $endpoints ? [ sort { $a cmp $b } uniq map { $_->{service} } @found ] : undef;
-    $entry{missing_endpoints} = $endpoints ? [ grep { !$ready{$_} } @ENDPOINTS ]                    : undef;
+    $entry{missing_endpoints} = $endpoints ? [ grep { !$ready{$_} } @ENDPOINTS ]                      : undef;
 
     my $has_endpoints = $endpoints && !@{ $entry{missing_endpoints} };
 
@@ -148,13 +148,13 @@ sub _endpoints {
 
     my $is_interface = ( $endpoint->{VpcEndpointType} // q{} ) eq 'Interface';
 
-    push @found,
-      { service      => $endpoint->{ServiceName} =~ s/\A.*?[.][[:lower:]]+-[[:lower:]-]+-\d+[.]//xsmr,
-        is_interface => $is_interface,
-        route_tables => $endpoint->{RouteTableIds} // [],
-        # without private DNS, a task still looks for the public address
-        dns_off      => $is_interface && ( $endpoint->{PrivateDnsEnabled} // 1 ) =~ /\A(?:0|false|)\z/xsmi ? 1 : 0,
-      };
+    push @found, {
+      service      => $endpoint->{ServiceName} =~ s/\A.*?[.][[:lower:]]+-[[:lower:]-]+-\d+[.]//xsmr,
+      is_interface => $is_interface,
+      route_tables => $endpoint->{RouteTableIds} // [],
+      # without private DNS, a task still looks for the public address
+      dns_off => $is_interface && ( $endpoint->{PrivateDnsEnabled} // 1 ) =~ /\A(?:0|false|)\z/xsmi ? 1 : 0,
+    };
   }
 
   return @found;
@@ -171,7 +171,9 @@ sub vpc_workloads {
   my @private = private_subnets( $vpc, %options );
   my @public  = @{ $vpc->{public} };
 
-  my $zones = sub { return scalar uniq map { $vpc->{zones}->{$_} } @_; };
+  my $zones = sub {
+    return scalar uniq map { $vpc->{zones}->{$_} } @_;
+  };
 
   my %private_zones = map { $vpc->{zones}->{$_} => 1 } @private;
 
@@ -247,7 +249,7 @@ sub _private_next_step {
   my @absent  = grep { !$exists{$_} } @{$missing};
 
   return join '; ',
-    @absent  ? sprintf( 'endpoint%s: %s', @absent > 1 ? 's' : q{}, join q{, }, @absent ) : (),
+    @absent ? sprintf( 'endpoint%s: %s', @absent > 1 ? 's' : q{}, join q{, }, @absent ) : (),
     @dns_off ? 'private DNS for endpoint' . ( @dns_off > 1 ? 's' : q{} ) . ': ' . join( q{, }, @dns_off ) : ();
 }
 
@@ -342,7 +344,7 @@ sub _check_vpcs_command {
 
   return join q{ }, 'app-fargatestack',
     $self->get_no_profile ? '--no-profile' : $self->get_profile ? ( '--profile', $self->get_profile ) : (),
-    $self->get_region     ? ( '--region', $self->get_region ) : (),
+    $self->get_region ? ( '--region', $self->get_region ) : (),
     'check-vpcs';
 }
 

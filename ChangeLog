@@ -1,5 +1,18 @@
 Mon Dec 28 06:16:40 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-49]:
+	* README.md: generated
+	* project.mk
+	- remove unneeded pattern rules
+	- add recipe for README.md.in
+	* README.md.in: new
+	* lib/App/EC2.pm.in: perltidy
+	* lib/App/EC2/VPC.pm.in: perltidy
+	* lib/App/FargateStack/Init.pm.in: perltidy
+	* lib/App/FargateStack.pm.in: perltidy
+	(cmd_check_vpcs)
+	- set the NAT/endpoints label before building the row
+
 	[1.1.1-48]:
 
 	[code]:

@@ -32,6 +32,7 @@
     * [delete-scheduled-action](#delete-scheduled-action)
     * [apply](#apply)
     * [check-permissions](#check-permissions)
+    * [check-vpcs](#check-vpcs)
     * [create-stack](#create-stack)
       * [Service clause grammar](#service-clause-grammar)
       * [Output](#output)
@@ -101,6 +102,7 @@
 * [TASK SIZE](#task-size)
 * [ENVIRONMENT VARIABLES](#environment-variables)
   * [Basic Usage](#basic-usage)
+  * [Container Commands](#container-commands)
   * [Security Note](#security-note)
   * [Injecting Secrets from Secrets Manager](#injecting-secrets-from-secrets-manager)
   * [Environment Variable Best Practices](#environment-variable-best-practices)
@@ -199,8 +201,9 @@ and region.
 
 Review the resulting YAML for additional configuration and resource IDs.
 The checker is advisory; provisioning requires suitable AWS permissions
-and resources incur charges. See ["GETTING STARTED"](#getting-started) and the examples
-directory for complete deployment walkthroughs.
+and resources incur charges. See ["GETTING STARTED"](#getting-started) and the
+[App::FargateStack tutorials](https://app-fargatestack.tbcdevelopmentgroup.com/tutorial/index.html)
+for complete deployment walkthroughs.
 
 # DESCRIPTION
 
@@ -283,6 +286,7 @@ object-oriented use. As such, this section is intentionally omitted.
     add-scheduled-action     [task] name start end days ...           configure scheduled scaling
     apply                                                             provision resources
     check-permissions        [role-name ...]                          check environment and permissions
+    check-vpcs                                                        show what each VPC can run
     create-stack             app-name service-clauses...              generate starter YAML
     delete-daemon            task-name                                delete daemon resources
     delete-http-service      task-name                                delete web workload resources
@@ -774,6 +778,45 @@ Use the same command via `app-FargateStack-docker` for the Docker CLI
 image. The former checker entry point and Docker checker wrapper remain
 available for compatibility (`--secrets` and `--no-secrets` are accepted
 by the former Perl entry point).
+
+### check-vpcs
+
+    check-vpcs
+
+Show every VPC in the region and the kinds of tasks and services that a new
+stack could run in it. No stack configuration is read or required, and
+nothing is changed.
+
+    app-fargatestack --profile sandbox --region us-east-1 check-vpcs
+
+    | VPC          | Name          | Private | Public | Can run                     | To run more, add         |
+    | vpc-11111111 | sandbox       | 4 (NAT) |      4 | all                         |                          |
+    | vpc-22222222 | (AWS default) | 0       |      3 | one-shot *                  | private subnets, with... |
+    | vpc-33333333 | small         | 1 (NAT) |      1 | one-shot, scheduled, daemon | subnets in a second zone |
+    | vpc-44444444 | old           | 0       |      0 | none                        | endpoint: logs           |
+
+The subnets are counted by where they are routed. A gateway that no subnet is
+routed to does not count, and neither does an interface endpoint without
+private DNS. The last column is the next step, not everything that could be
+added. Use `--output json` for the details, including subnet IDs and
+endpoints.
+
+Most of the rules come from AWS:
+
+- A task must be able to reach its image registry and CloudWatch Logs.
+- Endpoints for `ecr.api`, `ecr.dkr`, `logs` and `s3` can replace a
+NAT gateway, but they reach only images in ECR.
+- A new load balancer needs subnets in two Availability Zones.
+- A public load balancer needs public subnets.
+
+One is a choice made by App::FargateStack: services and scheduled tasks run
+only in private subnets, without a public IP address. AWS allows them in public
+subnets. A `*` marks a VPC that could run more if it were not for that rule.
+
+The security groups of the endpoints are not checked. They must allow port 443
+from your tasks.
+
+`plan` uses the same rules to select a VPC for a new stack.
 
 ### create-stack
 
@@ -1676,12 +1719,21 @@ communicate using localhost simply because they belong to one stack.
 
 ## VPC AND SUBNET DISCOVERY
 
-Provide vpc\_id explicitly if you have more than one suitable VPC or
-want to deploy to a particular VPC. Otherwise, discovery identifies
-VPCs attached to an internet gateway, including both VPCs with an
-available NAT gateway and VPCs without one. If no candidates are found,
-or multiple candidates are found, discovery fails and requires an
-explicit choice.
+If the configuration does not have a `vpc_id`, `plan` looks for a VPC that
+can run every task and service in the stack:
+
+- If there is one, it is used and saved in the configuration.
+- If there is none, or more than one, `plan` stops. Use
+["check-vpcs"](#check-vpcs) to see what each VPC can run, then set `vpc_id`.
+
+A public subnet is enough for a one-shot task. If the stack has only one-shot
+tasks, VPCs with private subnets are considered first, and VPCs that have
+only public subnets are considered if there are no others.
+
+A VPC with endpoints but no NAT gateway is considered only if all of the
+images in the stack are in ECR. A VPC that reaches the internet some other
+way, such as through a transit gateway, is not found. Set `vpc_id` and
+`subnets` to use it.
 
 Selection is not proof of network connectivity. The checker can report
 potential egress via NAT or endpoints but does not validate all routes
@@ -1706,8 +1758,9 @@ and classifies active IPv4 default routes:
     private    default route via a NAT gateway
     isolated   neither default route exists
 
-This is a discovery heuristic, not a connectivity test. For endpoint-only
-networking, specify the VPC and list the intended subnets under private.
+This is a discovery heuristic, not a connectivity test. If you set
+`vpc_id` to a VPC that has endpoints and no NAT gateway, list the intended
+subnets under private.
 A private selection without a detected NAT route produces a warning.
 A VPC without an Internet Gateway can be selected explicitly.
 
@@ -1956,9 +2009,33 @@ should be quoted strings, including numbers and boolean-like values:
           DEBUG_MODE: "0"
 
 Values are passed literally to the container; shell substitutions
-are not performed. The optional command is passed as a single
-element of the container command array, not parsed as shell source.
-Use an image entrypoint or wrapper script for more complex commands.
+are not performed.
+
+## Container Commands
+
+`command` replaces the image's default command. It can have arguments,
+and quotes work the way they do in a shell:
+
+    command: /usr/local/bin/report.pl --days 7 --title "Daily Report"
+
+You can also use a list, which is passed to the container exactly as it
+is:
+
+    command:
+      - /usr/local/bin/report.pl
+      - --days
+      - 7
+      - --title
+      - Daily Report
+
+No shell runs your command, so pipes, redirection and variables do not
+work. If you need them, run a shell:
+
+    command: [/bin/sh, -c, 'extract.pl | report.pl > /mnt/reports/daily.txt']
+
+If the image has an `ENTRYPOINT`, the command is passed to it as
+arguments. If that entrypoint is `sh -c`, which expects one argument, use a
+list with one item.
 
 ## Security Note
 

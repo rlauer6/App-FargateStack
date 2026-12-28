@@ -158,8 +158,8 @@ sub _vpc_requirements {
   }
 
   return (
-    workloads => %workloads ? [ sort keys %workloads ] : ['one-shot'],
-    ecr_only  => ( any { !is_ecr_image( $_->{image} // q{} ) } @tasks ) ? $FALSE : $TRUE,
+    workloads => %workloads                                             ? [ sort keys %workloads ] : ['one-shot'],
+    ecr_only  => ( any { !is_ecr_image( $_->{image} // q{} ) } @tasks ) ? $FALSE                   : $TRUE,
   );
 }
 
@@ -174,8 +174,8 @@ sub _init_ec2 {
 
   my %options = (
     vpc_id => $config->{vpc_id},
-    ( $subnets && ( any { @{ $_ // [] } } values %{$subnets} ) ) ? ( subnets => $subnets ) : (),
-    !$config->{vpc_id} ? _vpc_requirements($config) : (),
+    ( $subnets && ( any { @{ $_ // [] } } values %{$subnets} ) ) ? ( subnets => $subnets )    : (),
+    !$config->{vpc_id}                                           ? _vpc_requirements($config) : (),
     %{ $self->get_global_options },
   );
 

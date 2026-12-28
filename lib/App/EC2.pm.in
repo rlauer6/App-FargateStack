@@ -119,7 +119,8 @@ sub _log_selection {
 
   $self->get_logger->info(
     sprintf 'init-ec2: using VPC %s, private subnets with %s: %d, public subnets: %d',
-    $label, @{ $vpc->{nat} } ? 'a NAT gateway' : 'VPC endpoints',
+    $label,
+    @{ $vpc->{nat} } ? 'a NAT gateway' : 'VPC endpoints',
     scalar @private,
     scalar @{ $vpc->{public} }
   );
