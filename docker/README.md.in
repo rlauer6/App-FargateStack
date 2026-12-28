@@ -46,21 +46,12 @@ This image contains Perl, CMB, cpm, cpanm, development and linting
 tools, and the Docker client. The project checkout is not embedded in
 the image, and no Git operations occur on container startup.
 
-From the root of a separate App-FargateStack checkout:
-
-```sh
-docker run --rm -it \
-  --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp \
-  -v "$PWD:/work" \
-  app-fargatestack-dev
-make
-```
-
-Use a fresh checkout (or remove a host-built `local/` before building)
-to avoid mixing Perl XS modules from different environments. CMB
-installs project dependencies into `local/`. The mounted checkout
-persists your edits and build artifacts.
+It is published as `rlauer/app-fargatestack-dev`, so you only need to
+build it to change it. See
+[README-HACKING.md](../README-HACKING.md#building-in-a-container) for
+how to use it to build and test App::FargateStack. To use the image
+that you built, replace `rlauer/app-fargatestack-dev` with
+`app-fargatestack-dev`.
 
 The image provides a shell, not a Docker daemon. To build or push
 images from the shell, also mount the host Docker socket and grant
@@ -212,9 +203,9 @@ make public          # publish all of them
 ```
 
 The targets use `DOCKERHUB_USER` (default: rlauer) and read the login
-token from `$HOME/.ssh/dockerhub.token`. The development image retains
-its existing tag (`rlauer/app-fargatestack-dev:app-fargatestack-dev`);
-the CLI is published as `rlauer/app-fargatestack:latest` and the samples
+token from `$HOME/.ssh/dockerhub.token`. The development image is
+published as `rlauer/app-fargatestack-dev:latest`. It also keeps its
+earlier tag, `app-fargatestack-dev`. The CLI is published as `rlauer/app-fargatestack:latest` and the samples
 as `rlauer/app-fargatestack-helloworld:latest` and
 `rlauer/app-fargatestack-http-test:latest`.
 

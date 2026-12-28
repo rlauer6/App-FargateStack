@@ -14,7 +14,7 @@ __END__
 
 =head1 NAME
 
-App::FargateStack
+App::FargateStack - deploy containers to AWS Fargate from a short YAML file
 
 =head1 SYNOPSIS
 
@@ -3260,6 +3260,13 @@ L<https://metacpan.org/pod/App::FargateStack::Pod>
 =back
 
 =back
+
+=head1 CONTRIBUTING
+
+To build App::FargateStack from source, or to contribute a change, see
+L<README-HACKING.md|https://github.com/rlauer6/App-FargateStack/blob/main/README-HACKING.md>.
+It describes how to use the development image, which has everything you
+need except Docker and C<git>.
 
 =head1 SEE ALSO
 

@@ -463,16 +463,13 @@ sub build_scheduled_actions {
   return;
 }
 
-=pod
- aws application-autoscaling put-scheduled-action \
-    --service-namespace ecs \
-    --resource-id service/app-fargatestack-website-cluster/apache \
-    --scalable-dimension ecs:service:DesiredCount \
-    --schedule 'cron(0 18 ? *  MON-FRI *)' \
-    --scheduled-action-name foo \
-    --scalable-target-action '{"MinCapacity":1, "MaxCapacity":2}'
-
-=cut
+# aws application-autoscaling put-scheduled-action \
+#    --service-namespace ecs \
+#    --resource-id service/app-fargatestack-website-cluster/apache \
+#    --scalable-dimension ecs:service:DesiredCount \
+#    --schedule 'cron(0 18 ? *  MON-FRI *)' \
+#    --scheduled-action-name foo \
+#    --scalable-target-action '{"MinCapacity":1, "MaxCapacity":2}'
 
 ########################################################################
 sub put_scheduled_action {

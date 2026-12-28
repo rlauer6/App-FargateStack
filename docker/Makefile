@@ -137,19 +137,20 @@ $(CLI_IMAGE): .cache/$(CLI_IMAGE).id
 	$(NO_ECHO)cp "$(TARBALL)" .cache/cli/App-FargateStack.tar.gz
 	$(build-image)
 
-# Retain the existing dev image tag; publish the CLI as latest.
-.cache/$(PROJECT).digest: HUB_TAG = $(PROJECT)
-.cache/$(CLI_IMAGE).digest: HUB_TAG = latest
+# The dev image also keeps the tag that it had before 1.1.2.
+.cache/$(PROJECT).digest: HUB_TAGS = $(PROJECT) latest
+.cache/$(CLI_IMAGE).digest: HUB_TAGS = latest
 .cache/$(PROJECT).digest: .cache/$(PROJECT).id FORCE | .cache
 .cache/$(CLI_IMAGE).digest: .cache/$(CLI_IMAGE).id FORCE | .cache
 .cache/$(PROJECT).digest .cache/$(CLI_IMAGE).digest:
 	$(NO_ECHO)trap 'rm -f "$@.tmp"' EXIT; \
 	image=$$(basename "$@" .digest); \
-	tag="$(HUB_TAG)"; \
 	repo="$(DOCKERHUB_USER)/$$image"; \
 	docker login -u "$(DOCKERHUB_USER)" --password-stdin < "$$HOME/.ssh/dockerhub.token"; \
-	docker tag "$$image:latest" "$$repo:$$tag"; \
-	docker push "$$repo:$$tag" 2>&1 | tee "$@.log"; \
+	for tag in $(HUB_TAGS); do \
+	  docker tag "$$image:latest" "$$repo:$$tag"; \
+	  docker push "$$repo:$$tag" 2>&1 | tee "$@.log"; \
+	done; \
 	$(record-digest)
 
 # The sample images are published for the tutorials. The local names are

@@ -1,3 +1,30 @@
+Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.2]:
+	* .perltidyrc: new
+	* README-HACKING.md: generated
+	* README-HACKING.md.in: modified
+	* README.md: generated
+	* README.md.in: generated
+	* VERSION: bump
+
+	[build system]:
+	* .github/workflows/build.yml: new
+	* .includes/builder.mk: modified
+	* build-requires: new
+	* builder: new
+
+	[code]:
+	* deps.mk: generated
+	* lib/App/FargateStack/Builder/Autoscaling.pm.in
+	- fix broken pod, replace with comments
+	* lib/App/FargateStack/Pod.pm.in: add comment after name
+
+	[docker]:
+	* docker/Makefile: fix tags
+	* docker/README.md.in: refer to README-HACKING.md
+	* docker/dev/Dockerfile: +Pod::Markdown
+
 Mon Dec 28 06:16:40 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.1-52]:

@@ -19,7 +19,7 @@ RUN curl -fsSL -o /usr/local/bin/cpm "https://raw.githubusercontent.com/skaji/cp
 
 RUN cpm install --global --show-build-log-on-failure \
        --resolver "02packages,$CPAN_MIRROR" --resolver metadb \
-       CPAN::Maker::Bootstrapper App::cpm Markdown::Render Perl::Critic Perl::Tidy \
+       CPAN::Maker::Bootstrapper App::cpm Markdown::Render Pod::Markdown Perl::Critic Perl::Tidy \
     && rm -rf /root/.perl-cpm
 
 WORKDIR /work

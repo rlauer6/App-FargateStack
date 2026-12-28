@@ -175,13 +175,14 @@
   * [The YAML File as a State Record](#the-yaml-file-as-a-state-record)
   * [Intermediate Artifacts](#intermediate-artifacts)
 * [ADDITIONAL RESOURCES](#additional-resources)
+* [CONTRIBUTING](#contributing)
 * [SEE ALSO](#see-also)
 * [AUTHOR](#author)
 * [LICENSE](#license)
 
 # NAME
 
-App::FargateStack
+App::FargateStack - deploy containers to AWS Fargate from a short YAML file
 
 # SYNOPSIS
 
@@ -232,7 +233,7 @@ CloudFormation, or the AWS Console.
 
 # VERSION
 
-This documentation corresponds to version 1.1.1.
+This documentation corresponds to version 1.1.2.
 
 # CURRENT STATUS OF `App::FargateStack`
 
@@ -3180,6 +3181,13 @@ generated JSON file is intended for manual editing.
     - [AWS Fargate](https://aws.amazon.com/fargate/)
     - [AWS ECS](https://aws.amazon.com/ecs/)
     - [AWS ECR](https://aws.amazon.com/ecr/)
+
+# CONTRIBUTING
+
+To build App::FargateStack from source, or to contribute a change, see
+[README-HACKING.md](https://github.com/rlauer6/App-FargateStack/blob/main/README-HACKING.md).
+It describes how to use the development image, which has everything you
+need except Docker and `git`.
 
 # SEE ALSO
 
