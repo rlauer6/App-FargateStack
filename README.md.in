@@ -1539,6 +1539,12 @@ To restart a stopped service, run:
 A stack has one ECS cluster and shared roles; each task entry generates
 its own ECS task definition containing a single container.
 
+The cluster is tagged `CreatedBy=App::FargateStack:stack-name`. `apply`
+adds the tag to the cluster of an existing stack too, unless you chose the
+cluster's name. This uses `ecs:ListTagsForResource` and
+`ecs:TagResource`. Without these permissions you will see a warning and
+the stack is deployed without the tag.
+
     Resource                    Configuration level    Scope
     --------                    -------------------    -----
     SQS queue and optional DLQ  stack                  shared

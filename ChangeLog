@@ -1,5 +1,19 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-2]:
+
+	[code]:
+	* lib/App/FargateStack/Builder/Cluster.pm.in
+	(tag_cluster): new
+	(build_fargate_cluster): tag the cluster
+	* lib/App/ECS.pm.in
+	(list_tags): new
+	* lib/App/FargateStack/Pod.pm.in
+	- document the cluster tag
+
+	[tests]:
+	* t/cluster-tag.t: new
+
 	[1.1.2-1]:
 	* README-HACKING.md: generated
 	* README-HACKING.md.in: update container steps
