@@ -1,5 +1,10 @@
 Mon Dec 28 06:16:40 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-45]:
+	* lib/App/FargateStack/Pod.pm.in: Commands => Container Commands
+	* release-notes/release-notes-1.1.1.md
+	- command arguments, typo
+
 	[1.1.1-44]:
 
 	[code]:

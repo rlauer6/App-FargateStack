@@ -71,13 +71,15 @@ changed.
 
 - `create-stack` keeps image tags, all `env:` values and values that
   contain colons.
+- A task's `command` can have arguments, written as a string or a list.
+  Previously the whole string was used as the name of the program.
 - A custom task `family` is honored when running and stopping tasks,
   creating services and authorizing scheduled tasks.
 - `waf.enabled: false` disables WAF provisioning.
 - Configuration files on another filesystem are saved correctly, and
   failures to save are reported.
 - AWS errors are reported when an IAM role cannot be created.
-- - Requires Amazon::API 2.8.3. ACM requests fail with 2.8.2.
+- Requires Amazon::API 2.8.3. ACM requests fail with 2.8.2.
 
 ---
 
@@ -96,6 +98,8 @@ changed.
   use `deploy-image` from the container.
 - **Run `plan` before `apply`** on existing stacks and review the
   proposed changes, particularly to IAM policies.
+- **A `command` with spaces is now split into arguments.** If your image's
+  entrypoint is `sh -c`, write the command as a list with one item.
 - **Services and scheduled tasks require a private subnet.** `run-task`
   also uses a private subnet unless you select a public one with
   `--subnet-id`.

@@ -1945,7 +1945,7 @@ should be quoted strings, including numbers and boolean-like values:
 Values are passed literally to the container; shell substitutions
 are not performed.
 
-=head2 Commands
+=head2 Container Commands
 
 C<command> replaces the image's default command. It can have arguments,
 and quotes work the way they do in a shell:
