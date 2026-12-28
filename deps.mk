@@ -29,6 +29,11 @@
     ./lib/App/AWS.pm \
     ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm \
+    ./lib/App/EC2/VPC.pm \
+    ./lib/App/FargateStack/Constants.pm
+
+# ./lib/App/EC2/VPC.pm.in
+./lib/App/EC2/VPC.pm: \
     ./lib/App/FargateStack/Constants.pm
 
 # ./lib/App/ECR.pm.in

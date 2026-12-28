@@ -1,4 +1,28 @@
 Mon Dec 28 06:16:40 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.1-47]:
+	* release-notes/release-notes-1.1.1.md: likewise
+
+	[code]:
+	* deps.mk: generated
+	* lib/App/EC2/VPC.pm.in: new
+	* lib/App/EC2.pm.in
+	- with App::EC2::VPC
+	(new): use select_vpc
+	(_log_selection): new
+	(categorize_subnets): use subnet_routes
+	(find_eligible_vpcs, _vpc_choices, _vpc_label, _vpc_summary): removed
+	* lib/App/FargateStack.pm.in
+	(cmd_check_vpcs, _endpoint_summary, _workload_summary): new
+	* lib/App/FargateStack/Init.pm.in
+	(_vpc_requirements): new
+	(_init_ec2): use it
+	* lib/App/FargateStack/Pod.pm.in: check-vpcs, VPC discovery
+
+	[tests]:
+	* t/ec2.t: find_eligible_vpcs was removed
+	* t/vpc-selection.t: rewritten
+
 	[1.1.1-46]:
 
 	[code]:

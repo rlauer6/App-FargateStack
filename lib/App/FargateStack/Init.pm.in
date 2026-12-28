@@ -63,7 +63,7 @@ sub init {
     if $command eq 'create-stack';
 
   # Standalone commands are independent of stack history and honor AWS_REGION.
-  if ( ( $command eq 'deploy-image' || $command eq 'check-permissions' ) && !$self->get_region && $ENV{AWS_REGION} ) {
+  if ( ( any { $command eq $_ } qw(deploy-image check-permissions check-vpcs) ) && !$self->get_region && $ENV{AWS_REGION} ) {
     $self->set_region( $ENV{AWS_REGION} );
   }
 
@@ -133,6 +133,37 @@ sub init {
 }
 
 ########################################################################
+# What a VPC has to be able to run for this stack
+########################################################################
+sub _vpc_requirements {
+########################################################################
+  my ($config) = @_;
+
+  my @tasks = values %{ $config->{tasks} // {} };
+
+  my %workloads;
+
+  foreach my $task (@tasks) {
+    my $type = $task->{type} // 'task';
+
+    if ( $type =~ /\Ahttps?\z/xsm ) {
+      my $alb_type = ( $config->{alb} // {} )->{type} // ( $type eq 'https' ? 'public' : 'private' );
+      $type = $alb_type eq 'public' ? 'https' : 'http';
+    }
+    elsif ( $type eq 'task' ) {
+      $type = $task->{schedule} ? 'scheduled' : 'one-shot';
+    }
+
+    $workloads{$type} = 1;
+  }
+
+  return (
+    workloads => %workloads ? [ sort keys %workloads ] : ['one-shot'],
+    ecr_only  => ( any { !is_ecr_image( $_->{image} // q{} ) } @tasks ) ? $FALSE : $TRUE,
+  );
+}
+
+########################################################################
 sub _init_ec2 {
 ########################################################################
   my ($self) = @_;
@@ -144,6 +175,7 @@ sub _init_ec2 {
   my %options = (
     vpc_id => $config->{vpc_id},
     ( $subnets && ( any { @{ $_ // [] } } values %{$subnets} ) ) ? ( subnets => $subnets ) : (),
+    !$config->{vpc_id} ? _vpc_requirements($config) : (),
     %{ $self->get_global_options },
   );
 

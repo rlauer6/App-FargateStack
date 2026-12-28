@@ -172,6 +172,7 @@ object-oriented use. As such, this section is intentionally omitted.
  add-scheduled-action     [task] name start end days ...           configure scheduled scaling
  apply                                                             provision resources
  check-permissions        [role-name ...]                          check environment and permissions
+ check-vpcs                                                        show what each VPC can run
  create-stack             app-name service-clauses...              generate starter YAML
  delete-daemon            task-name                                delete daemon resources
  delete-http-service      task-name                                delete web workload resources
@@ -728,6 +729,34 @@ Use the same command via C<app-FargateStack-docker> for the Docker CLI
 image. The former checker entry point and Docker checker wrapper remain
 available for compatibility (C<--secrets> and C<--no-secrets> are accepted
 by the former Perl entry point).
+
+=head3 check-vpcs
+
+ check-vpcs
+
+Show every VPC in the region and the kinds of tasks and services that a new
+stack could run in it. No stack configuration is read or required, and
+nothing is changed.
+
+ app-fargatestack --profile sandbox --region us-east-1 check-vpcs
+
+ | VPC          | Name          | Private (NAT) | Public | Endpoints    | Can run                     |
+ | vpc-11111111 | sandbox       |             4 |      4 | none         | all                         |
+ | vpc-22222222 | (AWS default) |             0 |      3 | none         | one-shot                    |
+ | vpc-33333333 | small         |             1 |      1 | none         | one-shot, scheduled, daemon |
+ | vpc-44444444 | old           |             0 |      0 | missing logs | none                        |
+
+C<Private (NAT)> and C<Public> are the number of subnets that are routed to a
+NAT gateway or an internet gateway. A gateway that no subnet is routed to
+does not count. C<Endpoints> are C<ecr.api>, C<ecr.dkr>, C<logs> and C<s3>.
+A VPC that has all of them does not need a NAT gateway, but its tasks can
+only use images in ECR.
+
+The rules for C<http> and C<https> are those for a new load balancer. See
+L</SUBNET SELECTION>. Use C<--output json> for the details, including subnet
+IDs.
+
+C<plan> uses the same rules to select a VPC for a new stack.
 
 =head3 create-stack
 
@@ -1663,17 +1692,26 @@ communicate using localhost simply because they belong to one stack.
 
 =head2 VPC AND SUBNET DISCOVERY
 
-Provide vpc_id explicitly if you have more than one suitable VPC or
-want to deploy to a particular VPC. Otherwise, discovery identifies
-VPCs attached to an internet gateway, including both VPCs with an
-available NAT gateway and VPCs without one. If no candidates are found,
-or multiple candidates are found, discovery fails and requires an
-explicit choice. If there are several, it lists them with the kinds of
-subnets that each one has, based on its route tables.
+If the configuration does not have a C<vpc_id>, C<plan> looks for a VPC that
+can run every task and service in the stack:
 
-An internet gateway alone is only enough for a one-shot task in a public
-subnet. Services and scheduled tasks need private subnets with a route
-through a NAT gateway, or VPC endpoints.
+=over 4
+
+=item * If there is one, it is used and saved in the configuration.
+
+=item * If there is none, or more than one, C<plan> stops. Use
+L</check-vpcs> to see what each VPC can run, then set C<vpc_id>.
+
+=back
+
+A public subnet is enough for a one-shot task. If the stack has only one-shot
+tasks, VPCs with private subnets are considered first, and VPCs that have
+only public subnets are considered if there are no others.
+
+A VPC with endpoints but no NAT gateway is considered only if all of the
+images in the stack are in ECR. A VPC that reaches the internet some other
+way, such as through a transit gateway, is not found. Set C<vpc_id> and
+C<subnets> to use it.
 
 Selection is not proof of network connectivity. The checker can report
 potential egress via NAT or endpoints but does not validate all routes
@@ -1698,8 +1736,9 @@ and classifies active IPv4 default routes:
  private    default route via a NAT gateway
  isolated   neither default route exists
 
-This is a discovery heuristic, not a connectivity test. For endpoint-only
-networking, specify the VPC and list the intended subnets under private.
+This is a discovery heuristic, not a connectivity test. If you set
+C<vpc_id> to a VPC that has endpoints and no NAT gateway, list the intended
+subnets under private.
 A private selection without a detected NAT route produces a warning.
 A VPC without an Internet Gateway can be selected explicitly.
 

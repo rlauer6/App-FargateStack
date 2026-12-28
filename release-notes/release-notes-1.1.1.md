@@ -26,6 +26,8 @@ changed.
   its digest.
 - **`check-permissions`** runs the permissions and network checker from
   the main CLI.
+- **`check-vpcs`** shows what each VPC in the region can run, based on its
+  routes and endpoints.
 - **`destroy`** removes the entire stack. The `delete-*` commands remove
   one workload and leave shared resources in place.
 - **Teardown summary** lists what was removed, retained and why.
@@ -47,6 +49,10 @@ changed.
 
 ### Provisioning
 
+- The VPC for a new stack is selected by what it can run, not by whether it
+  has an internet gateway. VPCs with endpoints instead of a NAT gateway are
+  found, and an unsuitable default VPC is no longer a second candidate.
+- `plan` warns if no AWS profile was selected.
 - WAF rules are derived from the YAML file. Changes made outside
   App::FargateStack are detected and require `--force` to overwrite.
 - Existing SQS queue attributes are compared with the configuration.

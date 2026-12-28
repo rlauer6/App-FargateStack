@@ -3,6 +3,7 @@ package App::EC2;
 use strict;
 use warnings;
 
+use App::EC2::VPC ();
 use App::FargateStack::Constants;
 use Amazon::API::EC2;
 use Carp;
@@ -14,13 +15,16 @@ use parent qw(App::Command);
 use Role::Tiny::With;
 with 'App::AWS';
 with 'App::AWS::Native';
+with 'App::EC2::VPC';
 
 __PACKAGE__->follow_best_practice;
 __PACKAGE__->mk_accessors(
   qw(
+    ecr_only
     security_group_name
     subnets
     vpc_id
+    workloads
   )
 );
 
@@ -50,23 +54,19 @@ sub new {
   return $self
     if $self->get('skip_discovery');
 
+  # A stack that doesn't have a VPC yet
   if ( !$self->get_vpc_id ) {
-    my @eligible_vpcs = $self->find_eligible_vpcs;
+    my $vpc = $self->select_vpc( workloads => $self->get_workloads, ecr_only => $self->get_ecr_only );
 
-    die "ERROR: could not find a VPC with an internet gateway.\n"
-      . "To use another VPC, add its vpc_id and private subnets to the configuration file.\n"
-      if !@eligible_vpcs;
+    $self->set_vpc_id( $vpc->{vpc_id} );
+    $self->_log_selection($vpc);
 
-    die $self->_vpc_choices(@eligible_vpcs)
-      if @eligible_vpcs > 1;
+    # These subnets have no route to the internet, but they have endpoints
+    if ( !$self->get_subnets && !@{ $vpc->{nat} } && ( $self->get_ecr_only // $TRUE ) && @{ $vpc->{private} } ) {
+      $self->set_subnets( { private => $vpc->{private}, @{ $vpc->{public} } ? ( public => $vpc->{public} ) : () } );
 
-    my ($vpc_id) = @eligible_vpcs;
-
-    $self->set_vpc_id($vpc_id);
-
-    $self->get_logger->warn(
-      sprintf 'init-ec2: using VPC %s, the only one with an internet gateway: %s. Set vpc_id to use another one.',
-      $self->_vpc_label($vpc_id), $self->_vpc_summary($vpc_id) );
+      return $self;
+    }
   }
 
   my $subnets = $self->get_subnets;
@@ -103,87 +103,28 @@ END_OF_WARNING
 }
 
 ########################################################################
-sub find_eligible_vpcs {
+sub _log_selection {
 ########################################################################
-  my ($self) = @_;
+  my ( $self, $vpc ) = @_;
 
-  my $gateways = $self->describe_internet_gateways('InternetGateways');
-  $self->check_result( message => 'ERROR: could not describe internet gateways' );
+  my $label   = App::EC2::VPC::vpc_label($vpc);
+  my @private = App::EC2::VPC::private_subnets( $vpc, ecr_only => $self->get_ecr_only );
 
-  my @attachments   = map { @{ $_->{Attachments} // [] } } @{ $gateways // [] };
-  my @vpcs_with_igw = uniq map { $_->{VpcId} } grep { defined $_->{VpcId} } @attachments;
-  my @vpcs_with_natgw;
+  if ( !@private ) {
+    $self->get_logger->warn( sprintf 'init-ec2: using VPC %s. It has only public subnets, which is enough for one-shot tasks.',
+      $label );
 
-  foreach my $vpc_id (@vpcs_with_igw) {
-    my $gateways = $self->describe_nat_gateways( vpc_id => $vpc_id, state => 'available', query => 'NatGateways' );
-    push @vpcs_with_natgw, map { $_->{VpcId} } grep { ( $_->{State} // q{} ) eq 'available' } @{ $gateways // [] };
+    return;
   }
 
-  return uniq @vpcs_with_natgw, @vpcs_with_igw;
-}
+  $self->get_logger->info(
+    sprintf 'init-ec2: using VPC %s, private subnets with %s: %d, public subnets: %d',
+    $label, @{ $vpc->{nat} } ? 'a NAT gateway' : 'VPC endpoints',
+    scalar @private,
+    scalar @{ $vpc->{public} }
+  );
 
-########################################################################
-# An internet gateway doesn't mean that a task can use it. That depends on
-# the routes, so say what the subnets of each VPC are good for.
-########################################################################
-sub _vpc_choices {
-########################################################################
-  my ( $self, @vpc_ids ) = @_;
-
-  my %summary = map { $_ => $self->_vpc_summary($_) } @vpc_ids;
-
-  # the most capable first, because it's the example
-  my @sorted = sort { $summary{$a} !~ /^private/xsm <=> $summary{$b} !~ /^private/xsm || $a cmp $b } @vpc_ids;
-
-  my $list = join q{}, map { sprintf "  %s\n    %s\n", $self->_vpc_label($_), $summary{$_} } @sorted;
-
-  return sprintf <<'END_OF_MESSAGE', $list, $sorted[0];
-ERROR: found more than one VPC with an internet gateway:
-
-%s
-Add the one to use to the configuration file and run the command again.
-For example:
-
-  vpc_id: %s
-END_OF_MESSAGE
-}
-
-########################################################################
-sub _vpc_label {
-########################################################################
-  my ( $self, $vpc_id ) = @_;
-
-  # only for display, so it doesn't matter if it isn't allowed
-  my $vpcs = eval { return $self->describe_vpcs('Vpcs'); };
-
-  my ($vpc)  = grep { ( $_->{VpcId} // q{} ) eq $vpc_id } @{ $vpcs // [] };
-  my ($name) = map  { $_->{Value} } grep { ( $_->{Key} // q{} ) eq 'Name' } @{ ( $vpc // {} )->{Tags} // [] };
-
-  my @details = grep { defined && length } $name, $vpc && $vpc->{IsDefault} ? 'default VPC' : undef;
-
-  return sprintf '[%s]%s', $vpc_id, @details ? sprintf ' (%s)', join q{, }, @details : q{};
-}
-
-########################################################################
-sub _vpc_summary {
-########################################################################
-  my ( $self, $vpc_id ) = @_;
-
-  my $subnets = eval { return $self->categorize_subnets($vpc_id); };
-
-  return 'could not check its subnets'
-    if !$subnets;
-
-  my %count = map { $_ => scalar @{ $subnets->{$_} // [] } } qw(private public);
-
-  return sprintf 'private subnets with a NAT gateway: %d, public subnets: %d', @count{qw(private public)}
-    if $count{private};
-
-  return sprintf 'public subnets: %d, no private subnets with a NAT gateway - one-shot tasks only, unless it has VPC endpoints',
-    $count{public}
-    if $count{public};
-
-  return 'no subnets with a route to the internet';
+  return;
 }
 
 ########################################################################
@@ -402,42 +343,17 @@ sub categorize_subnets {
   my $inventory = $self->describe_subnets( $vpc_id, 'Subnets' );
   $self->check_result( message => 'ERROR: could not describe subnets in [%s]', $vpc_id );
 
+  my $routes = App::EC2::VPC::subnet_routes($result);
+
   my %subnets;
-  my %explicit;
-  my $main;
-
-  foreach my $r ( @{ $result // [] } ) {
-    my $has_igw = any {
-           ( $_->{State} // 'active' ) eq 'active'
-        && ( $_->{DestinationCidrBlock} // q{} ) eq '0.0.0.0/0'
-        && ( $_->{GatewayId}            // q{} )
-        =~ /^igw-/xsm
-    } @{ $r->{Routes} // [] };
-
-    my $has_nat = any {
-           ( $_->{State} // 'active' ) eq 'active'
-        && ( $_->{DestinationCidrBlock} // q{} ) eq '0.0.0.0/0'
-        && $_->{NatGatewayId}
-    } @{ $r->{Routes} // [] };
-
-    my $type = $has_igw ? 'public' : $has_nat ? 'private' : 'isolated';
-
-    foreach my $a ( @{ $r->{Associations} // [] } ) {
-      $main = $type
-        if $a->{Main};
-
-      $explicit{ $a->{SubnetId} } = $type
-        if $a->{SubnetId};
-    }
-  }
 
   foreach my $id ( sort map { $_->{SubnetId} } @{ $inventory // [] } ) {
-    my $type = $explicit{$id} // $main;
+    my $route = $routes->{$id} // $routes->{main};
 
     croak sprintf 'ERROR: no effective route table found for subnet [%s]', $id
-      if !defined $type;
+      if !$route;
 
-    push @{ $subnets{$type} }, $id;
+    push @{ $subnets{ $route->{type} } }, $id;
   }
 
   return \%subnets;

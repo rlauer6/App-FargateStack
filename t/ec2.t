@@ -107,7 +107,7 @@ my $error;
     is $clients[-1]->{raise_error}, 1, 'errors raised';
     is $clients[-1]->{print_error}, 0, 'no duplicate errors';
 
-    is_deeply [ $ec2->find_eligible_vpcs ], ['vpc-test'], 'unique eligible VPC';
+    $ec2->describe_nat_gateways( vpc_id => 'vpc-test', state => 'available', query => 'NatGateways' );
     is_deeply $calls[-1], [ DescribeNatGateways => { Filter => [
       { Name => 'vpc-id', Values => ['vpc-test'] },
       { Name => 'state', Values => ['available'] },

@@ -28,6 +28,7 @@ use List::Util qw(none any);
 use Log::Log4perl;
 use Pod::Usage;
 use Scalar::Util qw(reftype looks_like_number);
+use JSON ();
 use Text::ASCIITable::EasyTable;
 use Term::ANSIColor;
 use YAML qw(LoadFile);
@@ -1657,6 +1658,103 @@ sub cmd_check_permissions {
 }
 
 ########################################################################
+sub cmd_check_vpcs {
+########################################################################
+  my ($self) = @_;
+
+  my $ec2 = $self->fetch_ec2( skip_discovery => $TRUE );
+
+  my @vpcs = $ec2->inventory_vpcs;
+
+  if ( $self->get_output eq 'json' ) {
+    my @data = map {
+      { vpc_id            => $_->{vpc_id},
+        name              => $_->{name},
+        nat_subnets       => $_->{nat},
+        endpoint_subnets  => $_->{private},
+        public_subnets    => $_->{public},
+        missing_endpoints => $_->{missing_endpoints},
+        can_run           => [ $ec2->vpc_workloads($_) ],
+      }
+    } @vpcs;
+
+    print {*STDOUT} JSON->new->canonical->pretty->encode( \@data );
+
+    return $SUCCESS;
+  }
+
+  my @data = map {
+    { 'VPC'           => $_->{vpc_id},
+      'Name'          => $_->{name},
+      'Private (NAT)' => scalar @{ $_->{nat} },
+      'Public'        => scalar @{ $_->{public} },
+      'Endpoints'     => _endpoint_summary( $_->{missing_endpoints} ),
+      'Can run'       => _workload_summary( $_, $ec2->vpc_workloads($_) ),
+    }
+  } @vpcs;
+
+  print {*STDOUT} easy_table(
+    table_options => {
+      headingText => join q{, },
+      'VPCs in ' . $self->get_region, $self->get_no_profile ? () : 'profile ' . $self->get_profile
+    },
+    data    => \@data,
+    columns => [ 'VPC', 'Name', 'Private (NAT)', 'Public', 'Endpoints', 'Can run' ],
+  );
+
+  print {*STDOUT} <<'END_OF_TEXT';
+
+Private (NAT)  subnets with a route to a NAT gateway
+Public         subnets with a route to an internet gateway
+Endpoints      ecr.api, ecr.dkr, logs and s3, which can replace a NAT gateway
+               if your images are in ECR
+END_OF_TEXT
+
+  return $SUCCESS;
+}
+
+########################################################################
+sub _endpoint_summary {
+########################################################################
+  my ($missing) = @_;
+
+  return 'unknown'
+    if !$missing;
+
+  return 'all'
+    if !@{$missing};
+
+  no warnings 'once'; ## no critic
+
+  return 'none'
+    if @{$missing} == @App::EC2::VPC::ENDPOINTS;
+
+  return 'missing ' . join q{, }, @{$missing};
+}
+
+########################################################################
+sub _workload_summary {
+########################################################################
+  my ( $vpc, @workloads ) = @_;
+
+  no warnings 'once'; ## no critic
+
+  my @all = @App::EC2::VPC::WORKLOADS;
+
+  return 'none'
+    if !@workloads;
+
+  my $summary = @workloads == @all ? 'all' : join q{, }, @workloads;
+
+  # Without a NAT gateway only ECR can be reached
+  if ( !@{ $vpc->{nat} } && @{ $vpc->{private} } ) {
+    $summary .= ' (ECR images only)';
+  }
+
+  return $summary;
+}
+
+########################################################################
 sub main {
 ########################################################################
 
@@ -1744,8 +1842,9 @@ sub main {
     'add-scheduled-action' => [ \&cmd_add_scheduled_action, 'error', { skip_init => $TRUE, skip_config => $FALSE } ],
     'check-permissions'    =>
       [ \&cmd_check_permissions, 'info', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
-    'create-stack'  => [ \&cmd_create_stack,  'error', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
-    'delete-daemon' => [ \&cmd_delete_daemon, 'info',  { dryrun    => $TRUE } ],
+    'check-vpcs'   => [ \&cmd_check_vpcs,   'error', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
+    'create-stack' => [ \&cmd_create_stack, 'error', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
+    'delete-daemon'           => [ \&cmd_delete_daemon,             'info',  { dryrun    => $TRUE } ],
     'delete-http-service'     => [ \&cmd_delete_http_service,       'info',  { dryrun    => $TRUE } ],
     'delete-scaling-policy'   => [ \&cmd_delete_autoscaling_policy, 'error', { skip_init => $TRUE, skip_config => $FALSE } ],
     'delete-schedule'         => [ \&cmd_delete_schedule,           'info',  { dryrun    => $TRUE } ],
