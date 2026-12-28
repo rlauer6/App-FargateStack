@@ -19,6 +19,7 @@
   * [Adding or Changing Resources](#adding-or-changing-resources)
   * [Configuration as State](#configuration-as-state)
 * [CLI OPTION DEFAULTS](#cli-option-defaults)
+  * [AWS Credentials](#aws-credentials)
   * [Disabling and Resetting](#disabling-and-resetting)
   * [Notes](#notes)
 * [COMMAND LIST](#command-list)
@@ -344,7 +345,7 @@ See ["COMMAND LIST"](#command-list) for detailed descriptions.
     --log-poll-time SECONDS     log polling interval (default: 5)
     -m, --max-events NUMBER     service events to display (default: 5)
     --output text|json          output format where supported
-    --no-profile               use ambient AWS credentials
+    --no-profile               ignore profiles (see AWS Credentials)
     -p, --profile PROFILE       AWS profile
     --purge-config              remove deleted workload entries
     -r, --region REGION         AWS region
@@ -597,6 +598,22 @@ from the saved region, CLI region, or `AWS_DEFAULT_REGION` (falling
 back to us-east-1); a configured YAML region can take precedence.
 Use a dedicated config and `--no-history` for commands targeting a
 different region or account. Check the region in that YAML as well.
+
+## AWS Credentials
+
+The first of these that is set selects the credentials:
+
+- 1. `--profile`, or the profile saved in the history
+- 2. `profile` in the configuration file
+- 3. `AWS_PROFILE`
+- 4. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with
+`AWS_SESSION_TOKEN` for temporary credentials
+- 5. The `default` profile, if you have one. You will see a warning.
+- 6. The role of the container or EC2 instance
+
+Use `--no-profile` to use the credentials in the environment even if a
+profile is set in the history or the configuration file. A profile is only
+recorded in the configuration file if it was used.
 
 ## Disabling and Resetting
 

@@ -1,6 +1,26 @@
-!# README-HACKING
+# README-HACKING
 
-@TOC@
+# Table of Contents
+
+* [Before You Dive In...](#before-you-dive-in)
+* [Building in a Container](#building-in-a-container)
+  * [1. Get the source](#1-get-the-source)
+  * [2. Start the container](#2-start-the-container)
+  * [3. Update the build system](#3-update-the-build-system)
+  * [4. Build and test](#4-build-and-test)
+  * [5. Run your version](#5-run-your-version)
+  * [AWS Credentials](#aws-credentials)
+* [Building on Your Own System](#building-on-your-own-system)
+* [Contributing](#contributing)
+* [Project Structure](#project-structure)
+  * [`bin`](#bin)
+  * [`docker`](#docker)
+  * [`lib/App`](#libapp)
+  * [`lib/App/FargateStack`](#libappfargatestack)
+  * [`lib/App/FargateStack/Builder`](#libappfargatestackbuilder)
+  * [`t`](#t)
+  * [`smoke-tests`](#smoke-tests)
+* [Rolling the Next Version (primary maintainer only)](#rolling-the-next-version-primary-maintainer-only)
 
 This README will explain what you need to build `App::FargateStack`
 from source...and possibly contribute to the project?
@@ -19,7 +39,7 @@ There are two ways to build the project:
 * [On your own system](#building-on-your-own-system) - you need Perl, a
   compiler and a few libraries.
 
-@TOC_BACK@
+[Back to Table of Contents](#table-of-contents)
 
 # Building in a Container
 
@@ -120,7 +140,7 @@ Edit the `.in` files, such as `lib/App/FargateStack.pm.in`. The files
 without `.in` are generated and are read-only. Run `make` after each
 change.
 
-@TOC_BACK@
+[Back to Table of Contents](#table-of-contents)
 
 ## AWS Credentials
 
@@ -129,8 +149,8 @@ You need credentials for any command that uses AWS, such as `plan` or
 system, so you have to provide them when you start it. Use an account
 where it is safe to create and delete resources.
 
-**Temporary credentials (recommended).** Export these in your shell,
-then add the options below to the `docker run` command:
+Get temporary credentials on your own system, with the tool you normally
+use, and export them in your shell:
 
 ```sh
 export AWS_ACCESS_KEY_ID=...
@@ -139,33 +159,28 @@ export AWS_SESSION_TOKEN=...
 export AWS_DEFAULT_REGION=us-east-1
 ```
 
+Then add these options to the `docker run` command. They pass the
+variables to the container without showing the values:
+
 ```
 -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_DEFAULT_REGION
 ```
 
-Use `--no-profile` with these credentials:
+App::FargateStack uses them if you do not select a profile:
 
 ```sh
-app-fargatestack --no-profile check-vpcs
+app-fargatestack check-vpcs
 ```
 
-**Profiles.** If you need named profiles, for example when your DNS is in
-another account, mount your configuration read-only instead. Add one of
-these to the `docker run` command:
+If your configuration file has a `profile`, add `--no-profile` to use the
+environment instead.
 
-```
--v "$HOME/.aws:/root/.aws:ro"    # rootless Docker
--v "$HOME/.aws:/tmp/.aws:ro"     # otherwise
-```
+Do not mount `~/.aws`. Everything that runs in the container could read
+all of your profiles. If you need more than one profile, for example
+because your DNS is in another account, or to run the smoke tests, use a
+[build on your own system](#building-on-your-own-system) instead.
 
-```sh
-app-fargatestack --profile my-profile check-vpcs
-```
-
-This gives everything that runs in the container access to all of your
-profiles. Leave it out when you are only building and testing.
-
-@TOC_BACK@
+[Back to Table of Contents](#table-of-contents)
 
 # Building on Your Own System
 
@@ -205,7 +220,7 @@ The modules that `App::FargateStack` requires are listed in `requires`.
 The build installs them in `local/`, not in your Perl installation. The
 AWS CLI is not required.
 
-@TOC_BACK@
+[Back to Table of Contents](#table-of-contents)
 
 # Contributing
 
@@ -226,7 +241,7 @@ For a larger change, [open an
 issue](https://github.com/rlauer6/App-FargateStack/issues) first so we
 can talk about it.
 
-@TOC_BACK@
+[Back to Table of Contents](#table-of-contents)
 
 # Project Structure
 
@@ -391,7 +406,7 @@ This directory contains the unit and regression tests. Run `make test`.
 These tests create and delete resources in your AWS account. See
 [smoke-tests/README.md](smoke-tests/README.md).
 
-@TOC_BACK@
+[Back to Table of Contents](#table-of-contents)
 
 # Rolling the Next Version (primary maintainer only)
 

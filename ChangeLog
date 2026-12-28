@@ -1,5 +1,33 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-1]:
+	* README-HACKING.md: generated
+	* README-HACKING.md.in: update container steps
+	* project.mk
+	(README-HACKING.md): new
+	(CLEANFILES): +README-HACKING.md
+	* buildspec.yml.in
+	(extra-files): +README-HACKING.md
+
+	[code]:
+	* lib/App/FargateStack/Init.pm.in
+	(_select_profile): new
+	(_has_default_profile): new
+	(route53_no_profile): new
+	(_init_defaults): use _select_profile
+	(_init_account): show the source if there is no profile
+	(_init_route53): don't record an empty profile
+	* lib/App/FargateStack/Checker.pm.in
+	- use a named DNS profile
+	* lib/App/FargateStack.pm.in
+	(show_config): profile may not be set
+	* lib/App/FargateStack/Pod.pm.in
+	- document how credentials are selected
+
+	[tests]:
+	* t/credentials.t: new
+	* t/checker.t, t/route53-safety.t: updated
+
 	[1.1.2]:
 	* .perltidyrc: new
 	* README-HACKING.md: generated

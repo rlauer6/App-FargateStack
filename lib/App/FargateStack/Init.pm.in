@@ -323,8 +323,10 @@ sub _init_account {
 
   $self->log_info('init-account: determining AWS account value...');
 
+  my $credentials = $self->get_profile // $self->get_profile_source;
+
   my $result = $sts->get_caller_identity;
-  $sts->check_result( message => 'ERROR: could not determine account for profile:[%s]', params => [ $self->get_profile ] );
+  $sts->check_result( message => 'ERROR: could not determine account for profile:[%s]', params => [$credentials] );
 
   my $account = $result->{Account};
 
@@ -332,7 +334,7 @@ sub _init_account {
     if !$account;
 
   croak sprintf 'ERROR: configured AWS account [%s] does not match caller account [%s] for profile [%s]',
-    $config->{account}, $account, $self->get_profile
+    $config->{account}, $account, $credentials
     if $config->{account} && $config->{account} ne $account;
 
   $config->{account} = $account;
@@ -364,29 +366,20 @@ sub _init_defaults {
 
   $config->{region} = $self->default_region( $config->{region} );
 
-  my $profile        = $self->get_profile;
-  my $profile_source = 'command line';
-
-  if ( !$profile && $config->{profile} ) {
-    $profile        = $config->{profile};
-    $profile_source = 'config';
-  }
-  elsif ( !$profile && $ENV{AWS_PROFILE} ) {
-    $profile        = $ENV{AWS_PROFILE};
-    $profile_source = 'environment';
-  }
-
-  if ( !$profile ) {
-    $profile        = 'default';
-    $profile_source = 'default';
-  }
+  my ( $profile, $profile_source ) = $self->_select_profile($config);
 
   $self->set_profile($profile);
-  $config->{profile} = $profile;
-
   $self->set_profile_source($profile_source);
 
-  $self->_check_profile( $profile, $profile_source );
+  # Without a profile, credentials come from the environment or a role.
+  # Do not record one, the next run may be somewhere else.
+  if ( defined $profile ) {
+    $config->{profile} = $profile;
+    $self->_check_profile( $profile, $profile_source );
+  }
+  else {
+    $self->set_no_profile($TRUE);
+  }
 
   my %global_options = (
     profile    => $self->get_profile,
@@ -403,6 +396,71 @@ sub _init_defaults {
   $self->set_cache( $cache && $last_updated ? '(cached)' : $EMPTY );
 
   return;
+}
+
+########################################################################
+# Returns the profile and where it came from. The profile is undefined if
+# credentials do not come from a profile. Amazon::Credentials only looks at
+# profiles when it is given one, so do not name one that nobody selected.
+########################################################################
+sub _select_profile {
+########################################################################
+  my ( $self, $config ) = @_;
+
+  return ( undef, '--no-profile' )
+    if $self->get_no_profile;
+
+  return ( $self->get_profile, 'command line' )
+    if $self->get_profile;
+
+  return ( $config->{profile}, 'config' )
+    if $config->{profile};
+
+  return ( $ENV{AWS_PROFILE}, 'environment' )
+    if $ENV{AWS_PROFILE};
+
+  return ( undef, 'environment credentials' )
+    if $ENV{AWS_ACCESS_KEY_ID} && $ENV{AWS_SECRET_ACCESS_KEY};
+
+  return ( 'default', 'default' )
+    if _has_default_profile();
+
+  return ( undef, 'container or instance role' );
+}
+
+########################################################################
+sub _has_default_profile {
+########################################################################
+  my $home = $ENV{HOME} // q{};
+
+  foreach my $file ( grep { -r $_ } map {"$home/.aws/$_"} qw(config credentials) ) {
+    open my $fh, '<', $file
+      or next;
+
+    my $found = any {/\A\s*\[\s*(?:profile\s+)?default\s*\]/xsm} <$fh>;
+
+    close $fh
+      or croak sprintf 'ERROR: could not read [%s]: %s', $file, $OS_ERROR;
+
+    return $TRUE
+      if $found;
+  }
+
+  return $FALSE;
+}
+
+########################################################################
+# A DNS profile that was named is used even if the other credentials were
+# found in the environment. --no-profile means no profiles at all.
+########################################################################
+sub route53_no_profile {
+########################################################################
+  my ( $self, $dns_profile ) = @_;
+
+  return $FALSE
+    if !$self->get_no_profile;
+
+  return $dns_profile && $self->get_profile_source ne '--no-profile' ? $FALSE : $TRUE;
 }
 
 ########################################################################
@@ -457,7 +515,7 @@ sub _init_route53 {
   elsif ( $self->get_dns_profile ) {
     $route53_config->{profile} = $self->get_route53_profile;
   }
-  else {
+  elsif ( defined $self->get_profile ) {
     $route53_config->{profile} //= $self->get_profile;
   }
 
@@ -477,6 +535,7 @@ sub _init_route53 {
     hosted_zone_id => $zone_id,
     elb            => $self->get_elbv2,
     profile        => $profile,
+    no_profile     => $self->route53_no_profile($profile),
   );
 
   return

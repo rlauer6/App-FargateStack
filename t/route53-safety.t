@@ -88,6 +88,7 @@ sub respond {
   sub command { return shift->{command} // 'plan'; }
   sub get_cache { return shift->{cache}; }
   sub get_route53_profile { return 'dns'; }
+  sub route53_no_profile { return 0; }
   sub log_warn { return; }
   sub log_info { return; }
   sub log_debug { return; }

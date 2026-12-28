@@ -98,7 +98,7 @@ sub show_config {
   $self->section_break;
 
   $self->log_info( '           account: [%s]', $self->get_account );
-  $self->log_info( '           profile: [%s]', $self->get_profile );
+  $self->log_info( '           profile: [%s]', $self->get_profile // q{-} );
   $self->log_info( '    profile source: [%s]', $self->get_profile_source );
   $self->log_info( '            region: [%s]', $self->get_region );
   $self->section_break;

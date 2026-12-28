@@ -16,6 +16,7 @@ path:
 extra-files:
   - LICENSE
   - README.md
+  - README-HACKING.md
   - share:
     - README.md
     - ChangeLog

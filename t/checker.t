@@ -36,6 +36,7 @@ use Test::More;
   sub get_region { return shift->{region}; }
   sub get_route53_profile { return shift->{dns_profile}; }
   sub get_no_profile { return shift->{no_profile}; }
+  sub route53_no_profile { return shift->{no_profile} ? 1 : 0; }
   sub get_log_level { return 'info'; }
   sub get_logger { return shift; }
   sub info { return; }
