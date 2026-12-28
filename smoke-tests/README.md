@@ -15,9 +15,11 @@ stack.
 - The `helloworld:latest` and `http-test:latest` images in sandbox ECR.
   See the App::FargateStack examples and Docker image build instructions.
 
-The supplied configurations use `us-east-1`. Review the account, VPC,
-subnets, image references, DNS zone IDs and profiles before running them
-in another environment. Use disposable stacks; these tests create and
+The supplied configurations use `us-east-1` and leave out everything
+App::FargateStack can find or choose for itself, including the VPC,
+subnets and hosted zone. Run `app-fargatestack --profile sandbox
+check-vpcs` to see which VPCs can run them. Review the profiles, domains,
+image references and account before running them in another environment. Use disposable stacks; these tests create and
 modify resources and may incur AWS charges.
 
 ## Test Configurations
@@ -34,6 +36,9 @@ Each configuration contains one task. `smoke-test` reads the task type,
 schedule and domain from the YAML file to select the appropriate workflow.
 The scheduled configuration runs once per minute.
 
+`smoke-test` does not change these files. It copies the configuration to
+`*-run.yml` (ignored by git) and runs the copy.
+
 ## Running the Tests
 
 Run a single test from this directory:
@@ -43,7 +48,15 @@ Run a single test from this directory:
 ```
 
 Services are stopped and scheduled tasks disabled at the end of a
-successful test. The stack is retained for inspection. To include teardown:
+successful test. The stack is retained for inspection, along with its
+`*-run.yml` file. To destroy it later:
+
+```bash
+app-fargatestack -c lps-smoke-https-run.yml destroy
+rm lps-smoke-https-run.yml
+```
+
+To include teardown, which also removes the copy:
 
 ```bash
 ./smoke-test lps-smoke-https.yml --destroy
@@ -55,8 +68,8 @@ requested.
 Run all tests, including teardown, stopping on the first failure:
 
 ```bash
-for config in lps-smoke-*.yml; do
-    ./smoke-test "$config" --destroy || break
+for name in test scheduled daemon http https; do
+    ./smoke-test "lps-smoke-$name.yml" --destroy || break
 done
 ```
 
@@ -91,16 +104,16 @@ normal successful `helloworld` run.
 
 ## Results and Troubleshooting
 
-Each test writes its own log (e.g. `lps-smoke-https.log`), replacing the
+Each test writes its own log (e.g. `lps-smoke-https-run.log`), replacing the
 previous log for that configuration. `PASS` and exit status zero indicate
 success. A failure stops the script without automatic teardown, leaving
 the resources available for debugging. A failed service or scheduled task
 may still be running; stop or disable it before destroying its stack.
 
-App::FargateStack updates the YAML configuration during provisioning; keep
+App::FargateStack updates the `*-run.yml` copy during provisioning; keep
 it for subsequent `status`, `apply` and `destroy` commands. To investigate
-an interrupted HTTPS deployment, rerun `apply` using the same configuration
-to resume certificate validation rather than requesting a new certificate.
+an interrupted HTTPS deployment, rerun `apply` using the same `*-run.yml`
+file to resume certificate validation rather than requesting a new certificate.
 
 ## EFS lifecycle smoke test
 

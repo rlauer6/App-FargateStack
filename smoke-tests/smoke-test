@@ -19,6 +19,18 @@ destroy=${2:-}
 [[ -z "$destroy" || "$destroy" == --destroy ]] || usage
 [[ -f "$smoke_test" ]] || fail "$smoke_test not found"
 
+# App::FargateStack updates its configuration, so run a copy (*-run.yml) and
+# leave the original as it was committed.
+made_copy=
+if [[ "$smoke_test" != *-run.yml ]]; then
+    run_file=${smoke_test%.yml}-run.yml
+    [[ ! -e "$run_file" ]] ||
+        fail "$run_file is left from an earlier run; use it to continue, or destroy that stack and remove the file"
+    cp "$smoke_test" "$run_file"
+    smoke_test=$run_file
+    made_copy=1
+fi
+
 # Read the same YAML format as App::FargateStack (one task per smoke test).
 metadata=$(perl -MYAML=LoadFile -e '
   my $config = LoadFile($ARGV[0]);
@@ -214,6 +226,7 @@ esac
 # Preserve the stack for inspection unless teardown was explicitly requested.
 if [[ "$destroy" == --destroy ]]; then
     run destroy
+    [[ -z "$made_copy" ]] || rm -f "$smoke_test" "$smoke_test.bak"
 fi
 
 echo "PASS: $task ($type)" | tee -a "$log"

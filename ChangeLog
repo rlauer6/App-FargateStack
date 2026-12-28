@@ -1,5 +1,13 @@
 Mon Dec 28 06:16:40 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.1-50]:
+	* smoke-tests/*.yml
+	- keep only the required settings
+	* smoke-tests/smoke-test
+	- run a *-run.yml copy, remove it after a successful --destroy
+	* smoke-tests/README.md
+	- describe the *-run.yml copies
+
 	[1.1.1-49]:
 	* README.md: generated
 	* project.mk
