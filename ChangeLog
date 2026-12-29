@@ -1,5 +1,9 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-9]:
+	* README-HACKING.md.in
+	- review changes
+
 	[1.1.2-8]:
 	* README-HACKING.md.in
 	- reorganize the container steps, remove --no-profile

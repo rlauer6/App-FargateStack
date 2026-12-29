@@ -6,7 +6,7 @@
 * [Building in a Container](#building-in-a-container)
   * [1. Get the source](#1-get-the-source)
   * [2. Start the container](#2-start-the-container)
-  * [3. Build the distribution tarball](#3-build-the-distribution-tarball)
+  * [3. Build the project](#3-build-the-project)
   * [4. Set up your environment](#4-set-up-your-environment)
   * [5. Try it](#5-try-it)
   * [6. Check your permissions and VPC setup](#6-check-your-permissions-and-vpc-setup)
@@ -17,6 +17,7 @@
 * [Project Structure](#project-structure)
   * [`bin`](#bin)
   * [`docker`](#docker)
+  * [`examples`](#examples)
   * [`lib/App`](#libapp)
   * [`lib/App/FargateStack`](#libappfargatestack)
   * [`lib/App/FargateStack/Builder`](#libappfargatestackbuilder)
@@ -54,16 +55,17 @@ git clone https://github.com/rlauer6/App-FargateStack.git
 cd App-FargateStack
 ```
 
-Use a fresh clone. If you have already built the project on your own
-system, remove `local/` first. It contains compiled modules that may
-not work in the container.
+If you use an existing clone that you built on your own system, remove
+`local/` first. It contains compiled modules that may not work in the
+container.
 
 ## 2. Start the container
 
-The `rlauer/app-fargatestack-dev` image has Perl, the build tools and
-the Docker client. Your clone is mounted at `/work`, so you can edit
-files with your usual editor and commit them from outside of the
-container.
+The `rlauer/app-fargatestack-dev` image has Perl and the build tools.
+Start it from the `App-FargateStack` directory that you just cloned. The
+contents of that directory are at `/work` in the container, for example
+`/work/lib` and `/work/bin`. You can edit files with your usual editor
+and commit them from outside of the container.
 
 To run what you build against AWS, the container needs your credentials
 when it starts. [Export them](#aws-credentials) first, then:
@@ -85,15 +87,16 @@ docker run --rm -it -v "$PWD:/work" rlauer/app-fargatestack-dev
 
 The files you create in the container belong to you.
 
-## 3. Build the distribution tarball
+## 3. Build the project
 
 ```sh
 make
 ```
 
-This takes 2-3 minutes the first time, because it installs the modules
-that the project requires in `local/`. After that it only does what is
-needed.
+This generates the modules, runs the unit tests and creates the
+distribution tarball. It takes 2-3 minutes the first time, because it
+installs the modules that the project requires in `local/`. After that it
+only does what is needed.
 
 ## 4. Set up your environment
 
@@ -140,6 +143,9 @@ To change something, edit the `.in` version of the file and run `make`.
 This generates the modules in `lib`, runs the unit tests and creates a new
 tarball. The files without `.in` are generated, so do not edit them. Run
 `make` again after you switch branches or pull.
+
+While you are trying things, `make quick` builds without the linting and
+dependency scanning. Run `make help` to see the other targets.
 
 Before you run `app-fargatestack` to test your change, make sure that
 `PATH` and `PERL5LIB` point to [your build](#4-set-up-your-environment).
@@ -218,6 +224,9 @@ The modules that `App::FargateStack` requires are listed in `requires`.
 The build installs them in `local/`, not in your Perl installation. The
 AWS CLI is not required.
 
+Then continue with [setting up your environment](#4-set-up-your-environment).
+You can use your own AWS profiles, so you do not need to export credentials.
+
 [Back to Table of Contents](#table-of-contents)
 
 # Contributing
@@ -226,11 +235,12 @@ AWS CLI is not required.
 1. Make your change in the `.in` files. Commands and options are
    documented in `lib/App/FargateStack/Pod.pm.in`.
 1. Add a test in `t/` that fails without your change.
-1. Format the Perl files you changed with `make tidy-changed`. It uses
-   the project's `.perltidyrc`.
-1. Run `make`. It also runs the unit tests.
+1. Before you commit, run `make tidy-changed` to format the modules you
+   changed. It uses the project's `.perltidyrc`.
+1. Run `make`, not `make quick`. It also runs the unit tests.
 1. Check `git status`. Do not commit changes to `Makefile` or the files in
-   `.includes/`. They belong to CMB.
+   `.includes/`. They belong to CMB. You do not need to update the
+   `ChangeLog`.
 1. Open a pull request that describes the problem and how you tested the
    change. Say whether you ran it on AWS.
 
@@ -280,6 +290,11 @@ contexts for the two smoke-test images, the development environment
 and the distributable CLI image. See
 [docker/README.md](docker/README.md).
 
+## `examples`
+
+Sample configurations for each type of stack. See
+[examples/README.md](examples/README.md).
+
 ## `lib/App`
 
 The `lib/App` directory contains Perl modules that interface
@@ -306,7 +321,7 @@ with the AWS API and the module that is essentially the
   lib/App/STS.pm.in
   lib/App/WafV2.pm.in
   ```
-* The S3 adapter uses Amazon::S3::Lite 1.3.4 or later.
+* The S3 adapter uses Amazon::S3::Lite.
   ```
   lib/App/S3Api.pm.in
   ```
@@ -334,18 +349,25 @@ with the AWS API and the module that is essentially the
    ```
    lib/App/FargateStack/Builder.pm.in
    ```
-* These modules implement many of the commands. Methods named
+* These modules implement some of the commands. Methods named
   `cmd_{something}` are called directly from the driver script in
   response to command execution.
   ```
   lib/App/FargateStack/Autoscaling.pm.in
   lib/App/FargateStack/CloudTrail.pm.in
-  lib/App/FargateStack/Constants.pm.in
   lib/App/FargateStack/CreateStack.pm.in
   lib/App/FargateStack/Image.pm.in
   lib/App/FargateStack/Logs.pm.in
-  lib/App/FargateStack/Pod.pm.in
   lib/App/FargateStack/Route53.pm.in
+  ```
+* This module contains the documentation, which is also used by
+  `app-fargatestack help`.
+  ```
+  lib/App/FargateStack/Pod.pm.in
+  ```
+* This module contains the constants used by the project.
+  ```
+  lib/App/FargateStack/Constants.pm.in
   ```
 * This module implements the checks for `app-fargatestack check-permissions` and delegates the legacy checker entry point to the main CLI
   ```
@@ -362,7 +384,6 @@ with the AWS API and the module that is essentially the
   ```
   lib/App/FargateStack/AutoscalingConfig.pm.in
   ```
-
 * This module tags the resources of a stack, so that teardown only removes
   what the stack created.
   ```
@@ -396,7 +417,8 @@ with the AWS API and the module that is essentially the
 
 ## `t`
 
-This directory contains the unit and regression tests. Run `make test`.
+This directory contains the unit and regression tests. To run only the
+tests, use `make test`.
 
 ## `smoke-tests`
 
