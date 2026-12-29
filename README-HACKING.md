@@ -7,8 +7,10 @@
   * [1. Get the source](#1-get-the-source)
   * [2. Start the container](#2-start-the-container)
   * [3. Build the distribution tarball](#3-build-the-distribution-tarball)
-  * [4. Run your version](#4-run-your-version)
-  * [5. Make a change](#5-make-a-change)
+  * [4. Set up your environment](#4-set-up-your-environment)
+  * [5. Try it](#5-try-it)
+  * [6. Check your permissions and VPC setup](#6-check-your-permissions-and-vpc-setup)
+  * [7. Start hacking](#7-start-hacking)
   * [AWS Credentials](#aws-credentials)
 * [Building on Your Own System](#building-on-your-own-system)
 * [Contributing](#contributing)
@@ -20,7 +22,6 @@
   * [`lib/App/FargateStack/Builder`](#libappfargatestackbuilder)
   * [`t`](#t)
   * [`smoke-tests`](#smoke-tests)
-* [Rolling the Next Version (primary maintainer only)](#rolling-the-next-version-primary-maintainer-only)
 
 This README will explain what you need to build `App::FargateStack`
 from source...and possibly contribute to the project?
@@ -74,6 +75,8 @@ docker run --rm -it -v "$PWD:/work" \
   rlauer/app-fargatestack-dev
 ```
 
+The `-e` options pass the variables that you exported to the container.
+
 To only build the project and run the unit tests, you do not need them:
 
 ```sh
@@ -92,20 +95,34 @@ This takes 2-3 minutes the first time, because it installs the modules
 that the project requires in `local/`. After that it only does what is
 needed.
 
-## 4. Run your version
-
-```sh
-export PATH="$PWD/bin:$PATH"
-export PERL5LIB="$PWD/lib:$PWD/local/lib/perl5"
-
-app-fargatestack version
-app-fargatestack help
-```
+## 4. Set up your environment
 
 You need these settings each time you start a container or open a new
 shell.
 
-## 5. Make a change
+```sh
+export PATH="$PWD/bin:$PATH"
+export PERL5LIB="$PWD/lib:$PWD/local/lib/perl5"
+```
+
+## 5. Try it
+
+```sh
+app-fargatestack version
+app-fargatestack help
+```
+
+## 6. Check your permissions and VPC setup
+
+This uses AWS, so you need to have started the container with your
+credentials.
+
+```sh
+app-fargatestack check-permissions
+app-fargatestack check-vpcs
+```
+
+## 7. Start hacking
 
 Explore the [project structure](#project-structure). The project uses
 [CLI::Simple](https://metacpan.org/pod/CLI::Simple) to implement the CLI.
@@ -125,39 +142,31 @@ tarball. The files without `.in` are generated, so do not edit them. Run
 `make` again after you switch branches or pull.
 
 Before you run `app-fargatestack` to test your change, make sure that
-`PATH` and `PERL5LIB` point to [your build](#4-run-your-version).
+`PATH` and `PERL5LIB` point to [your build](#4-set-up-your-environment).
 
 [Back to Table of Contents](#table-of-contents)
 
 ## AWS Credentials
 
-You need credentials for any command that uses AWS, such as `plan` or
-`check-vpcs`. The container cannot read the ones on your system, so you
-pass them to it. Use an account where it is safe to create and delete
-resources.
+You need credentials for any command that uses AWS, such as
+`check-permissions`, `check-vpcs`, `plan`, or `apply`. The container
+does not have access to your credentials on the host, so you must pass them
+to it. Use an account where it is safe to create and delete resources.
 
-Get temporary credentials with the tool you normally use, and export them
-in your shell before you [start the container](#2-start-the-container):
+Export temporary credentials and the region in your shell before you
+[start the container](#2-start-the-container). If you have version 2 of
+the AWS CLI:
 
 ```sh
-export AWS_ACCESS_KEY_ID=...
-export AWS_SECRET_ACCESS_KEY=...
-export AWS_SESSION_TOKEN=...
+eval "$(aws configure export-credentials --profile my-profile --format env)"
 export AWS_DEFAULT_REGION=us-east-1
 ```
 
-The `-e` options pass these variables to the container without showing
-their values. When the credentials expire, leave the container, export new
-ones and start it again. What you built is still there.
+Otherwise export `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
+`AWS_SESSION_TOKEN` yourself.
 
-App::FargateStack uses them if you do not select a profile:
-
-```sh
-app-fargatestack check-vpcs
-```
-
-If your configuration file has a `profile`, add `--no-profile` to use the
-environment instead.
+When the credentials expire, leave the container, export new ones and
+start it again. What you built is still there.
 
 Do not mount `~/.aws`. Everything that runs in the container could read
 all of your profiles. If you need more than one profile, for example
@@ -395,43 +404,3 @@ These tests create and delete resources in your AWS account. See
 [smoke-tests/README.md](smoke-tests/README.md).
 
 [Back to Table of Contents](#table-of-contents)
-
-# Rolling the Next Version (primary maintainer only)
-
-To create a new version of `App::FargateStack` follow these steps:
-
-* Update the version number. Run:
-  * `make release` for normal bug fix release
-  * `make minor` for a feature release
-  * `make major` for an epic release
-* Update the `ChangeLog`
-* Build the tarball
-  ```
-  make clean && make && make install
-  ```
-* Commit all files and push to main
-  ```
-  git commit -m '1.m.n blah blah blah...'
-  git push origin main
-  git tag 1.m.n
-  git push --tags
-  ```
-* Update CPAN
-  ```
-  upload2cpan
-  ```
-* Update the CPAN mirror
-  ```
-  orepan2-s3 add App-FargateStack-1.m.n.tar.gz
-  ```
-* Update the website
-  ```
-  cd git/app-fargatestack-website
-  make install
-  ```
-* Update Dockerhub repo
-  ```
-  cd ~/git/App-FargateStack
-  make -C docker public
-  ```
-  * Update *News* section of repo notes

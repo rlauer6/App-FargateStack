@@ -96,9 +96,18 @@ my @tests = (
   [ 'default in config',      {}, 'default', 'default', 'default', qr/no\sprofile\swas\sselected/xsm ],
   [ 'default in credentials', { home => 'credentials' }, 'default', 'default', 'default', qr/no\sprofile\swas\sselected/xsm ],
   [ 'only an access key ID',  { env  => { AWS_ACCESS_KEY_ID => 'id' } }, 'default', 'default', 'default', qr/no\sprofile/xsm ],
-  [ 'other profiles only',    { home    => 'other' },                            undef, 'container or instance role', undef ],
-  [ 'nothing at all',         { home    => 'empty' },                            undef, 'container or instance role', undef ],
-  [ '--no-profile',           { options => { no_profile => 1 }, env => \%keys }, undef, '--no-profile',               undef ],
+  [ 'other profiles only',    { home => 'other' },                       undef,     'container or instance role', undef ],
+  [ 'nothing at all',         { home => 'empty' },                       undef,     'container or instance role', undef ],
+  [ 'configuration file, no ~/.aws', { config => { profile => 'yml' }, env => \%keys, home => 'empty' },
+    undef, 'environment credentials, no profiles here',
+    'yml', qr/\[yml\]\sis\snot\savailable\shere/xsm
+  ],
+  [ 'configuration file, not in ~/.aws',
+    { config => { profile => 'yml' }, env => \%keys, home => 'other' },
+    'yml', 'config', 'yml'
+  ],
+  [ 'configuration file, no ~/.aws, no keys', { config  => { profile    => 'yml' }, home => 'empty' }, 'yml', 'config', 'yml' ],
+  [ '--no-profile',                           { options => { no_profile => 1 }, env => \%keys }, undef, '--no-profile', undef ],
   [ '--no-profile, profile in file',
     { options => { no_profile => 1 }, config => { profile => 'yml' }, env => \%keys },
     undef, '--no-profile', 'yml'
@@ -156,6 +165,16 @@ subtest 'DNS profile' => sub {
   $stack = select_credentials( config => { profile => 'yml', %{$config} } );
   is $stack->{route53}->{no_profile}, 0,     'with a profile';
   is $stack->{route53}->{profile},    'dns', 'as before';
+};
+
+subtest 'DNS profile, no ~/.aws' => sub {
+  my %args = ( env => \%keys, home => 'empty' );
+
+  my $stack = select_credentials( %args, config => { profile => 'yml', route53 => { profile => 'yml' } } );
+  is $stack->{route53}->{no_profile}, 1, 'same profile, same credentials';
+
+  $stack = select_credentials( %args, config => { profile => 'yml', route53 => { profile => 'dns' } } );
+  is $stack->{route53}->{no_profile}, 0, 'another account, do not use these credentials';
 };
 
 done_testing;

@@ -633,6 +633,10 @@ The first of these that is set selects the credentials:
 - 5. The `default` profile, if you have one. You will see a warning.
 - 6. The role of the container or EC2 instance
 
+If there are no profiles at all, for example in a container, the
+credentials in the environment replace the `profile` in the configuration
+file. You will see a warning.
+
 Use `--no-profile` to use the credentials in the environment even if a
 profile is set in the history or the configuration file. A profile is only
 recorded in the configuration file if it was used.

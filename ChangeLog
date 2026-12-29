@@ -1,5 +1,20 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-8]:
+	* README-HACKING.md.in
+	- reorganize the container steps, remove --no-profile
+
+	[code]:
+	* lib/App/FargateStack/Init.pm.in
+	(_select_profile): use exported credentials if there are no profiles
+	(_has_environment_credentials): new
+	(_aws_profile_files): new
+	(route53_no_profile): same profile, same credentials
+	* lib/App/FargateStack/Pod.pm.in
+	- document it
+
+	[tests]:
+	* t/credentials.t: updated
 	[1.1.2-7]:
 	* README-HACKING.md.in
 	- add "Make a change", make runs the unit tests

@@ -14,7 +14,10 @@ use List::Util qw(any none);
 use Scalar::Util qw(reftype);
 use YAML qw(LoadFile);
 
+use Readonly;
 use Role::Tiny;
+
+Readonly::Scalar our $NO_PROFILES => 'environment credentials, no profiles here';
 
 our $VERSION = '@PACKAGE_VERSION@';
 
@@ -434,14 +437,23 @@ sub _select_profile {
   return ( $self->get_profile, 'command line' )
     if $self->get_profile;
 
-  return ( $config->{profile}, 'config' )
-    if $config->{profile};
+  if ( $config->{profile} ) {
+    return ( $config->{profile}, 'config' )
+      if !_has_environment_credentials() || _aws_profile_files();
+
+    # For example, in a container. There are no profiles at all, so this is
+    # not a misspelled one.
+    $self->log_warn( 'init-defaults: profile [%s] is not available here, using the credentials in the environment',
+      $config->{profile} );
+
+    return ( undef, $NO_PROFILES );
+  }
 
   return ( $ENV{AWS_PROFILE}, 'environment' )
     if $ENV{AWS_PROFILE};
 
   return ( undef, 'environment credentials' )
-    if $ENV{AWS_ACCESS_KEY_ID} && $ENV{AWS_SECRET_ACCESS_KEY};
+    if _has_environment_credentials();
 
   return ( 'default', 'default' )
     if _has_default_profile();
@@ -450,11 +462,23 @@ sub _select_profile {
 }
 
 ########################################################################
-sub _has_default_profile {
+sub _has_environment_credentials {
+########################################################################
+  return $ENV{AWS_ACCESS_KEY_ID} && $ENV{AWS_SECRET_ACCESS_KEY} ? $TRUE : $FALSE;
+}
+
+########################################################################
+sub _aws_profile_files {
 ########################################################################
   my $home = $ENV{HOME} // q{};
 
-  foreach my $file ( grep { -r $_ } map {"$home/.aws/$_"} qw(config credentials) ) {
+  return grep { -e $_ } map {"$home/.aws/$_"} qw(config credentials);
+}
+
+########################################################################
+sub _has_default_profile {
+########################################################################
+  foreach my $file ( grep { -r $_ } _aws_profile_files() ) {
     open my $fh, '<', $file
       or next;
 
@@ -481,7 +505,13 @@ sub route53_no_profile {
   return $FALSE
     if !$self->get_no_profile;
 
-  return $dns_profile && $self->get_profile_source ne '--no-profile' ? $FALSE : $TRUE;
+  my $source = $self->get_profile_source;
+
+  # the same profile for DNS is replaced by the same credentials
+  return $TRUE
+    if !$dns_profile || $source eq '--no-profile';
+
+  return $source eq $NO_PROFILES && $dns_profile eq ( $self->get_config->{profile} // q{} ) ? $TRUE : $FALSE;
 }
 
 ########################################################################

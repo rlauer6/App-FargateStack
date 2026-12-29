@@ -586,6 +586,10 @@ C<AWS_SESSION_TOKEN> for temporary credentials
 
 =back
 
+If there are no profiles at all, for example in a container, the
+credentials in the environment replace the C<profile> in the configuration
+file. You will see a warning.
+
 Use C<--no-profile> to use the credentials in the environment even if a
 profile is set in the history or the configuration file. A profile is only
 recorded in the configuration file if it was used.
