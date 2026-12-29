@@ -1,5 +1,13 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-13]:
+
+	* README-HACKING.md.in
+	- DNS in another account
+	- use docker/dev/run
+	- export credentials with amazon-credentials
+	* README-HACKING.md: generated
+
 	[1.1.2-12]:
 
 	[code]:

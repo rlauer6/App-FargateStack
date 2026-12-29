@@ -12,6 +12,7 @@
   * [6. Check your permissions and VPC setup](#6-check-your-permissions-and-vpc-setup)
   * [7. Start hacking](#7-start-hacking)
   * [AWS Credentials](#aws-credentials)
+  * [If Your DNS Is in Another Account](#if-your-dns-is-in-another-account)
 * [Building on Your Own System](#building-on-your-own-system)
 * [Contributing](#contributing)
 * [Project Structure](#project-structure)
@@ -68,22 +69,17 @@ contents of that directory are at `/work` in the container, for example
 and commit them from outside of the container.
 
 To run what you build against AWS, the container needs your credentials
-when it starts. [Export them](#aws-credentials) first, then:
+when it starts, so [export them](#aws-credentials) first. You do not need
+them to build the project and run the unit tests.
 
 ```sh
-docker run --rm -it -v "$PWD:/work" \
-  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
-  -e AWS_DEFAULT_REGION \
-  rlauer/app-fargatestack-dev
+docker/dev/run
 ```
 
-The `-e` options pass the variables that you exported to the container.
-
-To only build the project and run the unit tests, you do not need them:
-
-```sh
-docker run --rm -it -v "$PWD:/work" rlauer/app-fargatestack-dev
-```
+This starts a shell in the container. The script is a `docker run` command
+that mounts the directory and passes the AWS variables that you exported.
+To run one command instead of a shell, add it to the end, for example
+`docker/dev/run make`.
 
 The files you create in the container belong to you.
 
@@ -173,13 +169,21 @@ You need credentials for any command that uses AWS, such as
 does not have access to your credentials on the host, so you must pass them
 to it. Use an account where it is safe to create and delete resources.
 
-Export temporary credentials and the region in your shell before you
+Export your credentials and the region in your shell before you
 [start the container](#2-start-the-container). If you have version 2 of
 the AWS CLI:
 
 ```sh
 eval "$(aws configure export-credentials --profile my-profile --format env)"
 export AWS_DEFAULT_REGION=us-east-1
+```
+
+Or, if you have version 2.1.0 or later of
+[Amazon::Credentials](https://metacpan.org/pod/Amazon::Credentials), which
+does not need the AWS CLI:
+
+```sh
+eval "$(amazon-credentials --profile my-profile --region)"
 ```
 
 Otherwise export `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
@@ -189,9 +193,98 @@ When the credentials expire, leave the container, export new ones and
 start it again. What you built is still there.
 
 Do not mount `~/.aws`. Everything that runs in the container could read
-all of your profiles. If you need more than one profile, for example
-because your DNS is in another account, or to run the smoke tests, use a
+all of your profiles. To run the smoke tests, use a
 [build on your own system](#building-on-your-own-system) instead.
+
+## If Your DNS Is in Another Account
+
+You only need this for HTTP and HTTPS services, if your hosted zone is not
+in the account that you use for testing.
+
+`App::FargateStack` can use separate credentials for Route 53. Use a role
+that can only change the zone, not the credentials of an administrator of
+that account.
+
+**1. Create the role** in the DNS account. It needs two documents. The
+first is `trust.json`, which says who can use the role. This is the user
+that you use for testing, in the other account:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow",
+      "Principal": { "AWS": "arn:aws:iam::TEST_ACCOUNT:user/YOUR_USER" },
+      "Action": "sts:AssumeRole" }
+  ]
+}
+```
+
+The second is `dns-policy.json`, which says what the role can do:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow",
+      "Action": "route53:ListHostedZones",
+      "Resource": "*" },
+    { "Effect": "Allow",
+      "Action": [
+        "route53:GetHostedZone",
+        "route53:ListResourceRecordSets",
+        "route53:ChangeResourceRecordSets"
+      ],
+      "Resource": "arn:aws:route53:::hostedzone/YOUR_ZONE_ID" }
+  ]
+}
+```
+
+This allows changes to any record in that zone, so do not use a zone that
+you cannot afford to break.
+
+```sh
+aws iam create-role --profile dns-admin --role-name fargatestack-dns \
+  --assume-role-policy-document file://trust.json
+
+aws iam put-role-policy --profile dns-admin --role-name fargatestack-dns \
+  --policy-name route53 --policy-document file://dns-policy.json
+```
+
+Your test user also needs permission to call `sts:AssumeRole` for the role.
+
+**2. Add a profile** for the role to `~/.aws/config`:
+
+```ini
+[profile dns]
+role_arn       = arn:aws:iam::DNS_ACCOUNT:role/fargatestack-dns
+source_profile = my-profile
+```
+
+**3. Use it.** On your own system, name the profile:
+
+```sh
+app-fargatestack plan --dns-profile dns
+```
+
+For the container, export the credentials with names that start with
+`AWS_ROUTE53_`, in addition to those for your test account. With the AWS
+CLI:
+
+```sh
+eval "$(aws configure export-credentials --profile dns --format env |
+  sed 's/AWS_/AWS_ROUTE53_/')"
+```
+
+Or with `amazon-credentials`:
+
+```sh
+eval "$(amazon-credentials --profile dns --prefix AWS_ROUTE53_)"
+```
+
+Then [start the container](#2-start-the-container). The title of the
+`check-permissions` report shows `Route53 profile: [AWS_ROUTE53_*]` if they
+are used. They are valid for one hour, unless you change the role.
 
 [Back to Table of Contents](#table-of-contents)
 
@@ -240,6 +333,8 @@ AWS CLI is not required.
 
 Then continue with [setting up your environment](#4-set-up-your-environment).
 You can use your own AWS profiles, so you do not need to export credentials.
+If you need another one for DNS, see
+[If Your DNS Is in Another Account](#if-your-dns-is-in-another-account).
 
 [Back to Table of Contents](#table-of-contents)
 
@@ -301,7 +396,8 @@ For the most part you should never have to muck with these.
 
 The `docker` directory contains the Makefile and separate build
 contexts for the two smoke-test images, the development environment
-and the distributable CLI image. See
+and the distributable CLI image. `docker/dev/run` starts the development
+container. See
 [docker/README.md](docker/README.md).
 
 ## `examples`
