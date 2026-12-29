@@ -1,5 +1,12 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-14]:
+
+	* README-HACKING.md.in: link to instructions for the DNS role
+	* README-HACKING.md: generated
+	* README.md: likewise
+	* lib/App/FargateStack/Pod.pm.in: how to create a role for DNS
+
 	[1.1.2-13]:
 
 	* README-HACKING.md.in

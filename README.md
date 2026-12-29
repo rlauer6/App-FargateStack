@@ -22,6 +22,8 @@
 * [CLI OPTION DEFAULTS](#cli-option-defaults)
   * [AWS Credentials](#aws-credentials)
   * [AWS Credentials for DNS](#aws-credentials-for-dns)
+    * [Create a Role for DNS](#create-a-role-for-dns)
+    * [Environment Variables](#environment-variables)
   * [Disabling and Resetting](#disabling-and-resetting)
   * [Notes](#notes)
 * [COMMAND LIST](#command-list)
@@ -626,13 +628,13 @@ The region is the one in the configuration file. If there is none, it is
 
 The first of these that is set selects the credentials:
 
-- 1. `--profile`
-- 2. `profile` in the configuration file
-- 3. `AWS_PROFILE`
-- 4. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with
+1. `--profile`
+2. `profile` in the configuration file
+3. `AWS_PROFILE`
+4. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with
 `AWS_SESSION_TOKEN` for temporary credentials
-- 5. The `default` profile, if you have one. You will see a warning.
-- 6. The role of the container or EC2 instance
+5. The `default` profile, if you have one. You will see a warning.
+6. The role of the container or EC2 instance
 
 If there are no profiles at all, for example in a container, the
 credentials in the environment replace the `profile` in the configuration
@@ -644,18 +646,98 @@ the configuration file if it was used.
 
 ## AWS Credentials for DNS
 
-Your hosted zone may be in a different account. The first of these that is
-set selects the credentials that are used for Route 53:
+Many companies have a separate account for managing DNS. If the account
+that you are working in does not manage its own DNS, you need to select a
+profile or environment credentials that can use the Route 53 API in the
+account that does.
 
-- 1. `--dns-profile` (or `--route53-profile`)
-- 2. `AWS_ROUTE53_ACCESS_KEY_ID` and `AWS_ROUTE53_SECRET_ACCESS_KEY`,
+The first of these that is set selects the credentials that are used for
+Route 53:
+
+1. `--dns-profile` (or `--route53-profile`)
+2. `AWS_ROUTE53_ACCESS_KEY_ID` and `AWS_ROUTE53_SECRET_ACCESS_KEY`,
 with `AWS_ROUTE53_SESSION_TOKEN` for temporary credentials
-- 3. `route53.profile` in the configuration file
-- 4. The credentials that are used for the stack
+3. `route53.profile` in the configuration file
+4. The credentials that are used for the stack
 
-The variables are for environments that do not have profiles, such as a
-container. They are only used for Route 53, and are not recorded in the
-configuration file. If you have a profile for the DNS account:
+`plan` and `apply` show which credentials are used for Route 53.
+
+### Create a Role for DNS
+
+Best practice is to create a role specifically for managing DNS, so that
+`App::FargateStack` cannot do anything else in that account. In this
+example the stack is in the `sandbox` account and DNS is in the `prod`
+account. Use a `prod` profile that has IAM permissions to create the role.
+
+First, create the role with a trust policy that allows your `sandbox`
+user to assume it. Replace `SANDBOX_ACCOUNT` and `YOUR_USER`. This
+command shows the ARN of your user:
+
+    aws sts get-caller-identity --profile sandbox
+
+    cat >trust.json <<'EOT'
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        { "Effect": "Allow",
+          "Principal": { "AWS": "arn:aws:iam::SANDBOX_ACCOUNT:user/YOUR_USER" },
+          "Action": "sts:AssumeRole" }
+      ]
+    }
+    EOT
+
+    aws iam create-role \
+      --profile prod \
+      --role-name fargatestack-dns \
+      --assume-role-policy-document file://trust.json
+
+Then set the permissions of the role. `App::FargateStack` only requires
+four. Replace `YOUR_ZONE_ID`, or use a list if you have more than one
+zone. The role can change any record in these zones.
+
+    cat >route53-policy.json <<'EOT'
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        { "Effect": "Allow",
+          "Action": "route53:ListHostedZones",
+          "Resource": "*" },
+        { "Effect": "Allow",
+          "Action": [
+            "route53:GetHostedZone",
+            "route53:ListResourceRecordSets",
+            "route53:ChangeResourceRecordSets"
+          ],
+          "Resource": [ "arn:aws:route53:::hostedzone/YOUR_ZONE_ID" ] }
+      ]
+    }
+    EOT
+
+    aws iam put-role-policy \
+      --profile prod \
+      --role-name fargatestack-dns \
+      --policy-name route53 \
+      --policy-document file://route53-policy.json
+
+Your sandbox user also needs a policy, in the sandbox account, that
+allows sts:AssumeRole for this role. AdministratorAccess and
+PowerUserAccess already include it.
+
+Finally, add a profile for the role to `~/.aws/config` and test it:
+
+    [profile dns]
+    role_arn       = arn:aws:iam::PROD_ACCOUNT:role/fargatestack-dns
+    source_profile = sandbox
+
+    aws route53 list-hosted-zones --profile dns
+
+    app-fargatestack plan --dns-profile dns
+
+### Environment Variables
+
+The `AWS_ROUTE53_*` variables are for environments that do not have
+profiles, such as a container. They are only used for Route 53, and are
+not recorded in the configuration file. To set them from a profile:
 
     eval "$(aws configure export-credentials --profile dns --format env | \
       sed 's/AWS_/AWS_ROUTE53_/')"
@@ -663,15 +745,6 @@ configuration file. If you have a profile for the DNS account:
 or, using `amazon-credentials` version 2.1.0 or later:
 
     eval "$(amazon-credentials --profile dns --prefix AWS_ROUTE53_)"
-
-`plan` and `apply` show which credentials are used for Route 53.
-
-These are the only permissions that the credentials need:
-
-    route53:ListHostedZones
-    route53:GetHostedZone
-    route53:ListResourceRecordSets
-    route53:ChangeResourceRecordSets
 
 ## Disabling and Resetting
 

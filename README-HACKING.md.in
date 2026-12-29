@@ -178,67 +178,11 @@ all of your profiles. To run the smoke tests, use a
 You only need this for HTTP and HTTPS services, if your hosted zone is not
 in the account that you use for testing.
 
-`App::FargateStack` can use separate credentials for Route 53. Use a role
-that can only change the zone, not the credentials of an administrator of
-that account.
+First, [create a role and a profile for
+DNS](README.md#create-a-role-for-dns). The examples below use a profile
+named `dns`.
 
-**1. Create the role** in the DNS account. It needs two documents. The
-first is `trust.json`, which says who can use the role. This is the user
-that you use for testing, in the other account:
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    { "Effect": "Allow",
-      "Principal": { "AWS": "arn:aws:iam::TEST_ACCOUNT:user/YOUR_USER" },
-      "Action": "sts:AssumeRole" }
-  ]
-}
-```
-
-The second is `dns-policy.json`, which says what the role can do:
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    { "Effect": "Allow",
-      "Action": "route53:ListHostedZones",
-      "Resource": "*" },
-    { "Effect": "Allow",
-      "Action": [
-        "route53:GetHostedZone",
-        "route53:ListResourceRecordSets",
-        "route53:ChangeResourceRecordSets"
-      ],
-      "Resource": "arn:aws:route53:::hostedzone/YOUR_ZONE_ID" }
-  ]
-}
-```
-
-This allows changes to any record in that zone, so do not use a zone that
-you cannot afford to break.
-
-```sh
-aws iam create-role --profile dns-admin --role-name fargatestack-dns \
-  --assume-role-policy-document file://trust.json
-
-aws iam put-role-policy --profile dns-admin --role-name fargatestack-dns \
-  --policy-name route53 --policy-document file://dns-policy.json
-```
-
-Your test user also needs permission to call `sts:AssumeRole` for the role.
-
-**2. Add a profile** for the role to `~/.aws/config`:
-
-```ini
-[profile dns]
-role_arn       = arn:aws:iam::DNS_ACCOUNT:role/fargatestack-dns
-source_profile = my-profile
-```
-
-**3. Use it.** On your own system, name the profile:
+On your own system, name the profile:
 
 ```sh
 app-fargatestack plan --dns-profile dns
