@@ -410,7 +410,8 @@
 
 # ./work/App-FargateStack/lib/App/FargateStack/Builder/Cluster.pm.in
 ./work/App-FargateStack/lib/App/FargateStack/Builder/Cluster.pm: \
-    ./lib/App/FargateStack/Constants.pm
+    ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Ownership.pm
 
 # ./work/App-FargateStack/lib/App/FargateStack/Builder/EFS.pm.in
 ./work/App-FargateStack/lib/App/FargateStack/Builder/EFS.pm: \

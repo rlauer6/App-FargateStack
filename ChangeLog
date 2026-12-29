@@ -1,5 +1,11 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-7]:
+	* README-HACKING.md.in
+	- add "Make a change", make runs the unit tests
+	* lib/App/FargateStack/Pod.pm.in
+	- add INSTALLATION
+
 	[1.1.2-6]:
 	* README-HACKING.md.in
 	- show how to pass credentials when starting the container

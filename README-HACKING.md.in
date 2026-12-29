@@ -82,9 +82,30 @@ app-fargatestack version
 app-fargatestack help
 ```
 
-Edit the `.in` files, such as `lib/App/FargateStack.pm.in`. The files
-without `.in` are generated and are read-only. Run `make` after each
-change.
+You need these settings each time you start a container or open a new
+shell.
+
+## 5. Make a change
+
+Explore the [project structure](#project-structure). The project uses
+[CLI::Simple](https://metacpan.org/pod/CLI::Simple) to implement the CLI.
+Most commands are `cmd_` methods in `lib/App/FargateStack.pm.in`, and the
+code that builds AWS resources is organized as
+[Role::Tiny](https://metacpan.org/pod/Role::Tiny) roles.
+
+Calls to AWS go through [Amazon::API](https://metacpan.org/pod/Amazon::API)
+and the service classes generated from it, such as `Amazon::API::ECS`. The
+service classes are not on CPAN. `make` gets them from the mirror in
+`build-mirrors`, where you can also
+[verify their signatures](https://cpan.openbedrock.net/signature/index.html).
+
+To change something, edit the `.in` version of the file and run `make`.
+This generates the modules in `lib`, runs the unit tests and creates a new
+tarball. The files without `.in` are generated, so do not edit them. Run
+`make` again after you switch branches or pull.
+
+Before you run `app-fargatestack` to test your change, make sure that
+`PATH` and `PERL5LIB` point to [your build](#4-run-your-version).
 
 @TOC_BACK@
 
@@ -151,11 +172,10 @@ cpanm CPAN::Maker::Bootstrapper App::cpm Markdown::Render Pod::Markdown Perl::Ti
 * [Perl::Tidy](https://metacpan.org/pod/Perl::Tidy) and
   [Perl::Critic](https://metacpan.org/pod/Perl::Critic) - formatting and linting
 
-[Get the source](#1-get-the-source), then build and test it:
+[Get the source](#1-get-the-source), then build it:
 
 ```sh
 make
-make test
 ```
 
 If the build stops because CMB "has drifted", your CMB is not the version
@@ -179,7 +199,7 @@ AWS CLI is not required.
 1. Add a test in `t/` that fails without your change.
 1. Format the Perl files you changed with `make tidy-changed`. It uses
    the project's `.perltidyrc`.
-1. Run `make` and `make test`.
+1. Run `make`. It also runs the unit tests.
 1. Check `git status`. Do not commit changes to `Makefile` or the files in
    `.includes/`. They belong to CMB.
 1. Open a pull request that describes the problem and how you tested the

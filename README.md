@@ -2,6 +2,7 @@
 
 * [NAME](#name)
 * [SYNOPSIS](#synopsis)
+* [INSTALLATION](#installation)
 * [DESCRIPTION](#description)
 * [VERSION](#version)
 * [CURRENT STATUS OF `App::FargateStack`](#current-status-of-appfargatestack)
@@ -206,6 +207,27 @@ The checker is advisory; provisioning requires suitable AWS permissions
 and resources incur charges. See ["GETTING STARTED"](#getting-started) and the
 [App::FargateStack tutorials](https://app-fargatestack.tbcdevelopmentgroup.com/tutorial/index.html)
 for complete deployment walkthroughs.
+
+# INSTALLATION
+
+You need Perl 5.16 or later, a C compiler, `make`, and the development
+libraries for OpenSSL, expat and libzip. On Debian or Ubuntu:
+
+    sudo apt-get install -y build-essential cpanminus libssl-dev libexpat1-dev libzip-dev
+
+    sudo cpanm --mirror-only \
+      --mirror https://cpan.openbedrock.net/orepan2 \
+      --mirror https://cpan.metacpan.org \
+      App::FargateStack
+
+You need both mirrors. The classes that call AWS, such as
+`Amazon::API::ECS`, are not on CPAN. They come from the first mirror and
+everything else comes from CPAN. To verify the classes before you install
+them, see
+[Signatures & Provenance](https://cpan.openbedrock.net/signature/index.html).
+
+To use App::FargateStack without installing Perl modules, use the Docker
+image. See the [website](https://app-fargatestack.tbcdevelopmentgroup.com).
 
 # DESCRIPTION
 
