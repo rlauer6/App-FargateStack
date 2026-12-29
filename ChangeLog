@@ -1,4 +1,20 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.2-4]:
+	* README.md: generated
+	* README.md.in: likewise
+
+	[code]:
+	* lib/App/FargateStack/CreateStack.pm.in
+	(parse_efs_option): new
+	(parse_resource_option): new
+	(cmd_create_stack): accept efs, queue and bucket
+	* lib/App/FargateStack/Pod.pm.in
+	- document the new options
+
+	[tests]:
+	* t/create-stack.t: updated
+
 	[1.1.2-3]:
 
 	[code]:

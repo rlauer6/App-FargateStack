@@ -873,6 +873,30 @@ Optional clause arguments:
     autoscaling:requests[=VALUE] enable ALB request target tracking
     waf:default                  enable default WAF rules
     waf:base,sql,-admin          choose WAF rule keywords
+    efs:/MOUNT                   mount the stack's EFS filesystem
+    efs:FILESYSTEM-ID:/MOUNT     mount an existing EFS filesystem
+    queue:NAME                   use or create an SQS queue
+    bucket:NAME                  use or create an S3 bucket
+
+Any task can use `efs`, `queue` and `bucket`:
+
+- `efs:/data` adds an EFS filesystem to the stack, named after the
+application, and mounts it at `/data`. Other tasks with `efs:/MOUNT`
+mount the same filesystem.
+
+    Add `,readonly` to mount it read-only. An existing filesystem must accept
+    connections from the stack. Add `,authorize_ingress` to let `apply` add
+    the rule to its security groups:
+
+        efs:fs-0123456789abcdef0:/data,readonly,authorize_ingress
+
+    See ["FILESYSTEM SUPPORT"](#filesystem-support).
+
+- A stack has one queue and one bucket. They are written at the root
+of the configuration and every task in the stack can use them, so you only
+need to name them once. Use `bucket:NAME,readonly` to only allow reading.
+See ["SQS QUEUES"](#sqs-queues) and ["S3 BUCKETS"](#s3-buckets) for the other settings, such as a
+dead letter queue.
 
 Use autoscaling for HTTP/HTTPS and daemon services; requests applies
 only to HTTP/HTTPS. WAF is available on HTTPS clauses. Edit the YAML
@@ -888,6 +912,10 @@ Examples (assuming the example images have been published to ECR):
     app-fargatestack create-stack nightly scheduled:report image:app-fargatestack-helloworld 'schedule:cron(0 10 * * ? *)' env:RUN_ONCE=1
 
     app-fargatestack create-stack web https:website image:app-fargatestack-http-test domain:website.example.com
+
+    app-fargatestack create-stack reports \
+      scheduled:nightly image:reports 'schedule:cron(0 2 * * ? *)' efs:/data queue:report-jobs \
+      daemon:worker image:report-worker efs:/data,readonly bucket:my-finished-reports
 
     app-fargatestack create-stack mixed \
       daemon:worker image:app-fargatestack-helloworld \

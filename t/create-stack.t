@@ -91,6 +91,69 @@ subtest 'offline and explicit options' => sub {
   is_deeply defaults(), { config => 'demo.yml' }, 'no-update does not change defaults';
 };
 
+subtest 'efs, queue and bucket' => sub {
+  no warnings qw(qw); ## the options have commas
+
+  my ( $status, $output, $error ) = invoke(
+    qw(--no-update create-stack reports
+      task:load image:load efs:/data queue:jobs bucket:my-reports
+      daemon:worker image:worker efs:/mnt/data,readonly queue:jobs
+      daemon:other image:other efs:fs-0123456789abcdef0:/old,readonly,authorize_ingress bucket:my-reports)
+  );
+
+  is $status, 0, 'storage and queue options'
+    or diag $error;
+
+  is_deeply Load($output), {
+    app => { name => 'reports' },
+    efs => { name => 'reports-data' },
+    queue => { name => 'jobs' },
+    bucket => { name => 'my-reports' },
+    tasks => {
+      load => { type => 'task', image => 'load', efs => { mount_point => '/data' } },
+      worker => { type => 'daemon', image => 'worker', efs => { mount_point => '/mnt/data', readonly => 'true' } },
+      other => { type => 'daemon', image => 'other',
+        efs => { id => 'fs-0123456789abcdef0', mount_point => '/old', readonly => 'true', authorize_ingress => 'true' } },
+    },
+  }, 'shared resources at the root, mounts on the tasks';
+
+  ( $status, $output ) = invoke(qw(--no-update create-stack web task:a image:a efs:fs-01234567:/data bucket:my-reports,readonly));
+  is $status, 0, 'existing filesystem';
+  ok !exists Load($output)->{efs}, 'does not create another one';
+  is_deeply Load($output)->{bucket}, { name => 'my-reports', readonly => 'true' }, 'readonly bucket';
+
+  my @invalid = (
+    [ 'efs:'                       => qr/efs\sshould\sbe/xsm ],
+    [ 'efs:data'                   => qr/efs\sshould\sbe/xsm ],
+    [ 'efs:/'                      => qr/efs\sshould\sbe/xsm ],
+    [ 'efs:fs-01234567'            => qr/efs\sshould\sbe/xsm ],
+    [ 'efs:vol-01234567:/data'     => qr/efs\sshould\sbe/xsm ],
+    [ 'efs:/data,ro'               => qr/unrecognized\sefs\soption\s\[ro\]/xsm ],
+    [ 'efs:/data,authorize_ingress' => qr/only\sfor\san\sexisting/xsm ],
+    [ 'queue:'                     => qr/invalid\squeue\sname/xsm ],
+    [ 'queue:my.jobs'              => qr/invalid\squeue\sname/xsm ],
+    [ 'queue:jobs,readonly'        => qr/unrecognized\squeue\soption/xsm ],
+    [ 'bucket:My_Reports'          => qr/invalid\sbucket\sname/xsm ],
+    [ 'bucket:my-reports,rw'       => qr/unrecognized\sbucket\soption/xsm ],
+  );
+
+  foreach my $test (@invalid) {
+    my ( $option, $message ) = @{$test};
+    ( $status, $output, $error ) = invoke( qw(--no-update create-stack web task:a image:a), $option );
+    isnt $status, 0, "$option is rejected";
+    like $error, $message, 'says why';
+  }
+
+  ( $status, $output, $error ) = invoke(qw(--no-update create-stack web task:a image:a queue:one task:b image:b queue:two));
+  isnt $status, 0, 'two queues';
+  like $error, qr/one\squeue.*\[one\]\sand\s\[two\]/xsm, 'names both';
+
+  ( $status, $output, $error )
+    = invoke(qw(--no-update create-stack web task:a image:a bucket:my-reports task:b image:b bucket:my-reports,readonly));
+  isnt $status, 0, 'readonly for one task';
+  like $error, qr/for\sall\stasks\sor\snone/xsm, 'they share a role';
+};
+
 subtest 'workload clauses and environment' => sub {
   my ( $status, $output ) = invoke(
     qw(--no-update create-stack mixed task:job image:hello:latest env:RUN_ONCE=1

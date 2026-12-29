@@ -74,7 +74,7 @@ sub cmd_create_stack {
       }
 
       croak sprintf 'ERROR: unrecognized option [%s] for task [%s]', $key, $name
-        if $key !~ /\A(?:image|schedule|domain|waf|autoscaling)\z/xsm;
+        if $key !~ /\A(?:image|schedule|domain|waf|autoscaling|efs|queue|bucket)\z/xsm;
 
       croak sprintf 'ERROR: duplicate option [%s] for task [%s]', $key, $name
         if exists $options{$key};
@@ -129,6 +129,13 @@ sub cmd_create_stack {
       $self->parse_autoscaling_option( task => $task, config => $config, tag => 'autoscaling:' . $options{autoscaling} );
     }
 
+    $self->parse_efs_option( task => $task, config => $config, value => $options{efs} )
+      if exists $options{efs};
+
+    foreach my $resource ( grep { exists $options{$_} } qw(queue bucket) ) {
+      $self->parse_resource_option( resource => $resource, config => $config, value => $options{$resource} );
+    }
+
     $config->{tasks}->{$name} = $task;
   }
 
@@ -164,6 +171,92 @@ sub cmd_create_stack {
   print {*STDOUT} $yaml;
 
   return $SUCCESS;
+}
+
+########################################################################
+# efs:[filesystem-id:]mount-point[,readonly][,authorize_ingress]
+#
+# Without an id the filesystem belongs to the stack, and is shared by all
+# of the tasks that mount it.
+########################################################################
+sub parse_efs_option {
+########################################################################
+  my ( $self, %args ) = @_;
+
+  my ( $task, $config, $value ) = @args{qw(task config value)};
+
+  my ( $mount, @flags ) = split /,/xsm, $value, -1;
+
+  my ( $id, $mount_point ) = ( $mount // q{} ) =~ m{\A(?:(fs-[[:xdigit:]]+):)?(/[^:\s]+)\z}xsm;
+
+  croak sprintf 'ERROR: efs should be efs:/mount-point or efs:filesystem-id:/mount-point, not [efs:%s]', $value
+    if !$mount_point;
+
+  my $efs = { mount_point => $mount_point };
+
+  foreach my $flag (@flags) {
+    croak sprintf 'ERROR: unrecognized efs option [%s], use readonly or authorize_ingress', $flag
+      if $flag !~ /\A(?:readonly|authorize_ingress)\z/xsm;
+
+    croak 'ERROR: authorize_ingress is only for an existing filesystem'
+      if $flag eq 'authorize_ingress' && !$id;
+
+    $efs->{$flag} = 'true';
+  }
+
+  if ($id) {
+    $efs->{id} = $id;
+  }
+  else {
+    $config->{efs} //= { name => sprintf '%s-data', $config->{app}->{name} };
+  }
+
+  $task->{efs} = $efs;
+
+  return;
+}
+
+########################################################################
+# queue:name and bucket:name[,readonly]
+#
+# A stack has one of each. Tasks may repeat it, but not change it.
+########################################################################
+sub parse_resource_option {
+########################################################################
+  my ( $self, %args ) = @_;
+
+  my ( $resource, $config, $value ) = @args{qw(resource config value)};
+
+  my ( $name, @flags ) = split /,/xsm, $value, -1;
+
+  my %is_valid = (
+    queue  => qr/\A[[:alnum:]_-]{1,80}(?:[.]fifo)?\z/xsm,
+    bucket => qr/\A[[:lower:]\d][[:lower:]\d.-]{1,61}[[:lower:]\d]\z/xsm,
+  );
+
+  croak sprintf 'ERROR: invalid %s name [%s]', $resource, $name // q{}
+    if ( $name // q{} ) !~ $is_valid{$resource};
+
+  my $settings = { name => $name };
+
+  foreach my $flag (@flags) {
+    croak sprintf 'ERROR: unrecognized %s option [%s]', $resource, $flag
+      if $resource ne 'bucket' || $flag ne 'readonly';
+
+    $settings->{readonly} = 'true';
+  }
+
+  my $current = $config->{$resource} // $settings;
+
+  croak sprintf 'ERROR: a stack has one %s, but there are two: [%s] and [%s]', $resource, $current->{name}, $name
+    if $current->{name} ne $name;
+
+  croak sprintf 'ERROR: %s [%s] should be readonly for all tasks or none, they share a role', $resource, $name
+    if ( $current->{readonly} // q{} ) ne ( $settings->{readonly} // q{} );
+
+  $config->{$resource} = $settings;
+
+  return;
 }
 
 ########################################################################
