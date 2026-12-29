@@ -1,5 +1,14 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-5]:
+	* docker/dev/entrypoint: new
+	* docker/dev/Dockerfile
+	- run entrypoint, ignore CMB version drift
+	* docker/Makefile
+	- the dev image depends on entrypoint
+	* README-HACKING.md.in: updated
+	* README-HACKING.md: generated
+
 	[1.1.2-4]:
 	* README.md: generated
 	* README.md.in: likewise

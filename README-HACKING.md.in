@@ -44,57 +44,13 @@ the Docker client. Your clone is mounted at `/work`, so you can edit
 files with your usual editor and commit them from outside of the
 container.
 
-The command depends on how Docker runs on your system. To find out:
-
-```sh
-docker info --format '{{.SecurityOptions}}'
-```
-
-If the output includes `name=rootless`:
-
 ```sh
 docker run --rm -it -v "$PWD:/work" rlauer/app-fargatestack-dev
 ```
 
-You are `root` in the container, but that is your own account outside of
-it. The files you create belong to you.
+The files you create in the container belong to you.
 
-Otherwise:
-
-```sh
-docker run --rm -it --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp -v "$PWD:/work" rlauer/app-fargatestack-dev
-```
-
-The prompt will say `I have no name!`. That is harmless: the container
-does not know the name of your user ID.
-
-> If you see `Permission denied` in `/work`, you used the wrong one of
-> these two commands.
-
-## 3. Update the build system
-
-The project is built with
-[CPAN::Maker::Bootstrapper](https://metacpan.org/pod/CPAN::Maker::Bootstrapper)
-(CMB). The build stops if the installed CMB is not the version that the
-project's build files came from, so start with the latest one.
-
-With rootless Docker, run this in the container:
-
-```sh
-make upgrade
-```
-
-Otherwise you do not have permission to upgrade CMB in the container.
-Before you start it, get the latest image:
-
-```sh
-docker pull rlauer/app-fargatestack-dev
-```
-
-The container is removed when you leave it, and so is an upgraded CMB.
-
-## 4. Build and test
+## 3. Build and test
 
 ```sh
 make
@@ -106,7 +62,7 @@ that the project requires in `local/`. After that it only does what is
 needed. You do not need AWS credentials to build the project or run the
 unit tests.
 
-## 5. Run your version
+## 4. Run your version
 
 ```sh
 export PATH="$PWD/bin:$PATH"
@@ -191,9 +147,15 @@ cpanm CPAN::Maker::Bootstrapper App::cpm Markdown::Render Pod::Markdown Perl::Ti
 [Get the source](#1-get-the-source), then build and test it:
 
 ```sh
-make upgrade
 make
 make test
+```
+
+If the build stops because CMB "has drifted", your CMB is not the version
+that the project was last built with. That is fine, tell it to continue:
+
+```sh
+export CMB_VERSION_DRIFT=ignore
 ```
 
 The modules that `App::FargateStack` requires are listed in `requires`.
@@ -211,9 +173,8 @@ AWS CLI is not required.
 1. Format the Perl files you changed with `make tidy-changed`. It uses
    the project's `.perltidyrc`.
 1. Run `make` and `make test`.
-1. Check `git status`. Leave `Makefile` and the files in `.includes/` out
-   of your commit. They belong to CMB, and `make upgrade` may have
-   updated them.
+1. Check `git status`. Do not commit changes to `Makefile` or the files in
+   `.includes/`. They belong to CMB.
 1. Open a pull request that describes the problem and how you tested the
    change. Say whether you ran it on AWS.
 

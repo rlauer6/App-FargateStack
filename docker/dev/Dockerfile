@@ -22,5 +22,13 @@ RUN cpm install --global --show-build-log-on-failure \
        CPAN::Maker::Bootstrapper App::cpm Markdown::Render Pod::Markdown Perl::Critic Perl::Tidy \
     && rm -rf /root/.perl-cpm
 
+# The project has the build files that it needs. It does not matter if
+# they came from another version of CMB.
+ENV CMB_VERSION_DRIFT=ignore CMB_UPDATE_CHECK=off
+
+COPY entrypoint /usr/local/bin/entrypoint
+RUN chmod 755 /usr/local/bin/entrypoint
+
 WORKDIR /work
+ENTRYPOINT ["entrypoint"]
 CMD ["/bin/bash"]

@@ -1,0 +1,30 @@
+#!/bin/bash
+# Run as the user that owns the mounted directory, so that the files
+# created here belong to that user on the host.
+#
+# With rootless Docker the owner is root, which is the host user.
+
+set -e
+
+uid=$(stat -c %u .)
+gid=$(stat -c %g .)
+
+if [[ $(id -u) != 0 || $uid = 0 ]]; then
+    exec "$@"
+fi
+
+if ! getent passwd "$uid" >/dev/null; then
+    echo "dev:x:$uid:$gid::/home/dev:/bin/bash" >> /etc/passwd
+fi
+
+export HOME=/home/dev
+mkdir -p "$HOME"
+chown "$uid:$gid" "$HOME"
+
+# allow the use of a Docker socket, if one was mounted
+groups=$gid
+if [[ -S /var/run/docker.sock ]]; then
+    groups+=,$(stat -c %g /var/run/docker.sock)
+fi
+
+exec setpriv --reuid "$uid" --regid "$gid" --groups "$groups" "$@"

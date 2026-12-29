@@ -122,7 +122,7 @@ http-test: .cache/http-test.id
 $(PROJECT): .cache/$(PROJECT).id
 $(CLI_IMAGE): .cache/$(CLI_IMAGE).id
 
-.cache/$(PROJECT).id: dev/Dockerfile Makefile | .cache
+.cache/$(PROJECT).id: dev/Dockerfile dev/entrypoint Makefile | .cache
 	$(build-image)
 
 # The CLI build consumes a distribution, not the repository. Stage only
