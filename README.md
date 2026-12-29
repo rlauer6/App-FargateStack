@@ -922,7 +922,7 @@ Exit codes:
     1  At least one WARN and no FAIL
     2  At least one FAIL
 
-Use the same command via `app-FargateStack-docker` for the Docker CLI
+Use the same command via `app-fargatestack-docker` for the Docker CLI
 image. The former checker entry point and Docker checker wrapper remain
 available for compatibility (`--secrets` and `--no-secrets` are accepted
 by the former Perl entry point).
@@ -1768,7 +1768,7 @@ inspect the deployment plan, and then apply it.
 is not required for provisioning or image publication.
 - Perl >= 5.16.3
 
-    _NOTE: If you use `App::FargateStack-docker` you only need
+    _NOTE: If you use `app-fargatestack-docker` you only need
     **Docker**. You only need Perl and the required Perl modules if you
     install `App::FargateStack` from the CPAN repository._
 
@@ -1776,14 +1776,14 @@ is not required for provisioning or image publication.
     detailed installation instructions.
 
 - **Docker** - required for building and pushing container images or
-for using the `app-FargateStack-docker` implementation
+for using the `app-fargatestack-docker` implementation
 - An appropriately configured **AWS account**
 
     You can check your current environment's suitability for building
     Fargate applications using ["check-permissions"](#check-permissions).
 
         app-fargatestack --profile my-profile check-permissions
-        app-FargateStack-docker --region us-east-1 check-permissions
+        app-fargatestack-docker --region us-east-1 check-permissions
 
     Your profile should allow creation of the resources you wish to
     provision, including the ability to create IAM roles and policies. Grant only
@@ -3215,11 +3215,11 @@ not want to install Perl can use the Docker image
 `rlauer/app-fargatestack:latest`; installing the distribution directly
 is also supported.
 
-The Docker launcher `app-FargateStack-docker` uses the published
+The Docker launcher `app-fargatestack-docker` uses the published
 image by default. It can also be installed as a standalone Bash
 executable without Perl. Set `AFS_IMAGE` to select another image.
 
-    app-FargateStack-docker --version
+    app-fargatestack-docker --version
 
 The launcher uses ambient AWS credentials supplied by the host
 environment and does not mount credential files. Offline commands

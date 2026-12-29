@@ -21,8 +21,8 @@ resources
 *-review-2*.annotate
 **/*.crit
 **/*.tdy
-bin/app-FargateStack-checker-docker
-bin/app-FargateStack-docker
+bin/app-fargatestack-checker-docker
+bin/app-fargatestack-docker
 bin/app-fargatestack
 **/*.checked
 **/*.raw

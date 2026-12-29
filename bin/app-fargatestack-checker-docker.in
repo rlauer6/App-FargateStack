@@ -13,4 +13,4 @@ for ARG in "$@"; do
     esac
 done
 
-AFS_DOCKER=0 exec "$(dirname "$0")/app-FargateStack-docker" check-permissions "${ARGS[@]}"
+AFS_DOCKER=0 exec "$(dirname "$0")/app-fargatestack-docker" check-permissions "${ARGS[@]}"

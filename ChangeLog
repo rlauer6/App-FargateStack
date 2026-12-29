@@ -1,5 +1,24 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-15]:
+
+	[code]:
+	* .gitignore: rename Docker launchers
+	* README-FARGATE.md: fix command name
+	* README-HACKING.md: generated
+	* README-HACKING.md.in: rename Docker launchers
+	* README.md: generated
+	* README.md.in: likewise
+	* bin/app-FargateStack-checker-docker.in: rename to app-fargatestack-checker-docker.in
+	* bin/app-FargateStack-docker.in: rename to app-fargatestack-docker.in
+	* docker/README.md: generated
+	* docker/README.md.in: rename Docker launchers
+	* lib/App/FargateStack.pm.in: fix command name in run-task message
+	* lib/App/FargateStack/Pod.pm.in: rename Docker launchers
+
+	[tests]:
+	* t/docker-launcher.t: rename Docker launchers
+
 	[1.1.2-14]:
 
 	* README-HACKING.md.in: link to instructions for the DNS role

@@ -10,8 +10,8 @@ use IPC::Open3 qw(open3);
 use Symbol qw(gensym);
 use Test::More;
 
-my $launcher = -f 'bin/app-FargateStack-docker' ? 'bin/app-FargateStack-docker' : 'bin/app-FargateStack-docker.in';
-my $checker = -f 'bin/app-FargateStack-checker-docker' ? 'bin/app-FargateStack-checker-docker' : 'bin/app-FargateStack-checker-docker.in';
+my $launcher = -f 'bin/app-fargatestack-docker' ? 'bin/app-fargatestack-docker' : 'bin/app-fargatestack-docker.in';
+my $checker = -f 'bin/app-fargatestack-checker-docker' ? 'bin/app-fargatestack-checker-docker' : 'bin/app-fargatestack-checker-docker.in';
 
 plan skip_all => 'Docker launcher sources unavailable'
   if !-f $launcher || !-f $checker;
@@ -22,7 +22,7 @@ plan skip_all => 'Bash unavailable'
 
 my $dir = tempdir( CLEANUP => 1 );
 
-foreach my $pair ( [ $launcher, 'app-FargateStack-docker' ], [ $checker, 'app-FargateStack-checker-docker' ] ) {
+foreach my $pair ( [ $launcher, 'app-fargatestack-docker' ], [ $checker, 'app-fargatestack-checker-docker' ] ) {
   my ( $source, $name ) = @{$pair};
 
   copy $source, "$dir/$name" or die $OS_ERROR;
@@ -80,7 +80,7 @@ local $ENV{AWS_SECRET_ACCESS_KEY} = 'test-secret';
 local $ENV{AWS_SESSION_TOKEN} = 'test-token';
 
 subtest 'default invocation' => sub {
-  my ( $status, $args, $error ) = invoke( 'app-FargateStack-docker', '--region', 'us-east-1', 'plan' );
+  my ( $status, $args, $error ) = invoke( 'app-fargatestack-docker', '--region', 'us-east-1', 'plan' );
 
   is $status, 0, 'success';
   is $error, q{}, 'no diagnostics';
@@ -91,17 +91,17 @@ subtest 'default invocation' => sub {
   unlike $options, qr/test-key-id|test-secret|test-token|AWS_PROFILE|[.]aws|docker[.]sock|--tty/xsm, 'no secret values, profile mounts, socket or TTY';
   like $options, qr/--workdir\n\/work/xsm, 'working directory';
 
-  ( $status, $args ) = invoke('app-FargateStack-docker');
+  ( $status, $args ) = invoke('app-fargatestack-docker');
   is_deeply [ @{$args}[-2 .. -1] ], [qw(--no-profile help)], 'default help';
 
   local $ENV{MOCK_DOCKER_EXIT} = 7;
-  ( $status, $args ) = invoke( 'app-FargateStack-docker', 'run-task' );
+  ( $status, $args ) = invoke( 'app-fargatestack-docker', 'run-task' );
   is $status, 7, 'exit status preserved';
 };
 
 subtest 'explicit Docker access' => sub {
   local $ENV{AFS_DOCKER} = 1;
-  my ( $status, $args, $error ) = invoke( 'app-FargateStack-docker', 'deploy-image', 'web:v1' );
+  my ( $status, $args, $error ) = invoke( 'app-fargatestack-docker', 'deploy-image', 'web:v1' );
 
   is $status, 0, 'success';
   is $error, q{}, 'no diagnostics';
@@ -110,7 +110,7 @@ subtest 'explicit Docker access' => sub {
   like $options, qr/--mount\ntype=bind,source=\/var\/run\/docker[.]sock,target=\/var\/run\/docker[.]sock/xsm, 'socket mounted';
   like $options, qr/--group-add\n1234/xsm, 'socket group added';
 
-  ( $status, $args ) = invoke( 'app-FargateStack-checker-docker', '--no-secrets', 'ExampleRole' );
+  ( $status, $args ) = invoke( 'app-fargatestack-checker-docker', '--no-secrets', 'ExampleRole' );
   is $status, 0, 'legacy checker succeeds';
   is_deeply [ @{$args}[-4 .. -1] ], [qw(--no-profile check-permissions --no-check-secrets ExampleRole)], 'legacy arguments translated';
   unlike join( "\n", @{$args} ), qr/docker[.]sock|AFS_DOCKER=1|[.]aws/xsm, 'checker does not get Docker or profile files';
@@ -150,7 +150,7 @@ subtest 'development container' => sub {
 subtest 'Docker is missing' => sub {
   my $empty = tempdir( CLEANUP => 1 );
   local $ENV{PATH} = $empty;
-  my ( $status, $args, $error ) = invoke( 'app-FargateStack-docker', '--version' );
+  my ( $status, $args, $error ) = invoke( 'app-fargatestack-docker', '--version' );
 
   isnt $status, 0, 'failure';
   like $error, qr/Docker\sis\srequired/xsm, 'diagnostic';

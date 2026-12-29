@@ -303,8 +303,8 @@ in each of the subdirectories.
 
 ```
 app-fargatestack
-app-FargateStack-checker-docker
-app-FargateStack-docker
+app-fargatestack-checker-docker
+app-fargatestack-docker
 ```
 
 The files in the `bin` directory are the scripts that invoke the Perl

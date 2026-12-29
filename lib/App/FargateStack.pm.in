@@ -620,7 +620,7 @@ sub check_latest_image {
   if ( $current_digest && $current_digest ne $latest_digest ) {
     $self->log_error('run-task: Recorded digest does not match the configured image!');
     $self->log_error( 'run-task: [%s] != [%s]', $latest_digest, $current_digest );
-    $self->log_error('run-task: run "app-FargateStack register-task" to align the configured image with your task');
+    $self->log_error('run-task: run "app-fargatestack register-task" to align the configured image with your task');
 
     log_die( $self, 'run-task: use --force to force service creation or align your task with new image' )
       if !$self->get_force;

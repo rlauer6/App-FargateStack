@@ -16,8 +16,8 @@ tasks:
 ...then
 
 ```
-app-FargateStack plan --config my-stack.yml
-app-FargateStack apply --config my-stack.yml
+app-fargatestack plan --config my-stack.yml
+app-fargatestack apply --config my-stack.yml
 ```
 
 Making it easy is also a way to promote the wider use of this

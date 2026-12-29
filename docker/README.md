@@ -94,13 +94,13 @@ the compilers or CMB used to build it.
 ## Installation and usage
 
 A Bash launcher is supplied in the repository as
-`bin/app-FargateStack-docker.in`. It does not require Perl on the host.
+`bin/app-fargatestack-docker.in`. It does not require Perl on the host.
 Install it under the command name of your choice (do not overwrite an
 existing native installation):
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-install -m 755 bin/app-FargateStack-docker.in "$HOME/.local/bin/app-fargatestack"
+install -m 755 bin/app-fargatestack-docker.in "$HOME/.local/bin/app-fargatestack"
 export PATH="$HOME/.local/bin:$PATH"
 app-fargatestack --version
 ```
@@ -114,7 +114,7 @@ AFS_IMAGE=app-fargatestack:latest app-fargatestack --version
 ```
 
 A native installation also provides the launcher under its original
-name, `app-FargateStack-docker`.
+name, `app-fargatestack-docker`.
 
 Run commands from a dedicated stack directory. The launcher mounts that
 directory read/write at /work and runs as the invoking user, preserving
