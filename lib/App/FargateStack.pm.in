@@ -189,16 +189,18 @@ sub cmd_state {
     ($config_name) = fileparse( $options->{config}, qr/[.][^.]+$/xsm );
   }
 
+  # the file may have been removed since it was used
+  my $config = defined $options->{config} && -s $options->{config} ? LoadFile( $options->{config} ) : {};
+
   my $data = [
-    { Profile       => $options->{profile},
-      'DNS Profile' => $options->{route53_profile},
-      'Max Events', => $options->{max_events},
-      'Config'      => $options->{config},
-      'Region'      => $options->{region},
+    { Config        => $options->{config},
+      Profile       => $config->{profile},
+      'DNS Profile' => ( $config->{route53} // {} )->{profile},
+      Region        => $config->{region},
     }
   ];
 
-  my @columns = ( 'Profile', 'DNS Profile', 'Region', 'Config', 'Max Events' );
+  my @columns = ( 'Config', 'Profile', 'DNS Profile', 'Region' );
 
   print {*STDOUT} easy_table(
     table_options => { headingText => sprintf 'Current Defaults: %s', $config_name // q{-} },
@@ -1513,22 +1515,12 @@ sub fetch_option_defaults {
   return $self->write_json_file( $defaults_file, {} )
     if $reset;
 
-  # The configuration file takes precedence over a saved DNS profile, but not
-  # over one from the command line.
-  if ( !defined $self->get_route53_profile && defined $options->{route53_profile} ) {
-    $self->set_route53_profile_saved($TRUE);
-  }
+  # Only remember which stack was used. Its profile, DNS profile and region
+  # are in the configuration file. Those saved by earlier versions are
+  # discarded, they may belong to another stack.
+  $options = { config => $self->get_config_name // $options->{config} };
 
-  $options->{profile}         = $self->get_profile     // $options->{profile};
-  $options->{config}          = $self->get_config_name // $options->{config};
-  $options->{region}          = $self->default_region( $options->{region} );
-  $options->{route53_profile} = $self->get_route53_profile // $options->{route53_profile};
-  $options->{max_events}      = $self->get_max_events      // $options->{max_events};
-
-  $self->set_profile( $options->{profile} );
   $self->set_config_name( $options->{config} );
-  $self->set_route53_profile( $options->{route53_profile} );
-  $self->set_max_events( $options->{max_events} );
 
   $self->write_json_file( $defaults_file, $options );
 
@@ -1815,7 +1807,6 @@ sub main {
     profile_source
     required_resources
     route53
-    route53_profile_saved
     route53_source
     sts
     secrets

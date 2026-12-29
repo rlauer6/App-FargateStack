@@ -1,5 +1,22 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-12]:
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	- remove route53_profile_saved
+	(cmd_state): show values from the configuration file
+	(fetch_option_defaults): only save the config filename
+	* lib/App/FargateStack/CreateStack.pm.in
+	(remember_stack): likewise
+	* lib/App/FargateStack/Init.pm.in
+	(select_route53_profile): do not use a saved profile
+	* lib/App/FargateStack/Pod.pm.in: update history documentation
+
+	[tests]:
+	* t/create-stack.t: only the config filename is saved
+	* t/credentials.t: remove tests of saved profiles
+
 	[1.1.2-11]:
 
 	[code]:

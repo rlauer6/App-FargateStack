@@ -200,7 +200,7 @@ subtest 'filename and history' => sub {
   is $status, 0, 'ignores history';
   ok -e 'safe.yml', 'default filename derived from app';
   ok !exists Load($output)->{profile}, 'history did not supply profile';
-  is_deeply defaults(), { config => 'safe.yml', max_events => 9 }, 'previous stack credentials discarded';
+  is_deeply defaults(), { config => 'safe.yml' }, 'values saved by earlier versions discarded';
 
   ( $status, $output, $error ) = invoke(qw(create-stack safe task:job image:two));
   isnt $status, 0, 'refuses overwrite';
@@ -229,22 +229,29 @@ subtest 'filename and history' => sub {
 
   ( $status, $output ) = invoke(
     qw(--profile sandbox --region us-east-2 --dns-profile prod create-stack named task:job image:six));
-  is_deeply defaults(), {
-    config => 'named.yml', profile => 'sandbox', region => 'us-east-2', route53_profile => 'prod', max_events => 9,
-  }, 'explicit options remembered';
+  is_deeply defaults(), { config => 'named.yml' }, 'only the configuration filename is remembered';
 
   # The next command must select the new stack without --config.
   {
     local $ENV{AWS_PROFILE};
     my $next = `$EXECUTABLE_NAME @{[ map { "'$_'" } @inc ]} -MApp::FargateStack -e 'exit App::FargateStack->main' -- state 2>&1`;
     like $next, qr/named[.]yml/xsm, 'following command uses the new configuration';
-    like $next, qr/sandbox/xsm, 'following command uses the explicit profile';
+    like $next, qr/named[.]yml\s*[|]\s*sandbox\s*[|]\s*prod\s*[|]\s*us-east-2/xsm, 'state shows values from the configuration';
     like $next, qr/Current\sDefaults:\snamed\b/xsm, 'state identifies the configuration';
     unlike $next, qr/uninitialized/xsm, 'no warnings';
 
     $next = `$EXECUTABLE_NAME @{[ map { "'$_'" } @inc ]} -MApp::FargateStack -e 'exit App::FargateStack->main' -- state safe 2>&1`;
     like $next, qr/Current\sDefaults:\ssafe\b/xsm, 'extension is optional when selecting a configuration';
     like defaults()->{config}, qr{/safe[.]yml\z}xsm, 'selected configuration saved';
+
+    open $fh, '>', '.fargatestack/defaults.json' or die $OS_ERROR;
+    print {$fh} '{"config":"removed.yml","profile":"old","region":"old","route53_profile":"old","max_events":9}';
+    close $fh;
+
+    $next = `$EXECUTABLE_NAME @{[ map { "'$_'" } @inc ]} -MApp::FargateStack -e 'exit App::FargateStack->main' -- state 2>&1`;
+    like $next, qr/removed[.]yml/xsm, 'file that no longer exists';
+    unlike $next, qr/old|uninitialized/xsm, 'values saved by earlier versions are not used';
+    is_deeply defaults(), { config => 'removed.yml' }, 'and are removed';
   }
 
   # A stub that was written is a success even if defaults cannot be saved.

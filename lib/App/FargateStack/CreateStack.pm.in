@@ -6,7 +6,6 @@ use warnings;
 use App::FargateStack::Constants;
 use Carp;
 use CLI::Simple::Constants qw(:booleans :chars);
-use CLI::Simple::Utils qw(slurp_json);
 use English qw(-no_match_vars);
 use Fcntl qw(O_CREAT O_EXCL O_TRUNC O_WRONLY);
 use YAML qw(Dump);
@@ -264,30 +263,12 @@ sub remember_stack {
 ########################################################################
   my ( $self, $config_name ) = @_;
 
-  my $defaults_file = '.fargatestack/defaults.json';
-  my $options       = -s $defaults_file ? slurp_json( $defaults_file, $TRUE ) : {};
-
   if ( !-d '.fargatestack' ) {
     mkdir '.fargatestack'
       or croak sprintf 'could not create .fargatestack: %s', $OS_ERROR;
   }
 
-  # Saved credentials take precedence over YAML. Do not let those of a
-  # previous stack select the account or region for this one.
-  delete @{$options}{qw(profile region route53_profile)};
-
-  my %explicit = (
-    config          => $config_name,
-    profile         => $self->get_profile,
-    region          => $self->get_region,
-    route53_profile => $self->get_route53_profile,
-  );
-
-  foreach my $key ( grep { defined $explicit{$_} } keys %explicit ) {
-    $options->{$key} = $explicit{$key};
-  }
-
-  $self->write_json_file( $defaults_file, $options );
+  $self->write_json_file( '.fargatestack/defaults.json', { config => $config_name } );
 
   return;
 }

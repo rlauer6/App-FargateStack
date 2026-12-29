@@ -113,10 +113,6 @@ my @tests = (
     { options => { no_profile => 1 }, config => { profile => 'yml' }, env => \%keys },
     undef, '--no-profile', 'yml'
   ],
-  [ '--no-profile, profile in history',
-    { options => { no_profile => 1, profile => 'history' }, env => \%keys },
-    undef, '--no-profile', undef
-  ],
 );
 
 foreach my $test (@tests) {
@@ -171,20 +167,18 @@ subtest 'DNS profile' => sub {
 my %dns_keys = ( AWS_ROUTE53_ACCESS_KEY_ID => 'dns-id', AWS_ROUTE53_SECRET_ACCESS_KEY => 'dns-secret' );
 
 subtest 'DNS precedence' => sub {
-  my %cli     = ( profile => 'main', route53_profile => 'cli' );
-  my %history = ( profile => 'main', route53_profile => 'saved', route53_profile_saved => 1 );
-  my $yml     = { route53 => { profile => 'yml' } };
+  my %cli = ( profile => 'main', route53_profile => 'cli' );
+  my $yml = { route53 => { profile => 'yml' } };
 
   my @tests = (
     # name, arguments, profile, source, environment used, in the configuration file
     [ 'command line', { options => \%cli, config => $yml, env => \%dns_keys }, 'cli', 'command line', 0, 'cli' ],
-    [ 'environment', { options => \%history, config => $yml, env => \%dns_keys },
+    [ 'environment', { options => { profile => 'main' }, config => $yml, env => \%dns_keys },
       undef, 'AWS_ROUTE53_* environment variables',
       1,     'yml'
     ],
-    [ 'configuration file', { options => \%history, config => $yml }, 'yml',   'config',            0, 'yml' ],
-    [ 'history',            { options => \%history },                 'saved', 'history',           0, 'saved' ],
-    [ 'same as the stack',  { options => { profile => 'main' } },     'main',  'same as the stack', 0, 'main' ],
+    [ 'configuration file', { options => { profile => 'main' }, config => $yml }, 'yml',  'config',            0, 'yml' ],
+    [ 'same as the stack',  { options => { profile => 'main' } },                 'main', 'same as the stack', 0, 'main' ],
     [ 'environment, nothing recorded',
       { env => { %keys, %dns_keys }, home => 'empty' },
       undef, 'AWS_ROUTE53_* environment variables',

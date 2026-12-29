@@ -505,10 +505,9 @@ sub select_route53_profile {
   my ($self) = @_;
 
   my $profile = $self->get_route53_profile;
-  my $saved   = $self->get_route53_profile_saved;
 
   return ( $profile, 'command line' )
-    if $profile && !$saved;
+    if $profile;
 
   return ( undef, $ROUTE53_ENVIRONMENT )
     if _has_route53_credentials();
@@ -519,9 +518,6 @@ sub select_route53_profile {
 
   return ( $config_profile, 'config' )
     if $config_profile;
-
-  return ( $profile, 'history' )
-    if $profile;
 
   return ( $self->get_profile, 'same as the stack' );
 }

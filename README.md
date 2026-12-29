@@ -333,11 +333,11 @@ object-oriented use. As such, this section is intentionally omitted.
     redeploy                 [service-name]                           force service deployment
     register-task            [task-name]                              register generated task definition
     remove-service           service-name                             remove ECS service
-    reset-history                                                     clear CLI history
+    reset-history                                                     forget the current stack
     run-task                 [task-name]                              launch one-shot task
     show                     cloudtrail-events task start [end]       inspect scheduled launches
     start-service            [service-name] [count]                   start service
-    state                    [config-file]                            inspect/select saved defaults
+    state                    [config-file]                            show/select current stack
     status                   [service-name]                           show service status
     stop-service             [service-name]                           stop service
     stop-task                [task-arn|task-id|task-name]             stop running task
@@ -361,7 +361,7 @@ See ["COMMAND LIST"](#command-list) for detailed descriptions.
     -C, --create-alb            create rather than discover an ALB
     -d, --dryrun, --dry-run     preview supported operations (see Notes)
     -f, --force                 context-specific override
-    -H, --history, --no-history use saved CLI defaults (default: history)
+    -H, --history, --no-history use the last config file (default: history)
     --log-level LEVEL           trace, debug, info, warn, error
     --log-time, --no-log-time   show log timestamps (default: log-time)
     --log-wait, --no-log-wait   follow logs (default: log-wait)
@@ -608,25 +608,25 @@ updated inventory of all AWS resources.
 
 # CLI OPTION DEFAULTS
 
-With history enabled, the CLI reads and writes
-`.fargatestack/defaults.json` in the current working directory. It
-records the profile, region, configuration filename, Route 53 profile,
-and maximum number of service events.
+The CLI remembers the last configuration file that you used in
+`.fargatestack/defaults.json` in the current working directory, so that
+you do not need `--config` for each command. If you have more than one
+stack in a directory, use `state` to see which one is current.
 
-A dedicated directory per stack helps avoid unintentionally reusing the
-profile or configuration of another stack. Explicit profile and config
-options replace their saved values; saved values can otherwise be
-selected before environment or YAML defaults. The region is resolved
-from the saved region, CLI region, or `AWS_DEFAULT_REGION` (falling
-back to us-east-1); a configured YAML region can take precedence.
-Use a dedicated config and `--no-history` for commands targeting a
-different region or account. Check the region in that YAML as well.
+This is the only value that is saved. The profile, DNS profile and region
+of a stack are in its configuration file, where `plan` and `apply`
+record them. Versions before 1.1.2 also saved these, and the maximum
+number of service events, in `defaults.json`. Those values are no longer
+used.
+
+The region is the one in the configuration file. If there is none, it is
+`--region`, `AWS_DEFAULT_REGION`, or us-east-1.
 
 ## AWS Credentials
 
 The first of these that is set selects the credentials:
 
-- 1. `--profile`, or the profile saved in the history
+- 1. `--profile`
 - 2. `profile` in the configuration file
 - 3. `AWS_PROFILE`
 - 4. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with
@@ -639,8 +639,8 @@ credentials in the environment replace the `profile` in the configuration
 file. You will see a warning.
 
 Use `--no-profile` to use the credentials in the environment even if a
-profile is set in the history or the configuration file. A profile is only
-recorded in the configuration file if it was used.
+profile is set in the configuration file. A profile is only recorded in
+the configuration file if it was used.
 
 ## AWS Credentials for DNS
 
@@ -651,8 +651,7 @@ set selects the credentials that are used for Route 53:
 - 2. `AWS_ROUTE53_ACCESS_KEY_ID` and `AWS_ROUTE53_SECRET_ACCESS_KEY`,
 with `AWS_ROUTE53_SESSION_TOKEN` for temporary credentials
 - 3. `route53.profile` in the configuration file
-- 4. The DNS profile saved in the history
-- 5. The credentials that are used for the stack
+- 4. The credentials that are used for the stack
 
 The variables are for environments that do not have profiles, such as a
 container. They are only used for Route 53, and are not recorded in the
@@ -676,13 +675,11 @@ These are the only permissions that the credentials need:
 
 ## Disabling and Resetting
 
-Use `--no-history` to skip normal startup history processing. The
-`state` command also accesses history directly.
-The `create-stack` command does not use saved values. It saves the new
-configuration filename and any profile, region or Route 53 profile you
-specify, replacing those of the previous stack.
-Use `state` to inspect defaults or select a different configuration
-file. Use `reset-history` to clear the saved values.
+Use `--no-history` to ignore the saved filename and leave it unchanged.
+The `state` command always uses it.
+The `create-stack` command saves the filename of the new configuration.
+Use `state` to select a different configuration file and
+`reset-history` to clear the saved filename.
 
 ## Notes
 
@@ -1000,15 +997,13 @@ is not overwritten unless --force is supplied.
 Only explicitly supplied profile, region and DNS profile options are
 recorded. The DNS profile is written as `route53.profile`;
 `--dns-profile` is an alias for `--route53-profile`.
-No account ID, discovered resources or saved defaults are added.
+No account ID or discovered resources are added.
 
 The new file becomes the default configuration, so you can run `plan`
-without `--config`. Only the filename and explicitly supplied profile,
-region and DNS profile are saved; those of a previous stack are
-discarded. Use `--no-history` to leave the saved defaults unchanged.
+without `--config`. Use `--no-history` to leave the default unchanged.
 
 `--no-update` emits YAML without writing a configuration file or
-saving defaults, even if the output file exists.
+making it the default, even if the output file exists.
 
 #### Exit Status
 
@@ -1291,16 +1286,15 @@ other registries, such as Docker Hub, are not checked.
 
     state [config-file]
 
-Inspect saved CLI defaults or select a different configuration file.
-Pass the complete filename including its .yml extension. The table
-shows the saved profile, DNS profile, region, configuration file and
-maximum events setting.
+Shows the configuration file that is used by commands without
+`--config`, and the profile, DNS profile and region in it. Pass a
+filename to select a different one. The .yml extension is optional.
 
 ### reset-history
 
     reset-history
 
-Clear the saved CLI defaults in .fargatestack/defaults.json. Does not
+Clear the saved configuration filename in .fargatestack/defaults.json. Does not
 modify AWS resources or the stack YAML.
 
 ### status
@@ -2944,8 +2938,8 @@ and tasks, rather than as a general-purpose orchestration framework.
 ## Check the environment first
 
 Check the effective AWS profile, region and stack configuration before
-diagnosing a deployment. Saved CLI history may select a different
-configuration or account than expected.
+diagnosing a deployment. The current stack, shown by `state`, may
+not be the one that you expect.
 
     app-fargatestack --profile sandbox --region us-east-1 check-permissions
 
