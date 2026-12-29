@@ -1,5 +1,9 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-10]:
+	* README-HACKING.md.in
+	- describe faster builds
+
 	[1.1.2-9]:
 	* README-HACKING.md.in
 	- review changes
