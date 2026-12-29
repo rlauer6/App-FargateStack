@@ -18,6 +18,9 @@ OPTIONS=(
     --env AWS_ACCESS_KEY_ID
     --env AWS_SECRET_ACCESS_KEY
     --env AWS_SESSION_TOKEN
+    --env AWS_ROUTE53_ACCESS_KEY_ID
+    --env AWS_ROUTE53_SECRET_ACCESS_KEY
+    --env AWS_ROUTE53_SESSION_TOKEN
     --env AWS_REGION
     --env AWS_DEFAULT_REGION
     --volume "$PWD:/work"

@@ -87,8 +87,9 @@ sub respond {
   sub is_https { return 1; }
   sub command { return shift->{command} // 'plan'; }
   sub get_cache { return shift->{cache}; }
-  sub get_route53_profile { return 'dns'; }
-  sub route53_no_profile { return 0; }
+  sub select_route53_profile { return ( 'dns', 'command line' ); }
+  sub route53_credentials { return ( profile => 'dns', no_profile => 0, credentials_prefix => q{} ); }
+  sub set_route53_source { return; }
   sub log_warn { return; }
   sub log_info { return; }
   sub log_debug { return; }

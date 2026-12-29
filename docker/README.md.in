@@ -128,13 +128,17 @@ credential provider):
 - `AWS_SESSION_TOKEN` (required for temporary credentials)
 - `AWS_DEFAULT_REGION` (or select the region with `--region`)
 
+If your hosted zone is in a different account, also export the
+credentials for that account:
+
+- `AWS_ROUTE53_ACCESS_KEY_ID`
+- `AWS_ROUTE53_SECRET_ACCESS_KEY`
+- `AWS_ROUTE53_SESSION_TOKEN` (required for temporary credentials)
+
 The launcher forwards these environment variables, and AWS_REGION if
 set, without placing credential values in the command-line arguments.
 It uses AFS's `--no-profile` option to select ambient credentials.
 It does not mount ~/.aws, forward AWS_PROFILE, or require the AWS CLI.
-This mode supplies one AWS identity, not multiple named profiles for
-cross-account DNS. For separate DNS credentials use a native
-installation or an explicitly configured credential environment.
 
 ```sh
 app-fargatestack --region us-east-1 check-permissions

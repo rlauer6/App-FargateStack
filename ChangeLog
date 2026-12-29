@@ -1,5 +1,36 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-11]:
+
+	[code]:
+	* bin/app-FargateStack-docker.in: pass AWS_ROUTE53_* to the container
+	* docker/README.md.in: document AWS_ROUTE53_*
+	* docker/README.md: generated
+	* docker/dev/run: new
+	* lib/App/AWS/Native.pm.in
+	- new accessor credentials_prefix
+	(_environment_credentials): new
+	(_api): use credentials_prefix
+	* lib/App/FargateStack.pm.in
+	(show_config): show the source of the DNS credentials
+	(fetch_option_defaults): note if the DNS profile is a saved one
+	* lib/App/FargateStack/Checker.pm.in
+	(dns_profile): use route53_credentials()
+	(check_route53): likewise
+	* lib/App/FargateStack/Init.pm.in
+	(select_route53_profile): new
+	(_has_route53_credentials): new
+	(route53_credentials): new
+	(_init_route53): use them
+	* lib/App/FargateStack/Pod.pm.in: document credentials for DNS
+
+	[tests]:
+	* t/checker.t: DNS credentials
+	* t/credentials.t: likewise
+	* t/native-api.t: test credentials_prefix
+	* t/docker-launcher.t: AWS_ROUTE53_*, docker/dev/run
+	* t/route53-safety.t: update mock
+
 	[1.1.2-10]:
 	* README-HACKING.md.in
 	- describe faster builds

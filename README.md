@@ -21,6 +21,7 @@
   * [Configuration as State](#configuration-as-state)
 * [CLI OPTION DEFAULTS](#cli-option-defaults)
   * [AWS Credentials](#aws-credentials)
+  * [AWS Credentials for DNS](#aws-credentials-for-dns)
   * [Disabling and Resetting](#disabling-and-resetting)
   * [Notes](#notes)
 * [COMMAND LIST](#command-list)
@@ -641,6 +642,38 @@ Use `--no-profile` to use the credentials in the environment even if a
 profile is set in the history or the configuration file. A profile is only
 recorded in the configuration file if it was used.
 
+## AWS Credentials for DNS
+
+Your hosted zone may be in a different account. The first of these that is
+set selects the credentials that are used for Route 53:
+
+- 1. `--dns-profile` (or `--route53-profile`)
+- 2. `AWS_ROUTE53_ACCESS_KEY_ID` and `AWS_ROUTE53_SECRET_ACCESS_KEY`,
+with `AWS_ROUTE53_SESSION_TOKEN` for temporary credentials
+- 3. `route53.profile` in the configuration file
+- 4. The DNS profile saved in the history
+- 5. The credentials that are used for the stack
+
+The variables are for environments that do not have profiles, such as a
+container. They are only used for Route 53, and are not recorded in the
+configuration file. If you have a profile for the DNS account:
+
+    eval "$(aws configure export-credentials --profile dns --format env | \
+      sed 's/AWS_/AWS_ROUTE53_/')"
+
+or, using `amazon-credentials` version 2.1.0 or later:
+
+    eval "$(amazon-credentials --profile dns --prefix AWS_ROUTE53_)"
+
+`plan` and `apply` show which credentials are used for Route 53.
+
+These are the only permissions that the credentials need:
+
+    route53:ListHostedZones
+    route53:GetHostedZone
+    route53:ListResourceRecordSets
+    route53:ChangeResourceRecordSets
+
 ## Disabling and Resetting
 
 Use `--no-history` to skip normal startup history processing. The
@@ -784,7 +817,8 @@ Checker-specific options:
 - `--no-dns`
 
     Skip Route 53 checks (enabled by default). Use `--route53-profile`
-    or its alias `--dns-profile` for a separate DNS account.
+    or its alias `--dns-profile` for a separate DNS account. See
+    ["AWS Credentials for DNS"](#aws-credentials-for-dns).
 
 - `--no-https`
 

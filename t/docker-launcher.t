@@ -87,6 +87,7 @@ subtest 'default invocation' => sub {
   is_deeply [ @{$args}[-5 .. -1] ], [ qw(test/afs:v1 --no-profile --region us-east-1 plan) ], 'preserve CLI arguments';
   my $options = join "\n", @{$args};
   like $options, qr/--env\nAWS_ACCESS_KEY_ID\n--env\nAWS_SECRET_ACCESS_KEY\n--env\nAWS_SESSION_TOKEN/xsm, 'forward credential names';
+  like $options, qr/--env\nAWS_ROUTE53_ACCESS_KEY_ID\n--env\nAWS_ROUTE53_SECRET_ACCESS_KEY\n--env\nAWS_ROUTE53_SESSION_TOKEN/xsm, 'forward DNS credential names';
   unlike $options, qr/test-key-id|test-secret|test-token|AWS_PROFILE|[.]aws|docker[.]sock|--tty/xsm, 'no secret values, profile mounts, socket or TTY';
   like $options, qr/--workdir\n\/work/xsm, 'working directory';
 
@@ -113,6 +114,37 @@ subtest 'explicit Docker access' => sub {
   is $status, 0, 'legacy checker succeeds';
   is_deeply [ @{$args}[-4 .. -1] ], [qw(--no-profile check-permissions --no-check-secrets ExampleRole)], 'legacy arguments translated';
   unlike join( "\n", @{$args} ), qr/docker[.]sock|AFS_DOCKER=1|[.]aws/xsm, 'checker does not get Docker or profile files';
+};
+
+subtest 'development container' => sub {
+  my $source = 'docker/dev/run';
+
+  plan skip_all => 'not in the distribution'
+    if !-f $source;
+
+  # $dir/docker is the mock command
+  foreach my $path (qw(project project/docker project/docker/dev)) {
+    mkdir "$dir/$path" or die $OS_ERROR;
+  }
+  copy $source, "$dir/project/docker/dev/run" or die $OS_ERROR;
+
+  local %ENV = %ENV;
+  delete @ENV{ grep {/\AAWS_|\AAFS_DEV_IMAGE\z/xsm} keys %ENV };
+
+  my ( $status, $args, $error ) = invoke('project/docker/dev/run');
+  is $status, 0, 'success';
+  like $error, qr/\ANOTE:[ ]no[ ]AWS[ ]credentials[^\n]*\n\z/xsm, 'note that there are no credentials';
+  my $options = join "\n", @{$args};
+  unlike $options, qr/--env|--tty|[.]aws|docker[.]sock/xsm, 'no credentials, TTY, profiles or socket';
+  like $options, qr/--volume\n\S+\/project:\/work\nrlauer\/app-fargatestack-dev\z/xsm, 'project is mounted';
+
+  @ENV{qw(AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_ROUTE53_ACCESS_KEY_ID AFS_DEV_IMAGE)} = qw(test-id test-secret test-dns my/dev);
+
+  ( $status, $args, $error ) = invoke( 'project/docker/dev/run', 'make', 'LINT=off' );
+  is $error, q{}, 'no diagnostics';
+  $options = join "\n", @{$args};
+  like $options, qr/--env\nAWS_ACCESS_KEY_ID\n--env\nAWS_SECRET_ACCESS_KEY\n--env\nAWS_ROUTE53_ACCESS_KEY_ID\nmy\/dev\nmake\nLINT=off\z/xsm, 'only variables that are set, then the image and command';
+  unlike $options, qr/test-/xsm, 'no secret values';
 };
 
 subtest 'Docker is missing' => sub {

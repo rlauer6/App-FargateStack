@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# -*- mode: sh; -*-
+#
+# Start the development container from a clone of the project.
+#
+#   docker/dev/run            - start a shell
+#   docker/dev/run make       - run one command
+#
+# AWS credentials and the region are passed to the container if they are
+# exported. Set AFS_DEV_IMAGE to use another image.
+
+set -euo pipefail
+
+if ! DOCKER="$(command -v docker)"; then
+    echo "ERROR: Docker is required" >&2
+    exit 1
+fi
+
+PROJECT="$(cd "$(dirname "$0")/../.." && pwd)"
+
+OPTIONS=(
+    --rm
+    --interactive
+    --volume "$PROJECT:/work"
+)
+
+if [[ -t 0 && -t 1 ]]; then
+    OPTIONS+=(--tty)
+fi
+
+# Only the names are used here, so that no secret is in the arguments.
+for NAME in \
+    AWS_ACCESS_KEY_ID \
+    AWS_SECRET_ACCESS_KEY \
+    AWS_SESSION_TOKEN \
+    AWS_REGION \
+    AWS_DEFAULT_REGION \
+    AWS_ROUTE53_ACCESS_KEY_ID \
+    AWS_ROUTE53_SECRET_ACCESS_KEY \
+    AWS_ROUTE53_SESSION_TOKEN; do
+
+    if [[ -n "${!NAME:-}" ]]; then
+        OPTIONS+=(--env "$NAME")
+    fi
+done
+
+if [[ -z "${AWS_ACCESS_KEY_ID:-}" ]]; then
+    echo "NOTE: no AWS credentials are exported, so commands that use AWS will not work" >&2
+fi
+
+exec "$DOCKER" run "${OPTIONS[@]}" "${AFS_DEV_IMAGE:-rlauer/app-fargatestack-dev}" "$@"

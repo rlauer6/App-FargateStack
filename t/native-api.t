@@ -127,6 +127,36 @@ my $error;
     isnt $other->get_api, $adapter->get_api, 'cache is per adapter instance';
   };
 
+  subtest 'credentials with a prefix' => sub {
+    local %ENV = (
+      %ENV,
+      AWS_ACCESS_KEY_ID             => 'stack-id',
+      AWS_SECRET_ACCESS_KEY         => 'stack-secret',
+      AWS_SESSION_TOKEN             => 'stack-token',
+      AWS_ROUTE53_ACCESS_KEY_ID     => 'dns-id',
+      AWS_ROUTE53_SECRET_ACCESS_KEY => 'dns-secret',
+    );
+    delete $ENV{AWS_ROUTE53_SESSION_TOKEN};
+
+    my $adapter = Local::NativeAdapter->new( profile => 'sandbox', region => 'us-east-1' );
+
+    $adapter->set_credentials_prefix('AWS_ROUTE53_');
+    $adapter->get_value;
+
+    my %expected = ( region => 'us-east-1', aws_access_key_id => 'dns-id', aws_secret_access_key => 'dns-secret' );
+    is_deeply $credentials[-1], { %expected, token => undef }, 'used in place of the profile, without the token of the stack';
+
+    $ENV{AWS_ROUTE53_SESSION_TOKEN} = 'dns-token';
+    $adapter = Local::NativeAdapter->new( credentials_prefix => 'AWS_ROUTE53_', region => 'us-east-1' );
+    $adapter->get_value;
+    is_deeply $credentials[-1], { %expected, token => 'dns-token' }, 'temporary credentials';
+
+    $adapter->set_credentials_prefix(q{});
+    $adapter->set_profile('sandbox');
+    $adapter->get_value;
+    is_deeply $credentials[-1], { region => 'us-east-1', profile => 'sandbox' }, 'prefix changes client';
+  };
+
   subtest 'result contract' => sub {
     my $adapter = Local::NativeAdapter->new;
 

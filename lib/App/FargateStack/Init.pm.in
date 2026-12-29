@@ -19,6 +19,8 @@ use Role::Tiny;
 
 Readonly::Scalar our $NO_PROFILES => 'environment credentials, no profiles here';
 
+Readonly::Scalar our $ROUTE53_ENVIRONMENT => 'AWS_ROUTE53_* environment variables';
+
 our $VERSION = '@PACKAGE_VERSION@';
 
 ########################################################################
@@ -495,6 +497,68 @@ sub _has_default_profile {
 }
 
 ########################################################################
+# Returns the DNS profile and where it came from. The profile is undefined
+# if the credentials do not come from a profile.
+########################################################################
+sub select_route53_profile {
+########################################################################
+  my ($self) = @_;
+
+  my $profile = $self->get_route53_profile;
+  my $saved   = $self->get_route53_profile_saved;
+
+  return ( $profile, 'command line' )
+    if $profile && !$saved;
+
+  return ( undef, $ROUTE53_ENVIRONMENT )
+    if _has_route53_credentials();
+
+  my $config = $self->get_config // {};
+
+  my $config_profile = ( $config->{route53} // {} )->{profile};
+
+  return ( $config_profile, 'config' )
+    if $config_profile;
+
+  return ( $profile, 'history' )
+    if $profile;
+
+  return ( $self->get_profile, 'same as the stack' );
+}
+
+########################################################################
+sub _has_route53_credentials {
+########################################################################
+  my @names = qw(AWS_ROUTE53_ACCESS_KEY_ID AWS_ROUTE53_SECRET_ACCESS_KEY);
+
+  my @missing = grep { !$ENV{$_} } @names;
+
+  # do not use other credentials, they may be for another account
+  die sprintf "ERROR: %s is not set, but %s is\n", $missing[0], ( grep { $_ ne $missing[0] } @names )[0]
+    if @missing == 1;
+
+  return @missing ? $FALSE : $TRUE;
+}
+
+########################################################################
+# Options for the Route 53 client
+########################################################################
+sub route53_credentials {
+########################################################################
+  my ($self) = @_;
+
+  my ( $profile, $source ) = $self->select_route53_profile;
+
+  my $environment = $source eq $ROUTE53_ENVIRONMENT;
+
+  return (
+    profile            => $profile,
+    no_profile         => $environment ? $TRUE          : $self->route53_no_profile($profile),
+    credentials_prefix => $environment ? 'AWS_ROUTE53_' : $EMPTY,
+  );
+}
+
+########################################################################
 # A DNS profile that was named is used even if the other credentials were
 # found in the environment. --no-profile means no profiles at all.
 ########################################################################
@@ -560,23 +624,24 @@ sub _init_route53 {
     $config->{route53} = $route53_config;
   }
 
-  if ( $self->get_route53_profile ) {
-    $route53_config->{profile} = $self->get_route53_profile;
-  }
-  elsif ( $self->get_dns_profile ) {
-    $route53_config->{profile} = $self->get_route53_profile;
-  }
-  elsif ( defined $self->get_profile ) {
-    $route53_config->{profile} //= $self->get_profile;
+  my ( $profile, $source ) = $self->select_route53_profile;
+
+  my %credentials = $self->route53_credentials;
+
+  $self->set_route53_source($source);
+
+  # like the main profile, a profile is only recorded if it was used
+  if ( defined $profile && !$credentials{no_profile} ) {
+    $route53_config->{profile} = $profile;
   }
 
-  my ( $zone_id, $profile ) = @{$route53_config}{qw(zone_id profile)};
+  my $zone_id = $route53_config->{zone_id};
 
   $self->log_debug(
     sub {
       return Dumper(
         [ route53_profile => $profile,
-          cli             => $self->get_route53_profile
+          source          => $source,
         ]
       );
     }
@@ -585,8 +650,7 @@ sub _init_route53 {
   my $route53 = $self->fetch_route53(
     hosted_zone_id => $zone_id,
     elb            => $self->get_elbv2,
-    profile        => $profile,
-    no_profile     => $self->route53_no_profile($profile),
+    %credentials,
   );
 
   return

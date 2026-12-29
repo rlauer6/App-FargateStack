@@ -70,6 +70,7 @@ sub select_credentials {
   my (%args) = @_;
 
   local %ENV = ( %ENV, HOME => $home{ $args{home} // 'config' } );
+  delete @ENV{ grep {/\AAWS_ROUTE53_/xsm} keys %ENV };
   delete @ENV{qw(AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN)};
   %ENV = ( %ENV, %{ $args{env} // {} } );
 
@@ -165,6 +166,55 @@ subtest 'DNS profile' => sub {
   $stack = select_credentials( config => { profile => 'yml', %{$config} } );
   is $stack->{route53}->{no_profile}, 0,     'with a profile';
   is $stack->{route53}->{profile},    'dns', 'as before';
+};
+
+my %dns_keys = ( AWS_ROUTE53_ACCESS_KEY_ID => 'dns-id', AWS_ROUTE53_SECRET_ACCESS_KEY => 'dns-secret' );
+
+subtest 'DNS precedence' => sub {
+  my %cli     = ( profile => 'main', route53_profile => 'cli' );
+  my %history = ( profile => 'main', route53_profile => 'saved', route53_profile_saved => 1 );
+  my $yml     = { route53 => { profile => 'yml' } };
+
+  my @tests = (
+    # name, arguments, profile, source, environment used, in the configuration file
+    [ 'command line', { options => \%cli, config => $yml, env => \%dns_keys }, 'cli', 'command line', 0, 'cli' ],
+    [ 'environment', { options => \%history, config => $yml, env => \%dns_keys },
+      undef, 'AWS_ROUTE53_* environment variables',
+      1,     'yml'
+    ],
+    [ 'configuration file', { options => \%history, config => $yml }, 'yml',   'config',            0, 'yml' ],
+    [ 'history',            { options => \%history },                 'saved', 'history',           0, 'saved' ],
+    [ 'same as the stack',  { options => { profile => 'main' } },     'main',  'same as the stack', 0, 'main' ],
+    [ 'environment, nothing recorded',
+      { env => { %keys, %dns_keys }, home => 'empty' },
+      undef, 'AWS_ROUTE53_* environment variables',
+      1,     undef
+    ],
+    [ 'environment, --no-profile',
+      { options => { no_profile => 1 }, env => { %keys, %dns_keys } },
+      undef, 'AWS_ROUTE53_* environment variables',
+      1,     undef
+    ],
+  );
+
+  foreach my $test (@tests) {
+    my ( $name, $args, $profile, $source, $environment, $recorded ) = @{$test};
+
+    $args->{config} = { route53 => { %{ $args->{config}->{route53} } } }
+      if $args->{config};
+
+    my $stack = select_credentials( %{$args} );
+
+    is $stack->{route53}->{profile},             $profile,                            "$name - profile";
+    is $stack->get_route53_source,               $source,                             "$name - source";
+    is $stack->{route53}->{credentials_prefix},  $environment ? 'AWS_ROUTE53_' : q{}, "$name - prefix";
+    is $stack->get_config->{route53}->{profile}, $recorded,                           "$name - configuration file";
+  }
+
+  foreach my $name ( sort keys %dns_keys ) {
+    ok !eval { select_credentials( env => { $name => 'x' } ); 1 }, "only $name";
+    like $@, qr/ERROR:[ ]AWS_ROUTE53_\w+[ ]is[ ]not[ ]set,[ ]but[ ]$name[ ]is/xsm, 'message';
+  }
 };
 
 subtest 'DNS profile, no ~/.aws' => sub {

@@ -58,21 +58,12 @@ This image contains Perl, CMB, cpm, cpanm, development and linting
 tools, and the Docker client. The project checkout is not embedded in
 the image, and no Git operations occur on container startup.
 
-From the root of a separate App-FargateStack checkout:
-
-```sh
-docker run --rm -it \
-  --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp \
-  -v "$PWD:/work" \
-  app-fargatestack-dev
-make
-```
-
-Use a fresh checkout (or remove a host-built `local/` before building)
-to avoid mixing Perl XS modules from different environments. CMB
-installs project dependencies into `local/`. The mounted checkout
-persists your edits and build artifacts.
+It is published as `rlauer/app-fargatestack-dev`, so you only need to
+build it to change it. See
+[README-HACKING.md](../README-HACKING.md#building-in-a-container) for
+how to use it to build and test App::FargateStack. To use the image
+that you built, replace `rlauer/app-fargatestack-dev` with
+`app-fargatestack-dev`.
 
 The image provides a shell, not a Docker daemon. To build or push
 images from the shell, also mount the host Docker socket and grant
@@ -149,13 +140,17 @@ credential provider):
 - `AWS_SESSION_TOKEN` (required for temporary credentials)
 - `AWS_DEFAULT_REGION` (or select the region with `--region`)
 
+If your hosted zone is in a different account, also export the
+credentials for that account:
+
+- `AWS_ROUTE53_ACCESS_KEY_ID`
+- `AWS_ROUTE53_SECRET_ACCESS_KEY`
+- `AWS_ROUTE53_SESSION_TOKEN` (required for temporary credentials)
+
 The launcher forwards these environment variables, and AWS_REGION if
 set, without placing credential values in the command-line arguments.
 It uses AFS's `--no-profile` option to select ambient credentials.
 It does not mount ~/.aws, forward AWS_PROFILE, or require the AWS CLI.
-This mode supplies one AWS identity, not multiple named profiles for
-cross-account DNS. For separate DNS credentials use a native
-installation or an explicitly configured credential environment.
 
 ```sh
 app-fargatestack --region us-east-1 check-permissions
@@ -224,9 +219,9 @@ make public          # publish all of them
 ```
 
 The targets use `DOCKERHUB_USER` (default: rlauer) and read the login
-token from `$HOME/.ssh/dockerhub.token`. The development image retains
-its existing tag (`rlauer/app-fargatestack-dev:app-fargatestack-dev`);
-the CLI is published as `rlauer/app-fargatestack:latest` and the samples
+token from `$HOME/.ssh/dockerhub.token`. The development image is
+published as `rlauer/app-fargatestack-dev:latest`. It also keeps its
+earlier tag, `app-fargatestack-dev`. The CLI is published as `rlauer/app-fargatestack:latest` and the samples
 as `rlauer/app-fargatestack-helloworld:latest` and
 `rlauer/app-fargatestack-http-test:latest`.
 

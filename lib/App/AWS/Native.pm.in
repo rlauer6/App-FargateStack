@@ -14,7 +14,7 @@ use Role::Tiny;
 use parent qw(Class::Accessor::Fast);
 
 __PACKAGE__->follow_best_practice;
-__PACKAGE__->mk_accessors(qw(profile region api api_context));
+__PACKAGE__->mk_accessors(qw(profile region api api_context credentials_prefix));
 
 requires qw(
   _api_class
@@ -40,6 +40,21 @@ sub _api_service {
 }
 
 ########################################################################
+# Credentials that are not in the standard variables are read from those
+# that start with credentials_prefix, for example AWS_ROUTE53_.
+########################################################################
+sub _environment_credentials {
+########################################################################
+  my ($prefix) = @_;
+
+  return (
+    aws_access_key_id     => $ENV{"${prefix}ACCESS_KEY_ID"},
+    aws_secret_access_key => $ENV{"${prefix}SECRET_ACCESS_KEY"},
+    token                 => $ENV{"${prefix}SESSION_TOKEN"} || undef,
+  );
+}
+
+########################################################################
 sub _api {
 ########################################################################
   my ( $self, $paginate ) = @_;
@@ -48,10 +63,11 @@ sub _api {
 
   my $region    = $self->region;
   my $profile   = $self->get_no_profile ? undef : $self->profile;
-  my $log_level = $self->get_log_level // 'info';
+  my $prefix    = $self->get_credentials_prefix // q{};
+  my $log_level = $self->get_log_level          // 'info';
 
   # Reuse the client only while its credential selection remains unchanged.
-  my $context = join qq{\0}, $region, $profile // q{}, $ENV{AWS_PROFILE} // q{}, $log_level, $paginate;
+  my $context = join qq{\0}, $region, $profile // q{}, $ENV{AWS_PROFILE} // q{}, $prefix, $log_level, $paginate;
 
   my $api = $self->get_api;
 
@@ -59,8 +75,13 @@ sub _api {
     if $api && $context eq ( $self->get_api_context // q{} );
 
   my %options = ( region => $region );
-  $options{profile} = $profile
-    if defined $profile;
+
+  if ($prefix) {
+    %options = ( %options, _environment_credentials($prefix) );
+  }
+  elsif ( defined $profile ) {
+    $options{profile} = $profile;
+  }
 
   my $credentials = Amazon::Credentials->new(%options);
 

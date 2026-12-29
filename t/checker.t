@@ -34,9 +34,16 @@ use Test::More;
 
   sub get_profile { return shift->{profile}; }
   sub get_region { return shift->{region}; }
-  sub get_route53_profile { return shift->{dns_profile}; }
   sub get_no_profile { return shift->{no_profile}; }
-  sub route53_no_profile { return shift->{no_profile} ? 1 : 0; }
+  sub route53_credentials {
+    my ($self) = @_;
+
+    return (
+      profile            => $self->{dns_profile} // $self->{profile},
+      no_profile         => $self->{no_profile} ? 1 : 0,
+      credentials_prefix => $self->{dns_prefix} // q{},
+    );
+  }
   sub get_log_level { return 'info'; }
   sub get_logger { return shift; }
   sub info { return; }
@@ -137,6 +144,24 @@ subtest 'check command with no target roles' => sub {
   is $app->{calls}->[-1]->[1]->{profile}, 'other', 'current profile supplied to adapter';
   is $app->{calls}->[-1]->[1]->{region}, 'us-west-2', 'current region supplied to adapter';
   is $app->{calls}->[-1]->[1]->{no_profile}, 1, 'ambient credentials respected';
+};
+
+subtest 'DNS credentials in the title' => sub {
+  my $app = Local::Checker->new;
+
+  is App::FargateStack::Checker::dns_profile($app), 'sandbox', 'same as the stack';
+
+  $app->{dns_profile} = 'dns';
+  is App::FargateStack::Checker::dns_profile($app), 'dns', 'DNS profile';
+
+  $app->{no_profile} = 1;
+  is App::FargateStack::Checker::dns_profile($app), 'ambient', 'no profile';
+
+  $app->{dns_prefix} = 'AWS_ROUTE53_';
+  is App::FargateStack::Checker::dns_profile($app), 'AWS_ROUTE53_*', 'environment';
+
+  App::FargateStack::Checker::check_route53($app);
+  is $app->{calls}->[-1]->[1]->{credentials_prefix}, 'AWS_ROUTE53_', 'supplied to adapter';
 };
 
 subtest 'network evidence is scoped to candidate VPCs' => sub {

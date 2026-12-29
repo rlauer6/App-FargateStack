@@ -85,7 +85,12 @@ sub dns_profile {
 ########################################################################
   my ($self) = @_;
 
-  return $self->get_route53_profile // $self->get_profile;
+  my %credentials = $self->route53_credentials;
+
+  return
+      $credentials{credentials_prefix} ? "$credentials{credentials_prefix}*"
+    : $credentials{no_profile}         ? 'ambient'
+    :                                    $credentials{profile};
 }
 
 ########################################################################
@@ -148,7 +153,7 @@ sub render_table {
 
   my $title = sprintf 'Fargate environment preflight (profile: [%s] region: [%s], Route53 profile: [%s])',
     $self->get_no_profile ? 'ambient' : $self->get_profile,
-    $self->get_region, $self->route53_no_profile( $self->get_route53_profile ) ? 'ambient' : dns_profile($self);
+    $self->get_region, dns_profile($self);
 
   my $exit_code = 0;
 
@@ -518,11 +523,7 @@ sub check_route53 {
 ########################################################################
   my ($self) = @_;
 
-  my $r53 = new_client(
-    $self, 'Route53',
-    profile    => dns_profile($self),
-    no_profile => $self->route53_no_profile( $self->get_route53_profile )
-  );
+  my $r53 = new_client( $self, 'Route53', $self->route53_credentials );
 
   my ( $ok, $hzs, $err ) = try_aws( sub { $r53->list_hosted_zones }, $r53 );
 

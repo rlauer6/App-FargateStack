@@ -103,7 +103,13 @@ sub show_config {
   $self->log_info( '            region: [%s]', $self->get_region );
   $self->section_break;
 
-  $self->log_info( '   route53 profile: [%s]', $config->{route53}->{profile} // q{-} );
+  my $route53_source = $self->get_route53_source // q{-};
+
+  # the profile in the configuration file is not used with these
+  my $route53_profile = $route53_source =~ /\AAWS_ROUTE53_/xsm ? undef : $config->{route53}->{profile};
+
+  $self->log_info( '   route53 profile: [%s]', $route53_profile // q{-} );
+  $self->log_info( '    route53 source: [%s]', $route53_source );
   $self->log_info( '   route53 zone_id: [%s]', $config->{route53}->{zone_id} // q{-} );
   $self->section_break;
 
@@ -1507,6 +1513,12 @@ sub fetch_option_defaults {
   return $self->write_json_file( $defaults_file, {} )
     if $reset;
 
+  # The configuration file takes precedence over a saved DNS profile, but not
+  # over one from the command line.
+  if ( !defined $self->get_route53_profile && defined $options->{route53_profile} ) {
+    $self->set_route53_profile_saved($TRUE);
+  }
+
   $options->{profile}         = $self->get_profile     // $options->{profile};
   $options->{config}          = $self->get_config_name // $options->{config};
   $options->{region}          = $self->default_region( $options->{region} );
@@ -1803,6 +1815,8 @@ sub main {
     profile_source
     required_resources
     route53
+    route53_profile_saved
+    route53_source
     sts
     secrets
     subnets
