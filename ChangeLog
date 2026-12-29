@@ -1,5 +1,10 @@
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-6]:
+	* README-HACKING.md.in
+	- show how to pass credentials when starting the container
+	* README-HACKING.md: generated
+
 	[1.1.2-5]:
 	* docker/dev/entrypoint: new
 	* docker/dev/Dockerfile

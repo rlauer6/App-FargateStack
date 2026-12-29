@@ -6,7 +6,7 @@
 * [Building in a Container](#building-in-a-container)
   * [1. Get the source](#1-get-the-source)
   * [2. Start the container](#2-start-the-container)
-  * [3. Build and test](#3-build-and-test)
+  * [3. Build the distribution tarball](#3-build-the-distribution-tarball)
   * [4. Run your version](#4-run-your-version)
   * [AWS Credentials](#aws-credentials)
 * [Building on Your Own System](#building-on-your-own-system)
@@ -63,23 +63,33 @@ the Docker client. Your clone is mounted at `/work`, so you can edit
 files with your usual editor and commit them from outside of the
 container.
 
+To run what you build against AWS, the container needs your credentials
+when it starts. [Export them](#aws-credentials) first, then:
+
+```sh
+docker run --rm -it -v "$PWD:/work" \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
+  -e AWS_DEFAULT_REGION \
+  rlauer/app-fargatestack-dev
+```
+
+To only build the project and run the unit tests, you do not need them:
+
 ```sh
 docker run --rm -it -v "$PWD:/work" rlauer/app-fargatestack-dev
 ```
 
 The files you create in the container belong to you.
 
-## 3. Build and test
+## 3. Build the distribution tarball
 
 ```sh
 make
-make test
 ```
 
 This takes 2-3 minutes the first time, because it installs the modules
 that the project requires in `local/`. After that it only does what is
-needed. You do not need AWS credentials to build the project or run the
-unit tests.
+needed.
 
 ## 4. Run your version
 
@@ -100,12 +110,12 @@ change.
 ## AWS Credentials
 
 You need credentials for any command that uses AWS, such as `plan` or
-`check-vpcs`. The container does not have access to the ones on your
-system, so you have to provide them when you start it. Use an account
-where it is safe to create and delete resources.
+`check-vpcs`. The container cannot read the ones on your system, so you
+pass them to it. Use an account where it is safe to create and delete
+resources.
 
-Get temporary credentials on your own system, with the tool you normally
-use, and export them in your shell:
+Get temporary credentials with the tool you normally use, and export them
+in your shell before you [start the container](#2-start-the-container):
 
 ```sh
 export AWS_ACCESS_KEY_ID=...
@@ -114,12 +124,9 @@ export AWS_SESSION_TOKEN=...
 export AWS_DEFAULT_REGION=us-east-1
 ```
 
-Then add these options to the `docker run` command. They pass the
-variables to the container without showing the values:
-
-```
--e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_DEFAULT_REGION
-```
+The `-e` options pass these variables to the container without showing
+their values. When the credentials expire, leave the container, export new
+ones and start it again. What you built is still there.
 
 App::FargateStack uses them if you do not select a profile:
 
