@@ -17,6 +17,7 @@ extra-files:
   - LICENSE
   - README.md
   - README-HACKING.md
+  - lib/App/FargateStack.pod
   - share:
     - README.md
     - ChangeLog
