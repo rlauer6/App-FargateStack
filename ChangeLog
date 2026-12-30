@@ -1,5 +1,14 @@
 Wed Dec 30 07:35:22 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.2-17]:
+	* docker/Makefile
+	- tag image with latest
+	* docker/app-fargatestack-overview: new
+	* release-notes.md: updates
+	* release-notes/release-notes-1.1.2.md: new
+	* .roles/CPAN-Maker-Bootstrapper-Role-PAUSEUpload/role.mk: new
+	* .roles/CPAN-Maker-Bootstrapper-Role-PAUSEUpload/role.yml: new
+
 	[1.1.2-16]:
 
 	[code]:
