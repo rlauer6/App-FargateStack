@@ -128,6 +128,7 @@ $(CLI_IMAGE): .cache/$(CLI_IMAGE).id
 # The CLI build consumes a distribution, not the repository. Stage only
 # the two input files, so source, credentials and other build artifacts
 # never enter the Docker build context. Docker deals with layer caching.
+.cache/$(CLI_IMAGE).digest: HUB_TAGS = latest $(shell cat ../VERSION)
 .cache/$(CLI_IMAGE).id: CONTEXT = .cache/cli
 .cache/$(CLI_IMAGE).id: DOCKERFILE = .cache/cli/Dockerfile
 .cache/$(PROJECT).id .cache/$(CLI_IMAGE).id: BUILD_ARGS = --build-arg CPAN_MIRROR="$(CPAN_MIRROR)"
