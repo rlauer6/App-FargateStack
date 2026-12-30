@@ -10,10 +10,16 @@ fi
 
 IMAGE="${AFS_IMAGE:-rlauer/app-fargatestack:latest}"
 
+# Rootless Docker maps you to root in the container. Any other user
+# cannot write to your directory.
+ROOTLESS=0
+if [[ "$("$DOCKER" info --format '{{.SecurityOptions}}' 2>/dev/null)" == *name=rootless* ]]; then
+    ROOTLESS=1
+fi
+
 OPTIONS=(
     --rm
     --interactive
-    --user "$(id -u):$(id -g)"
     --env HOME=/tmp
     --env AWS_ACCESS_KEY_ID
     --env AWS_SECRET_ACCESS_KEY
@@ -27,6 +33,10 @@ OPTIONS=(
     --workdir /work
 )
 
+if [[ "$ROOTLESS" == 0 ]]; then
+    OPTIONS+=(--user "$(id -u):$(id -g)")
+fi
+
 if [[ -t 0 && -t 1 ]]; then
     OPTIONS+=(--tty)
 fi
@@ -35,15 +45,22 @@ fi
 if [[ "${AFS_DOCKER:-0}" == 1 ]]; then
     SOCKET=/var/run/docker.sock
 
-    if ! GROUP="$(stat -c '%g' "$SOCKET")"; then
+    if [[ "$ROOTLESS" == 1 ]]; then
+        SOCKET="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.sock"
+
+        if [[ "${DOCKER_HOST:-}" == unix://* ]]; then
+            SOCKET="${DOCKER_HOST#unix://}"
+        fi
+    elif GROUP="$(stat -c '%g' "$SOCKET")"; then
+        OPTIONS+=(--group-add "$GROUP")
+    else
         echo "ERROR: cannot determine Docker socket group: $SOCKET" >&2
         exit 1
     fi
 
     OPTIONS+=(
         --env AFS_DOCKER=1
-        --mount "type=bind,source=$SOCKET,target=$SOCKET"
-        --group-add "$GROUP"
+        --mount "type=bind,source=$SOCKET,target=/var/run/docker.sock"
     )
 fi
 

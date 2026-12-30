@@ -43,6 +43,11 @@ sub mock_command {
 }
 
 mock_command( docker => <<'MOCK' );
+if [ "$1" = info ]; then
+  [ -n "$MOCK_DOCKER_INFO" ] || exit 1
+  printf '%s\n' "$MOCK_DOCKER_INFO"
+  exit 0
+fi
 printf '%s\n' "$@"
 exit "${MOCK_DOCKER_EXIT:-0}"
 MOCK
@@ -75,6 +80,7 @@ local $ENV{PATH} = "$dir:$ENV{PATH}";
 local $ENV{AFS_DOCKER} = 0;
 local $ENV{AFS_IMAGE} = 'test/afs:v1';
 local $ENV{MOCK_DOCKER_EXIT} = 0;
+local $ENV{MOCK_DOCKER_INFO} = '[name=apparmor name=seccomp,profile=builtin name=cgroupns]';
 local $ENV{AWS_ACCESS_KEY_ID} = 'test-key-id';
 local $ENV{AWS_SECRET_ACCESS_KEY} = 'test-secret';
 local $ENV{AWS_SESSION_TOKEN} = 'test-token';
@@ -90,6 +96,15 @@ subtest 'default invocation' => sub {
   like $options, qr/--env\nAWS_ROUTE53_ACCESS_KEY_ID\n--env\nAWS_ROUTE53_SECRET_ACCESS_KEY\n--env\nAWS_ROUTE53_SESSION_TOKEN/xsm, 'forward DNS credential names';
   unlike $options, qr/test-key-id|test-secret|test-token|AWS_PROFILE|[.]aws|docker[.]sock|--tty/xsm, 'no secret values, profile mounts, socket or TTY';
   like $options, qr/--workdir\n\/work/xsm, 'working directory';
+  like $options, qr/--user\n\d+:\d+/xsm, 'runs as the invoking user';
+
+  {
+    local $ENV{MOCK_DOCKER_INFO} = q{};
+    ( $status, $args, $error ) = invoke( 'app-fargatestack-docker', 'plan' );
+    is $status, 0, 'success if the type of Docker is unknown';
+    is $error, q{}, 'no diagnostics if the type of Docker is unknown';
+    like join( "\n", @{$args} ), qr/--user\n\d+:\d+/xsm, 'runs as the invoking user if the type of Docker is unknown';
+  }
 
   ( $status, $args ) = invoke('app-fargatestack-docker');
   is_deeply [ @{$args}[-2 .. -1] ], [qw(--no-profile help)], 'default help';
@@ -114,6 +129,36 @@ subtest 'explicit Docker access' => sub {
   is $status, 0, 'legacy checker succeeds';
   is_deeply [ @{$args}[-4 .. -1] ], [qw(--no-profile check-permissions --no-check-secrets ExampleRole)], 'legacy arguments translated';
   unlike join( "\n", @{$args} ), qr/docker[.]sock|AFS_DOCKER=1|[.]aws/xsm, 'checker does not get Docker or profile files';
+};
+
+subtest 'rootless Docker' => sub {
+  local $ENV{MOCK_DOCKER_INFO} = '[name=seccomp,profile=builtin name=rootless name=cgroupns]';
+  local $ENV{XDG_RUNTIME_DIR} = '/run/user/1234';
+  local $ENV{DOCKER_HOST};
+  delete $ENV{DOCKER_HOST};
+
+  my ( $status, $args, $error ) = invoke( 'app-fargatestack-docker', 'plan' );
+  is $status, 0, 'success';
+  is $error, q{}, 'no diagnostics';
+  unlike join( "\n", @{$args} ), qr/--user|docker[.]sock/xsm, 'runs as root in the container, without the socket';
+
+  my %tests = (
+    '/run/user/1234/docker.sock' => undef,
+    '/tmp/my.sock'               => 'unix:///tmp/my.sock',
+  );
+
+  local $ENV{AFS_DOCKER} = 1;
+
+  foreach my $socket ( sort keys %tests ) {
+    local $ENV{DOCKER_HOST} = $tests{$socket} // q{};
+
+    ( $status, $args, $error ) = invoke( 'app-fargatestack-docker', 'deploy-image', 'web:v1' );
+    is $status, 0, "$socket - success";
+    is $error, q{}, "$socket - no diagnostics";
+    my $options = join "\n", @{$args};
+    like $options, qr/--mount\ntype=bind,source=\Q$socket\E,target=\/var\/run\/docker[.]sock/xsm, "$socket - mounted";
+    unlike $options, qr/--user|--group-add/xsm, "$socket - no user or group";
+  }
 };
 
 subtest 'development container' => sub {

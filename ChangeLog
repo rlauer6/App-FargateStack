@@ -1,3 +1,17 @@
+Wed Dec 30 07:35:22 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.2-16]:
+
+	[code]:
+	* bin/app-fargatestack-docker.in
+	- do not use --user with rootless Docker
+	- use the rootless Docker socket
+	* docker/README.md: generated
+	* docker/README.md.in: describe rootless Docker
+
+	[tests]:
+	* t/docker-launcher.t: test rootless Docker
+
 Mon Dec 28 12:41:56 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.2-15]:

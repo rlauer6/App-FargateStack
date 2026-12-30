@@ -62,8 +62,11 @@ It is published as `rlauer/app-fargatestack-dev`, so you only need to
 build it to change it. See
 [README-HACKING.md](../README-HACKING.md#building-in-a-container) for
 how to use it to build and test App::FargateStack. To use the image
-that you built, replace `rlauer/app-fargatestack-dev` with
-`app-fargatestack-dev`.
+that you built:
+
+```sh
+AFS_DEV_IMAGE=app-fargatestack-dev docker/dev/run
+```
 
 The image provides a shell, not a Docker daemon. To build or push
 images from the shell, also mount the host Docker socket and grant
@@ -117,7 +120,8 @@ A native installation also provides the launcher under its original
 name, `app-fargatestack-docker`.
 
 Run commands from a dedicated stack directory. The launcher mounts that
-directory read/write at /work and runs as the invoking user, preserving
+directory read/write at /work and runs as the invoking user (root in the
+container if you use rootless Docker, which is the same user), preserving
 file ownership and stack history. Use paths relative to that directory;
 other host paths are not automatically available in the container.
 Interactive terminals, pipelines and exit statuses are supported.
@@ -191,7 +195,9 @@ AFS_DOCKER=1 app-fargatestack --region us-east-1 deploy-image myapp:latest
 
 By default the launcher does not mount the Docker socket. Setting
 AFS_DOCKER=1 mounts /var/run/docker.sock and adds the socket group to
-the container. This assumes a conventional Linux Docker installation.
+the container. This assumes a conventional Linux Docker installation. If
+you use rootless Docker, it mounts the socket in DOCKER_HOST or
+XDG_RUNTIME_DIR instead.
 Do not export this option globally or use it for ordinary AFS commands.
 It grants the container control of the host Docker daemon, which can
 effectively confer root privileges on a rootful daemon; only opt in for
