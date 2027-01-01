@@ -160,7 +160,7 @@ subtest 'workload clauses and environment' => sub {
        daemon:worker image:worker env:LOG_LEVEL=debug env:EMPTY=),
     'env:URL=https://example.com:8443/a?x=a=b', 'environment:LOG_LEVEL=info', 'env:TEXT= spaces ',
     'scheduled:report', 'image:report:v2', 'schedule:cron(0 10 * * ? *)',
-    'http:web', 'image:nginx', 'domain:example.com', 'autoscaling:cpu=0',
+    'http:web', 'image:nginx', 'domain:example.com', 'autoscaling:cpu=75',
   );
   is $status, 0, 'mixed workloads';
   my $config = Load($output);
@@ -170,7 +170,7 @@ subtest 'workload clauses and environment' => sub {
   }, 'environment values accumulated, including empty and separators';
   is $config->{tasks}->{report}->{type}, 'task', 'scheduled translates to task';
   is $config->{tasks}->{report}->{schedule}, 'cron(0 10 * * ? *)', 'schedule preserved';
-  is $config->{tasks}->{web}->{autoscaling}->{cpu}, 0, 'explicit zero preserved for downstream validation';
+  is $config->{tasks}->{web}->{autoscaling}->{cpu}, 75, 'cpu shorthand';
 
   ( $status, $output ) = invoke(
     qw(--no-update create-stack https:website image:web domain:example.com),
@@ -288,6 +288,10 @@ subtest 'inconsistent input' => sub {
     [ [qw(bad task:worker image:web domain:example.com)], qr/domain\sis\sonly/xsm ],
     [ [qw(bad daemon:worker image:web schedule:rate(1))], qr/schedule\sis\sonly/xsm ],
     [ [qw(bad daemon:worker image:web autoscaling:requests)], qr/requests\scan\sonly/xsm ],
+    ( map { [ [ qw(bad daemon:worker image:web), "autoscaling:cpu=$_" ], qr/\[cpu=\Q$_\E\],\suse\sa\swhole\snumber\sfrom\s1\sto\s100\n/xsm ] }
+        qw(0 101 abc 7.5 -1 60%) ),
+    ( map { [ [ qw(bad http:worker image:web domain:example.com), "autoscaling:requests=$_" ], qr/\[requests=\Q$_\E\],\suse\sa\swhole\snumber\sof\s1\sor\smore\n/xsm ] }
+        qw(0 many 1.5) ),
     [ [qw(bad http:worker image:web domain:example.com waf:default)], qr/waf\soption\sis\sonly/xsm ],
   );
 

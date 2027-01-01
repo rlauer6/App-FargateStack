@@ -14,18 +14,7 @@ Checked against 1.1.2 on January 1, 2027.
 
 # 1.1.3
 
-All features are done. What is left, in this order:
-
-## 1. Documentation
-
-* [ ] **Example GitHub workflow** that deploys a stack with the Docker image
-      and temporary credentials (OIDC).
-
-## 2. Cleanup
-
-* [ ] Remove the unused `cmd_` in `FargateStack.pm.in`.
-* [ ] Check for sensible autoscaling values in `create-stack` (marked `TBD` in
-      `CreateStack.pm.in`).
+Done. What is left is a test on AWS and the release.
 
 # 1.1.4: IAM policies
 
@@ -150,3 +139,4 @@ Not decided, for discussion:
   but the group can only be deleted when no task uses it.
 * Build a configuration file with a form on the website
 * A service that builds images and deploys stacks when you push your code
+* An example GitHub workflow with temporary credentials (OIDC)

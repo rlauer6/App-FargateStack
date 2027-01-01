@@ -1019,7 +1019,7 @@ Optional clause arguments:
 
  env:NAME=VALUE               set an environment variable
  environment:NAME=VALUE       equivalent to env
- autoscaling:cpu[=VALUE]      enable CPU target tracking
+ autoscaling:cpu[=VALUE]      enable CPU target tracking, 1 to 100 percent
  autoscaling:requests[=VALUE] enable ALB request target tracking
  waf:default                  enable default WAF rules
  waf:base,sql,-admin          choose WAF rule keywords

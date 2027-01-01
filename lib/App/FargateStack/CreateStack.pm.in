@@ -333,7 +333,12 @@ sub parse_autoscaling_option {
     $metric_value = $metric eq 'cpu' ? $DEFAULT_CPU_SCALING_LEVEL : $DEFAULT_REQUESTS_SCALING_LEVEL;
   }
 
-  # TBD: check for sane values
+  my $is_cpu = $metric eq 'cpu';
+
+  die sprintf "ERROR: invalid autoscaling value [%s=%s], use a whole number %s\n", $metric, $metric_value,
+    $is_cpu ? 'from 1 to 100' : 'of 1 or more'
+    if $metric_value !~ /\A[1-9]\d*\z/xsm || $is_cpu && $metric_value > 100;
+
   $autoscaling_config->{$metric} = $metric_value;
 
   return;
