@@ -1,0 +1,292 @@
+package App::FargateStack::Schedule;
+
+# Turns "weekdays at 07:00" or a line from a crontab into an expression for
+# EventBridge. It does not need AWS or a stack.
+
+use strict;
+use warnings;
+
+use App::FargateStack::Constants;
+
+use List::Util qw(first uniqnum);
+use Readonly;
+
+use parent qw(Exporter);
+
+our @EXPORT_OK = qw(parse_schedule);
+
+our $VERSION = '@PACKAGE_VERSION@';
+
+Readonly::Array our @DAYS   => qw(SUN MON TUE WED THU FRI SAT);
+Readonly::Array our @MONTHS => qw(JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC);
+
+Readonly::Scalar our $DAY_NAME =>
+  qr/(?:sun(?:days?)?|mon(?:days?)?|tue(?:s|sdays?)?|wed(?:s|nesdays?)?|thu(?:r|rs|rsdays?)?|fri(?:days?)?|sat(?:urdays?)?)/xsm;
+
+Readonly::Scalar our $USAGE => 'use a phrase such as "weekdays at 07:00", a crontab line, or cron(...) or rate(...)';
+
+########################################################################
+# Returns the expression, or undef and the reason. An expression of AWS is
+# returned as it is, App::Events validates it.
+########################################################################
+sub parse_schedule {
+########################################################################
+  my ($schedule) = @_;
+
+  $schedule //= $EMPTY;
+  $schedule =~ s/\A\s+|\s+\z//gxsm;
+
+  return $schedule
+    if $schedule =~ /\A(?:cron|rate)[(]/xsm;
+
+  # Only an expression of AWS has 6 fields and a question mark
+  return sprintf 'cron(%s)', join q{ }, split q{ }, $schedule
+    if $schedule =~ /\A\d\S*(?:\s+\S+){5}\z/xsm && $schedule =~ /\s[?]\s/xsm;
+
+  $schedule = lc join q{ }, split q{ }, $schedule;
+
+  return _parse_crontab( split q{ }, $schedule )
+    if $schedule =~ /\A[\d*][\d*,\/-]*\s[\d*]/xsm;
+
+  return _parse_phrase($schedule);
+}
+
+########################################################################
+sub _parse_phrase {
+########################################################################
+  my ($phrase) = @_;
+
+  if ( my ( $value, $unit ) = $phrase =~ /\Aevery\s(?:(\d+)\s)?(minute|hour|day)s?\z/xsm ) {
+    $value //= 1;
+
+    return ( undef, 'the number must be greater than 0' )
+      if $value < 1;
+
+    return sprintf 'rate(%d %s%s)', $value, $unit, $value == 1 ? $EMPTY : 's';
+  }
+
+  my ( $when, $at ) = $phrase =~ /\A(.+?)\sat\s(.+)\z/xsm;
+
+  return ( undef, $USAGE )
+    if !defined $when;
+
+  my ( $dom, $dow );
+
+  if ( $when =~ /\Amonthly\son\s(?:the\s)?(?:(\d+)(?:st|nd|rd|th)?|last(?:\sday)?)\z/xsm ) {
+    $dom = $1 // 'L';
+    $dow = q{?};
+
+    return ( undef, sprintf 'there is no day [%s] in a month', $dom )
+      if $dom ne 'L' && ( $dom < 1 || $dom > 31 );
+
+    $dom =~ s/\A0+//xsm;
+  }
+  else {
+    my @days = _parse_days($when);
+
+    return ( undef, $USAGE )
+      if !@days;
+
+    ( $dom, $dow ) = _format_days(@days);
+  }
+
+  my ( $hour, $minute ) = _parse_time($at);
+
+  return ( undef, sprintf '[%s] is not a clear time, use 07:00, 7am or 7pm', $at )
+    if !defined $hour;
+
+  return sprintf 'cron(%d %d %s * %s *)', $minute, $hour, $dom, $dow;
+}
+
+########################################################################
+# Returns nothing for a time like 7, which could be morning or evening
+########################################################################
+sub _parse_time {
+########################################################################
+  my ($time) = @_;
+
+  my ( $hour, $minute, $half ) = $time =~ /\A(\d{1,2})(?::(\d\d))?\s?([ap]m)?\z/xsm;
+
+  return
+    if !defined $hour || !( defined $minute || $half );
+
+  $minute //= 0;
+
+  return
+    if $minute > 59 || $hour > 23 || ( $half && ( $hour < 1 || $hour > 12 ) );
+
+  if ($half) {
+    $hour = $hour % 12 + ( $half eq 'pm' ? 12 : 0 );
+  }
+
+  return ( $hour, $minute );
+}
+
+########################################################################
+# Returns the numbers of the days, Sunday is 0
+########################################################################
+sub _parse_days {
+########################################################################
+  my ($text) = @_;
+
+  $text =~ s/\Aevery\s//xsm;
+
+  return ( 0 .. 6 )
+    if $text =~ /\A(?:daily|day)\z/xsm;
+
+  return ( 1 .. 5 )
+    if $text =~ /\Aweekdays?\z/xsm;
+
+  return ( 0, 6 )
+    if $text =~ /\Aweekends?\z/xsm;
+
+  my @days;
+
+  foreach my $item ( split /\s?,\s?(?:and\s)?|\sand\s/xsm, $text ) {
+    my ( $from, $to ) = $item =~ /\A($DAY_NAME)(?:\s?-\s?($DAY_NAME))?\z/xsm;
+
+    return
+      if !defined $from;
+
+    $from = _day_number($from);
+    $to   = defined $to ? _day_number($to) : $from;
+
+    # fri-mon goes past the end of the week
+    push @days, map { $_ % 7 } $from .. ( $to < $from ? $to + 7 : $to );
+  }
+
+  return @days;
+}
+
+########################################################################
+sub _day_number {
+########################################################################
+  my ($name) = @_;
+
+  my $day = uc substr $name, 0, 3;
+
+  return first { $DAYS[$_] eq $day } 0 .. $#DAYS;
+}
+
+########################################################################
+# Returns the day of the month and of the week. AWS counts the days of the
+# week from 1, so use their names.
+########################################################################
+sub _format_days {
+########################################################################
+  my (@days) = @_;
+
+  @days = sort { $a <=> $b } uniqnum @days;
+
+  return ( q{*}, q{?} )
+    if @days == 7;
+
+  return ( q{?}, "$DAYS[$days[0]]-$DAYS[$days[-1]]" )
+    if @days > 2 && $days[-1] - $days[0] == $#days;
+
+  return ( q{?}, join q{,}, @DAYS[@days] );
+}
+
+########################################################################
+sub _parse_crontab {
+########################################################################
+  my (@fields) = @_;
+
+  return ( undef, 'a crontab line needs 5 fields' )
+    if @fields < 5;
+
+  return ( undef, 'use only the first 5 fields of a crontab line, without the command' )
+    if @fields > 5;
+
+  my ( $minute, $hour, $dom, $month, $dow ) = @fields;
+
+  # crontab runs on both, and AWS only accepts one of them
+  return ( undef, 'AWS does not allow a day of the month and a day of the week, use two tasks' )
+    if $dom ne q{*} && $dow ne q{*};
+
+  my %ranges = (
+    minute             => [ $minute, 0, 59 ],
+    hour               => [ $hour,   0, 23 ],
+    'day of the month' => [ $dom,    1, 31 ],
+    month              => [ $month,  1, 12, \@MONTHS ],
+    'day of the week'  => [ $dow,    0, 7,  \@DAYS ],
+  );
+
+  my %values;
+
+  foreach my $name ( 'minute', 'hour', 'day of the month', 'month', 'day of the week' ) {
+    my ( $field, @range ) = @{ $ranges{$name} };
+
+    $values{$name} = [ _expand_field( $field, @range ) ];
+
+    return ( undef, sprintf '[%s] is not valid for the %s', $field, $name )
+      if !@{ $values{$name} };
+  }
+
+  ( $dom, $dow )
+    = $dow eq q{*}
+    ? ( _format_field( $dom, $values{'day of the month'}, 1 ), q{?} )
+    : _format_days( map { $_ % 7 } @{ $values{'day of the week'} } );
+
+  return sprintf 'cron(%s %s %s %s %s *)',
+    _format_field( $minute, $values{minute}, 0 ),
+    _format_field( $hour,   $values{hour},   0 ),
+    $dom,
+    _format_field( $month, $values{month}, 1 ),
+    $dow;
+}
+
+########################################################################
+# Returns all of the values of a field, or nothing if it is not valid
+########################################################################
+sub _expand_field {
+########################################################################
+  my ( $field, $min, $max, $names ) = @_;
+
+  if ($names) {
+    my $number = $min;
+    my %number = map { lc $_ => $number++ } @{$names};
+
+    $field =~ s/([[:alpha:]]+)/$number{$1} \/\/ $1/gexsm;
+  }
+
+  my @values;
+
+  foreach my $item ( split /,/xsm, $field, -1 ) {
+    my ( $from, $to, $step ) = $item =~ /\A(?:[*]|(\d+)(?:-(\d+))?)(?:\/(\d+))?\z/xsm
+      or return;
+
+    # Only * and a range can have a step
+    return
+      if defined $step && ( !$step || $step > $max || ( defined $from && !defined $to ) );
+
+    # Sunday is 0 and 7, but * has it only once
+    $to   //= $from // ( $names && @{$names} == 7 ? 6 : $max );
+    $from //= $min;
+
+    return
+      if $from < $min || $to > $max || $from > $to;
+
+    push @values, grep { !( ( $_ - $from ) % ( $step // 1 ) ) } $from .. $to;
+  }
+
+  return @values;
+}
+
+########################################################################
+# Keeps what the two formats have in common, and lists the values otherwise
+########################################################################
+sub _format_field {
+########################################################################
+  my ( $field, $values, $min ) = @_;
+
+  return $field
+    if $field eq q{*} || $field =~ /\A\d+-\d+\z/xsm;
+
+  return "$min/$1"
+    if $field =~ /\A[*]\/(\d+)\z/xsm;
+
+  return join q{,}, sort { $a <=> $b } uniqnum @{$values};
+}
+
+1;

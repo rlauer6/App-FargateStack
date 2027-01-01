@@ -5,6 +5,7 @@ use warnings;
 
 use App::FargateStack::Builder::Utils qw(log_die);
 use App::FargateStack::Constants;
+use App::FargateStack::Schedule qw(parse_schedule);
 use Carp;
 use Data::Compare;
 use Data::Dumper;
@@ -44,27 +45,28 @@ sub build_events {
     my $event = $self->fetch_events;
     $event->set_event_bus_name( $event_bus_name // 'default' );
 
-    my $schedule = $task->{schedule};
+    # what you wrote stays in the configuration file
+    my $configured = $task->{schedule};
 
-    if ( !$schedule ) {
+    if ( !$configured ) {
       $self->log_warn( 'events: no schedule for task: [%s]...skipping', $task_name );
       return;
     }
 
-    $self->log_info( 'events: found a schedule...validating schedule: [%s]', $schedule );
+    $self->log_info( 'events: found a schedule...validating schedule: [%s]', $configured );
 
-    my $valid_schedule = $event->validate_schedule($schedule);
+    my ( $expression, $reason ) = parse_schedule($configured);
 
-    croak sprintf "ERROR: invalid schedule expression: %s\nSee: %s", $schedule, $EVENT_SCHEDULER_TYPE_URL
-      if !$valid_schedule;
+    my $schedule = defined $expression ? $event->validate_schedule($expression) : undef;
+
+    croak sprintf "ERROR: invalid schedule expression: %s\n%sSee: %s", $configured, $reason ? "$reason\n" : $EMPTY,
+      $EVENT_SCHEDULER_TYPE_URL
+      if !$schedule;
 
     my $rule_name = sprintf '%s-schedule', $task_name;
 
-    if ( $valid_schedule ne $schedule ) {
-      $self->log_warn( sprintf 'events: [%s] schedule modified [%s] automatically for you...', $schedule, $valid_schedule );
-
-      $task->{schedule} = $valid_schedule;
-      $schedule = $valid_schedule;
+    if ( $schedule ne $configured ) {
+      $self->log_warn( 'events: schedule [%s] is [%s]', $configured, $schedule );
     }
 
     $self->log_info( 'events: checking if rule [%s] exists or schedule [%s] changed', $rule_name, $schedule );

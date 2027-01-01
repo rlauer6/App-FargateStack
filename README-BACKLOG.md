@@ -19,27 +19,9 @@ the rest.
 
 ## 1. Schedules in plain words
 
-Scheduled jobs are one of the best reasons to use App::FargateStack, but nobody
-remembers how to write `cron(0 2 * * ? *)`.
+Phrases such as `weekdays at 07:00` and lines from a crontab are done. What is
+left:
 
-* [ ] **Accept a small, fixed list of phrases** for `schedule`:
-
-| You write | It becomes |
-|---|---|
-| `every 15 minutes` | `rate(15 minutes)` |
-| `daily at 02:00` | `cron(0 2 * * ? *)` |
-| `weekdays at 07:00` | `cron(0 7 ? * MON-FRI *)` |
-| `mon,wed at 18:30` | `cron(30 18 ? * MON,WED *)` |
-| `monthly on 1 at 06:00` | `cron(0 6 1 * ? *)` |
-| `monthly on last at 23:00` | `cron(0 23 L * ? *)` |
-
-* [ ] **Be forgiving.** Accept what can only mean one thing, such as `7am`,
-      `Monday`, `every day at 2:00` or `every hour`. Stop if it is ambiguous,
-      such as `at 7`.
-* [ ] **Keep the phrase in the configuration file.** Now a schedule that we
-      correct replaces what you wrote.
-* [ ] **Accept a crontab line**, such as `0 7 * * 1-5`. The days have to be
-      converted: crontab counts from 0 for Sunday, and AWS from 1.
 * [ ] **Show when it will run.** `plan` shows the expression and the next runs,
       in UTC and in local time.
 * [ ] **`schedule` command** that does the same for its argument, without a
@@ -49,8 +31,6 @@ remembers how to write `cron(0 2 * * ? *)`.
 * [ ] **One help text** for the error, the `schedule` command, `schedule:?` and
       `help schedule`. It fits on a screen and says that times are in UTC. A
       test runs each of its examples.
-
-AWS's own `cron(...)` and `rate(...)` are still accepted.
 
 ## 2. Security groups for a task
 

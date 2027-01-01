@@ -2461,26 +2461,49 @@ using AWS EventBridge. This is useful for recurring tasks like report generation
 batch processing, database maintenance, and other periodic workflows.
 
 A scheduled task is defined like any other task, using C<type: task>, and
-adding a C<schedule:> key containing an EventBridge cron or rate
-expression.
+adding a C<schedule:> key that says when to run it.
 
 =head2 Scheduling a Task
 
-To schedule a task, add a C<schedule:> key to your task definition. The
-value must be a valid AWS cron or rate expression, such as:
-
-  cron(0 2 * * ? *)   # every day at 2:00 AM UTC
-  rate(15 minutes)    # every 15 minutes
-
-Example:
+To schedule a task, add a C<schedule:> key to your task definition:
 
   tasks:
     daily-report:
       type: task
       image: report-runner:latest
-      schedule: cron(0 2 * * ? *)
+      schedule: weekdays at 07:00
 
-I<Note: All cron expressions are interpreted in UTC.>
+B<All times are in UTC.>
+
+You can write a schedule in plain words:
+
+  every 15 minutes         minutes, hours or days
+  daily at 02:00
+  weekdays at 07:00        or weekends
+  mon,wed at 18:30         any days, or a range like mon-thu
+  monthly on 1 at 06:00    a day of the month, or last
+
+A time can be C<07:00>, C<7am> or C<7:30pm>. C<7> is not accepted, because it
+could be in the morning or in the evening. C<every 15 minutes> starts when the
+rule is created, not on the hour.
+
+You can also use the first 5 fields of a line from a crontab. Put it in quotes,
+because C<*> has a meaning in YAML:
+
+  schedule: '*/15 9-17 * * 1-5'
+
+Days of the week have the meaning that they have in a crontab, where Sunday is
+0 or 7. AWS counts them from 1. AWS does not allow a day of the month together
+with a day of the week, use two tasks for that.
+
+Or use an L<expression of
+AWS|https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-scheduled-rule-pattern.html>:
+
+  cron(0 2 * * ? *)
+  rate(15 minutes)
+
+What you write stays in the configuration file. C<plan> shows the expression
+that is used for EventBridge.
 
 The framework will automatically create an EventBridge rule tied to
 the task definition. When triggered, it will launch a one-off Fargate
@@ -2488,9 +2511,8 @@ task based on the configuration. The EventBridge rule is named using
 the pattern "<task>-schedule".
 
 All scheduled tasks support environment variables, secrets, and other
-standard task features. A rate expression (such as rate(1 day)) is
-also accepted. The optional tags mapping supplies tags for scheduled
-task launches. The rule is enabled when created or replaced by apply.
+standard task features. The optional tags mapping supplies tags for
+scheduled task launches. The rule is enabled when created or replaced by apply.
 
 Disable the schedule with disable-scheduled-task and enable it with
 enable-scheduled-task. Use show cloudtrail-events to diagnose failed

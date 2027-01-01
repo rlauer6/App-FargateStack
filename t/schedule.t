@@ -65,18 +65,24 @@ subtest 'configuration during plan' => sub {
     'rate(5 minutes)'    => 'rate(5 minutes)',
     'cron(0 10 * * ? *)' => 'cron(0 10 * * ? *)',
     'cron(0 10 * * * *)' => 'cron(0 10 * * ? *)',
+    'weekdays at 07:00'  => 'cron(0 7 ? * MON-FRI *)',
+    '0 7 * * 1-5'        => 'cron(0 7 ? * MON-FRI *)',
   );
 
   foreach my $schedule ( sort keys %expected ) {
     my $builder = Local::Builder->new($schedule);
     App::FargateStack::Builder::Events::build_events($builder);
-    is $builder->{tasks}->{job}->{schedule}, $expected{$schedule}, 'schedule saved in configuration';
+    is $builder->{tasks}->{job}->{schedule}, $schedule, 'configuration is not changed';
     is $builder->{rule}, $expected{$schedule}, 'schedule of the rule';
   }
 
   my $builder = Local::Builder->new('at(2099-01-01T00:00:00)');
   ok !eval { App::FargateStack::Builder::Events::build_events($builder); 1; }, 'one-time schedule rejected';
   like $EVAL_ERROR, qr/invalid\sschedule\sexpression/xsm, 'diagnostic';
+
+  $builder = Local::Builder->new('daily at 7');
+  ok !eval { App::FargateStack::Builder::Events::build_events($builder); 1; }, 'time that is not clear rejected';
+  like $EVAL_ERROR, qr/daily\sat\s7\n\[7\]\sis\snot\sa\sclear\stime/xsm, 'with the reason';
 };
 
 {

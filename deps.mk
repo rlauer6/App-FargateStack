@@ -142,7 +142,8 @@
 # ./lib/App/FargateStack/Builder/Events.pm.in
 ./lib/App/FargateStack/Builder/Events.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
-    ./lib/App/FargateStack/Constants.pm
+    ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Schedule.pm
 
 # ./lib/App/FargateStack/Builder/HTTPService.pm.in
 ./lib/App/FargateStack/Builder/HTTPService.pm: \
@@ -226,6 +227,10 @@
 ./lib/App/FargateStack/Route53.pm: \
     ./lib/App/FargateStack/Constants.pm \
     ./lib/App/Route53.pm
+
+# ./lib/App/FargateStack/Schedule.pm.in
+./lib/App/FargateStack/Schedule.pm: \
+    ./lib/App/FargateStack/Constants.pm
 
 # ./lib/App/IAM.pm.in
 ./lib/App/IAM.pm: \
