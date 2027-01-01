@@ -128,10 +128,7 @@ sub task_security_groups {
   return ($task_group)
     if !defined $groups;
 
-  die sprintf "ERROR: security_groups of task [%s] must be a list of names or ids\n", $task_name
-    if ref $groups ne 'ARRAY' || any { ref $_ || !length( $_ // $EMPTY ) } @{$groups};
-
-  my @ids = grep { $_ ne ( $task_group // $EMPTY ) } uniq map { $self->_find_security_group( $task_name, $_ ) } @{$groups};
+  my @ids = grep { $_ ne ( $task_group // $EMPTY ) } $self->_find_security_groups( "task [$task_name]", $groups );
 
   die sprintf
     "ERROR: task [%s] has %d security groups and the maximum is %d. AWS allows one more, which is the one that we create.\n",
@@ -142,9 +139,42 @@ sub task_security_groups {
 }
 
 ########################################################################
+# Returns the ids of the security groups in the configuration that decide
+# who can use the load balancer, without the one that we created
+########################################################################
+sub alb_security_groups {
+########################################################################
+  my ($self) = @_;
+
+  my ( $alb, $security_groups ) = $self->common_args(qw(alb security_groups));
+
+  my $alb_group = ( ( $security_groups // {} )->{alb} // {} )->{group_id} // $EMPTY;
+
+  my @ids = grep { $_ ne $alb_group } $self->_find_security_groups( 'the load balancer', $alb->{security_groups} );
+
+  # For a task an empty list is only our group. Here that could mean
+  # everyone or nobody.
+  die "ERROR: security_groups of the load balancer is empty. Use a group that allows everyone if that is what you want.\n"
+    if !@ids;
+
+  return @ids;
+}
+
+########################################################################
+sub _find_security_groups {
+########################################################################
+  my ( $self, $owner, $groups ) = @_;
+
+  die sprintf "ERROR: security_groups of %s must be a list of names or ids\n", $owner
+    if ref $groups ne 'ARRAY' || any { ref $_ || !length( $_ // $EMPTY ) } @{$groups};
+
+  return uniq map { $self->_find_security_group( $owner, $_ ) } @{$groups};
+}
+
+########################################################################
 sub _find_security_group {
 ########################################################################
-  my ( $self, $task_name, $name ) = @_;
+  my ( $self, $owner, $name ) = @_;
 
   my $ec2 = $self->fetch_ec2;
 
@@ -157,7 +187,7 @@ sub _find_security_group {
   # AWS accepts wildcards in a filter
   my ($group) = grep { ( $_->{$attribute} // $EMPTY ) eq $name } @{ $groups // [] };
 
-  die sprintf "ERROR: security group [%s] of task [%s] is not in VPC [%s]\n", $name, $task_name, $ec2->get_vpc_id
+  die sprintf "ERROR: security group [%s] of %s is not in VPC [%s]\n", $name, $owner, $ec2->get_vpc_id
     if !$group;
 
   return $group->{GroupId};
@@ -191,7 +221,10 @@ sub allowed_ports {
     }
   }
 
-  return sort { $a <=> $b } keys %ports;
+  # sort has no defined value in scalar context
+  my @sorted = sort { $a <=> $b } keys %ports;
+
+  return @sorted;
 }
 
 ########################################################################

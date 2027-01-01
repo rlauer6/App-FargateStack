@@ -121,6 +121,7 @@ subtest 'ports' => sub {
     worker => {},
   );
   is_deeply [ $stack->allowed_ports ], [qw(80 443 8080)], 'of all tasks';
+  ok $stack->allowed_ports, 'true if there are any';
 
   foreach my $test (
     [ 'name',       ['postgres'], qr/\[postgres\]\sin\sallow_ports\sof\stask\s\[web\]\sis\snot\sa\sport/xsm ],

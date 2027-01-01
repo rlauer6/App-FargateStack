@@ -14,37 +14,10 @@ Checked against 1.1.2 on January 1, 2027.
 
 # 1.1.3
 
-The fixes, the schedules in plain words and the security groups for a task are
-done. What is left, in this order:
+The fixes, the schedules in plain words and the security groups are done. What is
+left, in this order:
 
-## 1. Who can use the load balancer
-
-The ports of a load balancer that we create are always open to `0.0.0.0/0`, even
-if it is internal. Two real cases that need something else: an application that
-is only reachable through Zscaler, and a public one with a list of allowed
-addresses.
-
-* [ ] **`security_groups` for the ALB** is a list of groups that already exist,
-      as in a task. They decide who can use it.
-  * We still create our own group, because the group of the tasks allows
-    traffic from it, but without the rules for `0.0.0.0/0`.
-  * For a stack that exists, attach the groups first, and then remove our
-    rules. `plan` shows both.
-  * `plan` warns if none of the groups opens the port of the listener, or port
-    80 if it is redirected.
-  * Stop if we didn't create the load balancer. Others may use it.
-* [ ] **Documentation:** how to create a group for a list of addresses.
-
-```yaml
-alb:
-  security_groups:
-    - sg-0123456789abcdef0
-```
-
-Not planned: a list of addresses in the configuration file. The owner of the
-group can change it without a deployment.
-
-## 2. DNS that is managed somewhere else
+## 1. DNS that is managed somewhere else
 
 * [ ] **`route53: false`** for an HTTPS service.
   * `certificate.arn`, which exists, is then required. No certificate is
@@ -54,7 +27,7 @@ group can change it without a deployment.
   * `YAML` reads `false` as text, and the code expects `route53` to be a hash,
     so check for it first.
 
-## 3. Documentation
+## 2. Documentation
 
 * [ ] **Installation:** add `curl` and `ca-certificates` to the packages in
       `Pod.pm.in`. `cpanm` cannot download anything in a clean container
@@ -72,7 +45,7 @@ group can change it without a deployment.
       permissions for a secret, but someone who looked for it didn't find it.
       Mention it in the overview.
 
-## 4. Cleanup
+## 3. Cleanup
 
 * [ ] Remove the unused `cmd_` in `FargateStack.pm.in`.
 * [ ] Check for sensible autoscaling values in `create-stack` (marked `TBD` in

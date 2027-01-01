@@ -12,7 +12,10 @@ use App::FargateStack::Constants;
 use App::FargateStack::Ownership qw(owner_tag certificate_arn resource_boolean retain_resource);
 use App::FargateStack::Builder::Utils qw(log_die backend_port backend_ingress_ports);
 
+use Readonly;
 use Role::Tiny;
+
+Readonly::Scalar our $ANYWHERE => '0.0.0.0/0';
 
 ########################################################################
 sub build_http_service {
@@ -24,6 +27,10 @@ sub build_http_service {
   $self->create_alb();
 
   $self->benchmark('http-service:create-alb');
+
+  if ( exists $config->{alb}->{security_groups} || $security_groups->{alb}->{restricted} ) {
+    $self->restrict_alb;
+  }
 
   my $fargate_sg = $security_groups->{fargate}->{group_id};
   my $alb_sg     = $security_groups->{alb}->{group_id};
@@ -529,6 +536,8 @@ sub create_alb {
     }
 
     if ( $alb_arn && $is_valid_alb ) {
+      $self->_check_alb_owner($alb_arn)
+        if exists $alb->{security_groups};
 
       # set this for later
       $self->set_alb( $elb->get_alb );
@@ -551,6 +560,8 @@ sub create_alb {
       my $fargate_sg = $security_groups->{fargate}->{group_id} // 'not-provisioned-yet';
 
       if ( none { $_ eq $fargate_sg } @{$alb_security_groups} ) {
+        $self->_check_allow_ports_of_alb($alb_arn);
+
         $self->log_warn( 'http-service: will add security group %s to load balancer...%s', $fargate_sg, $dryrun );
 
         if ( !$dryrun ) {
@@ -597,7 +608,7 @@ sub create_alb {
       name            => $alb_name,
       subnets         => $subnets,
       scheme          => $scheme,
-      security_groups => [$alb_sg],
+      security_groups => [ $alb_sg, exists $alb->{security_groups} ? $self->alb_security_groups : () ],
       tags            => { CreatedBy => owner_tag($config) },
     );
 
@@ -718,6 +729,15 @@ sub create_alb_security_group {
     $security_groups->{alb}->{name}     = $sg_name;
   }
 
+  # The groups in the configuration decide who can use it. There may be
+  # rules from an earlier apply that did not finish.
+  if ( exists $config->{alb}->{security_groups} ) {
+    $self->_close_alb_security_group($sg)
+      if !$dryrun;
+
+    return $sg;
+  }
+
   $self->log_info( 'http-service: authorizing ingress for [%s] on port(s): [%s]...%s',
     $sg, join( q{, }, @allow_ports ), $dryrun );
 
@@ -726,7 +746,7 @@ sub create_alb_security_group {
       $ec2->authorize_security_group_ingress(
         group_id => $sg,
         port     => $port,
-        cidr     => '0.0.0.0/0',
+        cidr     => $ANYWHERE,
       );
       $ec2->check_result(
         message => 'ERROR: could not authorize ALB security group: [%s]',
@@ -737,6 +757,259 @@ sub create_alb_security_group {
   }
 
   return $sg;
+}
+
+########################################################################
+# Stop before anything is changed if security_groups of the load balancer
+# cannot be used, or allow_ports would open the load balancer
+########################################################################
+sub check_alb_access {
+########################################################################
+  my ($self) = @_;
+
+  my ( $alb, $security_groups ) = $self->common_args(qw(alb security_groups));
+
+  my $alb_arn = ( $alb // {} )->{arn};
+
+  if ( $alb && exists $alb->{security_groups} ) {
+    my @groups = $self->alb_security_groups;
+
+    $self->log_info( 'security-group: the load balancer uses: [%s]', join q{,}, @groups );
+
+    $self->_check_alb_owner($alb_arn)
+      if $alb_arn;
+  }
+
+  return $TRUE
+    if !$alb_arn || !$self->allowed_ports;
+
+  my $task_group = ( $security_groups->{fargate} // {} )->{group_id} // $EMPTY;
+
+  # only a load balancer that we did not create has the group of the tasks
+  $self->_check_allow_ports_of_alb($alb_arn)
+    if any { $_ eq $task_group } $self->_current_alb_security_groups($alb_arn);
+
+  return $TRUE;
+}
+
+########################################################################
+sub _current_alb_security_groups {
+########################################################################
+  my ( $self, $alb_arn ) = @_;
+
+  my $elb = $self->fetch_elbv2;
+
+  my $info = $elb->describe_load_balancer($alb_arn);
+  $elb->check_result( message => 'ERROR: could not describe load balancer: [%s]', $alb_arn );
+
+  die sprintf "ERROR: load balancer [%s] not found\n", $alb_arn
+    if !$info;
+
+  return @{ $info->{SecurityGroups} // [] };
+}
+
+########################################################################
+# Others may use a load balancer that we did not create
+########################################################################
+sub _check_alb_owner {
+########################################################################
+  my ( $self, $alb_arn ) = @_;
+
+  die sprintf "ERROR: this stack did not create the load balancer [%s], and others may use it.\n"
+    . "Remove security_groups of the load balancer, or use alb.create to create one for this stack.\n", $alb_arn
+    if !$self->is_our_alb( alb_arn => $alb_arn );
+
+  my ( $config, $security_groups ) = $self->common_args(qw(config security_groups));
+
+  my $ec2  = $self->fetch_ec2;
+  my $name = $self->create_default('alb-security-group-name');
+
+  my $group = $ec2->describe_security_group($name);
+  $ec2->check_result( message => 'ERROR: could not describe security group: [%s]', $name );
+
+  my $group_id = ( $group                            // {} )->{GroupId}  // $EMPTY;
+  my $recorded = ( ( $security_groups // {} )->{alb} // {} )->{group_id} // $group_id;
+
+  die sprintf "ERROR: the load balancer [%s] does not have the security group [%s] that this stack created for it\n", $alb_arn,
+    $name
+    if $recorded ne $group_id || none { $_ eq $group_id } $self->_current_alb_security_groups($alb_arn);
+
+  $config->{security_groups}->{alb}->{group_id} = $group_id;
+
+  return $TRUE;
+}
+
+########################################################################
+# The tasks and the load balancer have the same security group, if it was
+# not created by us. Opening a port for the tasks opens it for both.
+########################################################################
+sub _check_allow_ports_of_alb {
+########################################################################
+  my ( $self, $alb_arn ) = @_;
+
+  my %ports = map { $_ => 1 } $self->allowed_ports;
+
+  return
+    if !%ports;
+
+  my $elb = $self->fetch_elbv2;
+
+  my $listeners = $elb->describe_listeners( $alb_arn, 'Listeners' );
+  $elb->check_result( message => 'ERROR: could not describe listeners for [%s]', $alb_arn );
+
+  my ($port) = sort { $a <=> $b } grep { $ports{$_} } map { $_->{Port} } @{ $listeners // [] };
+
+  die sprintf "ERROR: allow_ports would also open port [%s] of the load balancer [%s] for the VPC,\n"
+    . "because it has the same security group as the tasks. Use another port, or alb.create to create a load balancer.\n",
+    $port, $alb_arn
+    if $port;
+
+  return;
+}
+
+########################################################################
+# Only the security groups in the configuration decide who can use the
+# load balancer. They are attached first, so an error leaves it open and
+# does not lock anyone out.
+########################################################################
+sub restrict_alb {
+########################################################################
+  my ($self) = @_;
+
+  my ( $alb, $dryrun, $security_groups, $tasks ) = $self->common_args(qw(alb dryrun security_groups tasks));
+
+  # Removing two lines from the configuration must not open it for everyone
+  if ( !exists $alb->{security_groups} ) {
+    $self->log_warn(
+      'http-service: the load balancer is still restricted, although it has no security_groups in the configuration.');
+    $self->log_warn('http-service: use a security group that allows everyone to open it.');
+
+    return;
+  }
+
+  my @groups = $self->alb_security_groups;
+
+  foreach my $port ( $self->_alb_ports ) {
+    $self->log_warn( 'http-service: none of the security groups [%s] opens port [%s]. NOBODY CAN USE IT.',
+      join( q{,}, @groups ), $port )
+      if !$self->_is_port_open( $port, @groups );
+  }
+
+  if ( !$alb->{arn} ) {
+    $self->log_warn( 'http-service: only [%s] will decide who can use the load balancer...%s', join( q{,}, @groups ), $dryrun );
+
+    return;
+  }
+
+  my $group    = $security_groups->{alb};
+  my @expected = ( $group->{group_id}, @groups );
+  my @current  = $self->_current_alb_security_groups( $alb->{arn} );
+
+  if ( join( q{ }, sort @current ) ne join q{ }, sort @expected ) {
+    $self->log_warn(
+      'http-service: the security groups [%s] of the load balancer will be changed to [%s]...%s',
+      join( q{,}, @current ),
+      join( q{,}, @expected ), $dryrun
+    );
+
+    my $target_group_arn = $tasks->{ $self->get_http }->{target_group_arn};
+
+    $self->log_warn('http-service: other services use this load balancer too. This changes who can use them.')
+      if $target_group_arn && $self->alb_is_shared( $alb->{arn}, $target_group_arn );
+
+    if ( !$dryrun ) {
+      my $elb = $self->fetch_elbv2;
+
+      $elb->set_security_groups( $alb->{arn}, @expected );
+      $elb->check_result( message => 'ERROR: could not set security groups for [%s]', $alb->{arn} );
+
+      my %attached = map { $_ => 1 } $self->_current_alb_security_groups( $alb->{arn} );
+
+      die sprintf "ERROR: the load balancer does not have the security groups [%s] yet, and is still open. Run apply again.\n",
+        join q{,}, grep { !$attached{$_} } @expected
+        if any { !$attached{$_} } @expected;
+    }
+  }
+
+  $self->_close_alb_security_group( $group->{group_id} );
+
+  if ( !$dryrun ) {
+    $group->{restricted} = 'true';
+  }
+
+  return;
+}
+
+########################################################################
+sub _alb_ports {
+########################################################################
+  my ($self) = @_;
+
+  my ($alb) = $self->common_args('alb');
+
+  return ( $alb->{port}, $alb->{redirect_80} && $alb->{port} != 80 ? 80 : () );
+}
+
+########################################################################
+sub _ingress_rules {
+########################################################################
+  my ( $self, $group_id ) = @_;
+
+  my $ec2 = $self->fetch_ec2;
+
+  my $rules = $ec2->describe_security_group_rules( group_id => $group_id, query => 'SecurityGroupRules' );
+  $ec2->check_result( message => 'ERROR: could not describe security group rules for: [%s]', $group_id );
+
+  return grep { !$_->{IsEgress} } @{ $rules // [] };
+}
+
+########################################################################
+sub _is_port_open {
+########################################################################
+  my ( $self, $port, @group_ids ) = @_;
+
+  return any {
+    my $protocol = $_->{IpProtocol} // $EMPTY;
+
+    $protocol eq '-1' || ( $protocol eq 'tcp' && $_->{FromPort} <= $port && $_->{ToPort} >= $port )
+  } map { $self->_ingress_rules($_) } @group_ids;
+}
+
+########################################################################
+# Removes the rules that we added for everyone, and no others
+########################################################################
+sub _close_alb_security_group {
+########################################################################
+  my ( $self, $group_id ) = @_;
+
+  my ($dryrun) = $self->common_args('dryrun');
+
+  my %ports = map { $_ => 1 } $self->_alb_ports;
+
+  my @rules = grep {
+         ( $_->{CidrIpv4} // $EMPTY ) eq $ANYWHERE
+      && ( $_->{IpProtocol} // $EMPTY ) eq 'tcp'
+      && $ports{ $_->{FromPort} }
+      && $_->{FromPort} == $_->{ToPort}
+  } $self->_ingress_rules($group_id);
+
+  return
+    if !@rules;
+
+  foreach my $rule (@rules) {
+    $self->log_warn( 'http-service: port [%s] of the load balancer will be closed for [%s]...%s',
+      @{$rule}{qw(FromPort CidrIpv4)}, $dryrun );
+  }
+
+  return
+    if $dryrun;
+
+  my $ec2 = $self->fetch_ec2;
+
+  $ec2->revoke_security_group_rules( $group_id, map { $_->{SecurityGroupRuleId} } @rules );
+  $ec2->check_result( message => 'ERROR: could not close the load balancer, it is still open: [%s]', $group_id );
+
+  return;
 }
 
 ########################################################################

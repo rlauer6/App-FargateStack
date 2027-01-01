@@ -1720,6 +1720,9 @@ of them.> That only matters if another task listens on the same port. If only
 some programs may connect, use L</Security Groups That Already Exist>
 instead.
 
+If the stack uses a load balancer that it did not create, that load balancer
+has this security group too. You cannot open the ports of its listeners then.
+
 The rules have the description C<allow_ports of NAME>, with the name of your
 app. Rules with another description are never changed.
 
@@ -2187,6 +2190,7 @@ and deployment sections of this manual.
    create:
    retain:
    redirect_80:
+   security_groups: [] # who can use it, names or ids of groups that exist
    waf:
      enabled:
      managed_rules: []
@@ -2852,6 +2856,41 @@ or shared ALBs are retained regardless of this setting. The framework
 removes the current application's listener rules and target group where
 safe; attached security groups and certificates required by a retained
 ALB remain available. See the resource deletion notes.
+
+=head3 Who Can Use the Load Balancer
+
+A load balancer that the framework creates is open for everyone. Use
+C<alb.security_groups> if only some may use it, for example your company
+network:
+
+ alb:
+   security_groups:
+     - company-network
+
+These are names or ids of security groups that already exist in the VPC. They
+decide who can use the load balancer, and the framework never changes them. So
+the addresses can change without a deployment. To create one for a list of
+addresses:
+
+ aws ec2 create-security-group --group-name company-network \
+   --description 'company network' --vpc-id vpc-0123456789abcdef0
+
+ aws ec2 authorize-security-group-ingress --group-id sg-0123456789abcdef0 \
+   --ip-permissions 'IpProtocol=tcp,FromPort=443,ToPort=443,IpRanges=[{CidrIp=203.0.113.0/24}]'
+
+Open port 80 too, if it is redirected to HTTPS. C<plan> warns you if none of
+the groups opens a port of the load balancer.
+
+If the load balancer exists, C<apply> attaches the groups, makes sure that it
+has them, and then removes the rules for everyone. If one of these steps fails
+the load balancer is still open, and you can run C<apply> again.
+
+If you remove C<alb.security_groups> from the configuration, B<the load
+balancer stays restricted>. To open it, use a group that allows everyone. An
+empty list is an error.
+
+You can only use this for a load balancer that the stack created. Others may
+use one that it did not create.
 
 =head3 Port and Listener Rules
 

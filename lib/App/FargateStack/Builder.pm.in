@@ -278,6 +278,9 @@ sub build {
   $self->check_name_conflicts;
   $self->check_security_groups;
 
+  $self->check_alb_access
+    if $self->get_http;
+
   $self->check_domain_conflict
     if $self->get_http;
 
