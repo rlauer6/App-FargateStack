@@ -1,5 +1,32 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.3-11]:
+
+	[code]:
+	* lib/App/FargateStack/Builder.pm.in
+	(build): use resource_boolean for authorize_ingress
+	(configure_alb): validate create and redirect_80
+	(alb_is_shared): use resource_boolean for redirect_80
+	(_purge_task_config): use resource_boolean for authorize_ingress
+	(_delete_security_group): likewise
+	* lib/App/FargateStack/Builder/EFS.pm.in
+	(add_volumes): validate authorize_ingress
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(create_listeners): use resource_boolean for redirect_80
+	(create_alb_security_group): likewise
+	(_alb_ports): likewise
+	(create_alb): use resource_boolean for create
+	(check_elb_names): likewise
+	(_find_alb_dns_name): likewise
+	* lib/App/FargateStack/Builder/S3Bucket.pm.in
+	(build_bucket): validate readonly
+	(add_bucket_policy): use resource_boolean for readonly
+	* lib/App/FargateStack/Pod.pm.in: changing redirect_80 later
+
+	[tests]:
+	* t/yaml-booleans.t: new
+
+
 	[1.1.3-10]:
 	* README-BACKLOG.md: remove what is done
 

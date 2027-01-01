@@ -2859,6 +2859,10 @@ The `alb.port` option controls the main listener port. HTTPS also
 creates a port 80 redirect to the HTTPS listener by default. Set
 `alb.redirect_80: false` to omit that redirect when provisioning.
 
+If the redirect already exists, it is not removed when you change the
+setting. Delete the listener for port 80 and the rule for port 80 in the
+security group of the load balancer yourself.
+
 The task `container_port` setting defaults to 80 and is independent
 of the ALB listener port. It controls both ECS port mappings, the target
 group port, and ALB-to-task security group ingress. The legacy `port`

@@ -5,7 +5,7 @@ use warnings;
 
 use App::FargateStack::Constants;
 use App::S3Api;
-use App::FargateStack::Ownership qw(owner_tag has_owner_tag retain_resource certificate_arn arn_in_scope);
+use App::FargateStack::Ownership qw(owner_tag has_owner_tag resource_boolean retain_resource certificate_arn arn_in_scope);
 use App::FargateStack::Builder::Utils qw(log_die confirm backend_ingress_ports);
 
 use CLI::Simple::Constants qw(:booleans);
@@ -361,7 +361,8 @@ sub build {
   }
 
   foreach my $task_name ( keys %{$tasks} ) {
-    next if !exists $tasks->{$task_name}->{efs} || !$tasks->{$task_name}->{efs}->{authorize_ingress};
+    next
+      if !exists $tasks->{$task_name}->{efs} || !resource_boolean( $tasks->{$task_name}->{efs}, 'authorize_ingress', $FALSE );
     my $efs_config = $tasks->{$task_name}->{efs};
 
     # Stack-managed mounts are authorized once above.
@@ -627,6 +628,9 @@ sub configure_alb {
   $alb_config->{redirect_80} //= $TRUE
     if $is_secure;
 
+  # stop before anything is created if one of them is not valid
+  resource_boolean( $alb_config, $_ ) foreach qw(create redirect_80);
+
   $self->log_warn('WARNING: public HTTP service exposes unencrypted traffic; consider HTTPS')
     if !$is_secure && $alb_config->{type} eq 'public';
 
@@ -702,7 +706,7 @@ sub alb_is_shared {
   foreach my $listener ( @{ $listeners // [] } ) {
     if ( $port && $listener->{Port} && $listener->{Port} != $port ) {
       return $TRUE
-        if $listener->{Port} != 80 || !$config->{alb}->{redirect_80};
+        if $listener->{Port} != 80 || !resource_boolean( $config->{alb}, 'redirect_80', $FALSE );
     }
 
     my $rules = $elb->describe_rules( $listener->{ListenerArn}, 'Rules' );
@@ -1063,7 +1067,7 @@ sub _purge_task_config {
   my $efs   = $task->{efs};
   my $group = ( $config->{security_groups} // {} )->{fargate};
 
-  if ( $group && $group->{group_id} && $efs && $efs->{authorize_ingress} && $efs->{id} ) {
+  if ( $group && $group->{group_id} && $efs && $efs->{id} && resource_boolean( $efs, 'authorize_ingress', $FALSE ) ) {
     $group->{efs_ingress}->{ $efs->{id} } = { %{$efs} };
   }
 
@@ -2241,7 +2245,7 @@ sub _delete_security_group {
     foreach my $task ( values %{$tasks} ) {
       my $efs = $task->{efs};
       $filesystems{ $efs->{id} } = $efs
-        if $efs && $efs->{authorize_ingress} && $efs->{id};
+        if $efs && $efs->{id} && resource_boolean( $efs, 'authorize_ingress', $FALSE );
     }
 
     foreach my $id ( sort keys %filesystems ) {

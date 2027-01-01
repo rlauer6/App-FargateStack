@@ -157,11 +157,13 @@ sub create_listeners {
 
   my $elb = $self->get_elbv2;
 
-  my ( $alb_arn, $alb_type, $alb_port, $alb_redirect ) = @{ $config->{alb} }{qw(arn type port redirect_80)};
+  my ( $alb_arn, $alb_type, $alb_port ) = @{ $config->{alb} }{qw(arn type port)};
 
-  if ( !defined $alb_redirect && $self->is_https ) {
-    $config->{alb}->{redirect_80} = $alb_redirect = $TRUE;
+  if ( $self->is_https ) {
+    $config->{alb}->{redirect_80} //= $TRUE;
   }
+
+  my $alb_redirect = resource_boolean( $config->{alb}, 'redirect_80', $FALSE );
 
   if ( !$alb_arn ) {
     $self->log_info( 'http-service: deferring listener creation, no ALB yet...%s', $dryrun );
@@ -491,7 +493,7 @@ sub create_alb {
   }
 
   # --create-alb forces creation of a new ALB
-  if ( !$self->get_create_alb && !$alb->{create} ) {
+  if ( !$self->get_create_alb && !resource_boolean( $alb, 'create', $FALSE ) ) {
     $self->log_error( 'http-service: WARNING - no ALB ARN defined in configuration...looking for %s ALB', $alb_type );
 
     my ( $alb_arn, $security_group_id ) = eval { return $elb->find_alb($alb_type); };
@@ -579,7 +581,7 @@ sub create_alb {
   }
 
   # create an alb
-  if ( $self->get_create_alb || $alb->{create} ) {
+  if ( $self->get_create_alb || resource_boolean( $alb, 'create', $FALSE ) ) {
     $self->log_warn( 'http-service: ALB creation forced by configuration or option...will be created...%s', $dryrun );
   }
   else {
@@ -710,7 +712,7 @@ sub create_alb_security_group {
 
   my $sg = $result ? $result->{GroupId} : undef;
 
-  my @allow_ports = ( $config->{alb}->{port}, $config->{alb}->{redirect_80} ? 80 : () );
+  my @allow_ports = ( $config->{alb}->{port}, resource_boolean( $config->{alb}, 'redirect_80', $FALSE ) ? 80 : () );
 
   if ( !$sg && !$dryrun ) {
     my $sg_description = sprintf 'allow in-bound port(s): [%s] to %s-alb', join( q{,}, @allow_ports ), $app->{name};
@@ -947,7 +949,7 @@ sub _alb_ports {
 
   my ($alb) = $self->common_args('alb');
 
-  return ( $alb->{port}, $alb->{redirect_80} && $alb->{port} != 80 ? 80 : () );
+  return ( $alb->{port}, $alb->{port} != 80 && resource_boolean( $alb, 'redirect_80', $FALSE ) ? 80 : () );
 }
 
 ########################################################################
@@ -1027,7 +1029,7 @@ sub check_elb_names {
 
   # Without this option an existing ALB may be used, see create_alb.
   _validate_elb_name( 'load balancer', $alb->{name} // $self->create_default('alb-name'), 'alb.name' )
-    if !$alb->{arn} && ( $self->get_create_alb || $alb->{create} );
+    if !$alb->{arn} && ( $self->get_create_alb || resource_boolean( $alb, 'create', $FALSE ) );
 
   return $TRUE;
 }
@@ -1127,7 +1129,7 @@ sub _find_alb_dns_name {
   }
 
   return
-    if $self->get_create_alb || $alb->{create};
+    if $self->get_create_alb || resource_boolean( $alb, 'create', $FALSE );
 
   # The domain may already point to the ALB that create_alb will select. It
   # reports any problem finding one.

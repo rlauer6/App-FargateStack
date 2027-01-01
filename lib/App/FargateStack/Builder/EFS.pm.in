@@ -39,6 +39,9 @@ sub add_volumes {
   my $arn      = $filesystem->{arn};
   my $readonly = resource_boolean( $efs_config, 'readonly', $FALSE );
 
+  # used after the security group was created, stop before that
+  resource_boolean( $efs_config, 'authorize_ingress' );
+
   log_die( $self, 'ERROR: no id set for EFS volume' )
     if !$id;
 

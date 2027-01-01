@@ -10,7 +10,7 @@ use Scalar::Util qw(reftype);
 
 use App::S3Api;
 use App::FargateStack::Constants;
-use App::FargateStack::Ownership qw(owner_tag retain_resource);
+use App::FargateStack::Ownership qw(owner_tag resource_boolean retain_resource);
 
 use Role::Tiny;
 
@@ -33,6 +33,7 @@ sub build_bucket {
     if !$bucket || !$bucket->{name};
 
   retain_resource( $bucket, $TRUE );
+  resource_boolean( $bucket, 'readonly' );
 
   my $s3 = App::S3Api->new( %{ $self->get_global_options }, name => $bucket->{name} );
 
@@ -63,9 +64,10 @@ sub add_bucket_policy {
 
   my $bucket = $self->get_config->{bucket};
 
-  my ( $readonly, $name, $paths ) = @{$bucket}{qw(readonly name paths)};
+  my ( $name, $paths ) = @{$bucket}{qw(name paths)};
 
-  $readonly //= $FALSE;
+  my $readonly = resource_boolean( $bucket, 'readonly', $FALSE );
+
   $paths = ['*']
     if !exists $bucket->{paths};
 
