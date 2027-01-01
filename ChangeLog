@@ -1,8 +1,14 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.1.3]:
-
 	* VERSION: bump
+	* README-BACKLOG.md: new
+
+	[build-system]:
+	* .includes/builder.mk: modified
+	* .includes/perl.mk: modified
+	* .includes/update.mk: modified
+	* Makefile: modified
 
 Wed Dec 30 07:35:22 2026  Rob Lauer  <rclauer@gmail.com>
 
