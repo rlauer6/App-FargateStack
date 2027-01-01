@@ -29,6 +29,7 @@ OPTIONS=(
     --env AWS_ROUTE53_SESSION_TOKEN
     --env AWS_REGION
     --env AWS_DEFAULT_REGION
+    --env TZ
     --volume "$PWD:/work"
     --workdir /work
 )

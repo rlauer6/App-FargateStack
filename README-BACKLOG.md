@@ -19,17 +19,13 @@ the rest.
 
 ## 1. Schedules in plain words
 
-Phrases such as `weekdays at 07:00` and lines from a crontab are done. What is
+Phrases, lines from a crontab and the `schedule` command are done. What is
 left:
 
-* [ ] **Show when it will run.** `plan` shows the expression and the next runs,
-      in UTC and in local time.
-* [ ] **`schedule` command** that does the same for its argument, without a
-      stack or an AWS account. Without an argument it lists the phrases.
 * [ ] **`schedule:?` in `create-stack`** lists the phrases and stops. This is
       the first use of `key:?`, which means "show me my choices".
-* [ ] **One help text** for the error, the `schedule` command, `schedule:?` and
-      `help schedule`. It fits on a screen and says that times are in UTC. A
+* [ ] **One help text** for the error, the `schedule` command without an
+      argument, `schedule:?` and `help schedule`. It fits on a screen and says that times are in UTC. A
       test runs each of its examples.
 
 ## 2. Security groups for a task

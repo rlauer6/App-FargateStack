@@ -5,7 +5,7 @@ use warnings;
 
 use App::FargateStack::Builder::Utils qw(log_die);
 use App::FargateStack::Constants;
-use App::FargateStack::Schedule qw(parse_schedule);
+use App::FargateStack::Schedule qw(describe_schedule parse_schedule);
 use Carp;
 use Data::Compare;
 use Data::Dumper;
@@ -65,9 +65,12 @@ sub build_events {
 
     my $rule_name = sprintf '%s-schedule', $task_name;
 
-    if ( $schedule ne $configured ) {
-      $self->log_warn( 'events: schedule [%s] is [%s]', $configured, $schedule );
-    }
+    $self->log_warn(
+      'events: schedule [%s]%s, %s',
+      $configured,
+      $schedule ne $configured ? " is [$schedule]" : $EMPTY,
+      describe_schedule($schedule)
+    );
 
     $self->log_info( 'events: checking if rule [%s] exists or schedule [%s] changed', $rule_name, $schedule );
 

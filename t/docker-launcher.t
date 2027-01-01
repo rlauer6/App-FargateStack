@@ -94,6 +94,7 @@ subtest 'default invocation' => sub {
   my $options = join "\n", @{$args};
   like $options, qr/--env\nAWS_ACCESS_KEY_ID\n--env\nAWS_SECRET_ACCESS_KEY\n--env\nAWS_SESSION_TOKEN/xsm, 'forward credential names';
   like $options, qr/--env\nAWS_ROUTE53_ACCESS_KEY_ID\n--env\nAWS_ROUTE53_SECRET_ACCESS_KEY\n--env\nAWS_ROUTE53_SESSION_TOKEN/xsm, 'forward DNS credential names';
+  like $options, qr/--env\nTZ\n/xsm, 'forward the time zone';
   unlike $options, qr/test-key-id|test-secret|test-token|AWS_PROFILE|[.]aws|docker[.]sock|--tty/xsm, 'no secret values, profile mounts, socket or TTY';
   like $options, qr/--workdir\n\/work/xsm, 'working directory';
   like $options, qr/--user\n\d+:\d+/xsm, 'runs as the invoking user';

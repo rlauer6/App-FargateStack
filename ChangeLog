@@ -1,5 +1,28 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.3-5]:
+	* README-BACKLOG.md: remove what is done
+	* docker/README.md: generated
+	* docker/README.md.in: TZ
+	* docker/cli/Dockerfile: +tzdata
+
+	[code]:
+	* bin/app-fargatestack-docker.in: forward TZ
+	* lib/App/FargateStack.pm.in
+	(cmd_schedule): new
+	* lib/App/FargateStack/Schedule.pm.in
+	(next_runs): new
+	(format_run): new
+	(describe_schedule): new
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(build_events): show the next run
+	* lib/App/FargateStack/Pod.pm.in: schedule command
+
+	[tests]:
+	* t/schedule-runs.t: new
+	* t/docker-launcher.t: TZ
+
+
 	[1.1.3-4]:
 	* README-BACKLOG.md: remove what is done
 

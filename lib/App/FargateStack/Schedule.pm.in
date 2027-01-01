@@ -1,7 +1,7 @@
 package App::FargateStack::Schedule;
 
 # Turns "weekdays at 07:00" or a line from a crontab into an expression for
-# EventBridge. It does not need AWS or a stack.
+# EventBridge, and finds out when that runs. It does not need AWS or a stack.
 
 use strict;
 use warnings;
@@ -9,11 +9,13 @@ use warnings;
 use App::FargateStack::Constants;
 
 use List::Util qw(first uniqnum);
+use POSIX qw(strftime);
 use Readonly;
+use Time::Local qw(timegm);
 
 use parent qw(Exporter);
 
-our @EXPORT_OK = qw(parse_schedule);
+our @EXPORT_OK = qw(describe_schedule format_run next_runs parse_schedule);
 
 our $VERSION = '@PACKAGE_VERSION@';
 
@@ -22,6 +24,9 @@ Readonly::Array our @MONTHS => qw(JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DE
 
 Readonly::Scalar our $DAY_NAME =>
   qr/(?:sun(?:days?)?|mon(?:days?)?|tue(?:s|sdays?)?|wed(?:s|nesdays?)?|thu(?:r|rs|rsdays?)?|fri(?:days?)?|sat(?:urdays?)?)/xsm;
+
+# February 29 is 8 years after the last one in 2104
+Readonly::Scalar our $MAX_YEARS => 9;
 
 Readonly::Scalar our $USAGE => 'use a phrase such as "weekdays at 07:00", a crontab line, or cron(...) or rate(...)';
 
@@ -287,6 +292,216 @@ sub _format_field {
     if $field =~ /\A[*]\/(\d+)\z/xsm;
 
   return join q{,}, sort { $a <=> $b } uniqnum @{$values};
+}
+
+########################################################################
+# Returns when an expression of AWS runs, as epoch times. There are none for
+# rate(), which starts when the rule is created.
+########################################################################
+sub next_runs {
+########################################################################
+  my ( $expression, %args ) = @_;
+
+  my $count = $args{count} // 3;
+  my $after = $args{after} // time;
+
+  my ($fields) = $expression =~ /\Acron[(](.*)[)]\z/xsm
+    or return;
+
+  my ( $minute, $hour, $dom, $month, $dow, $year ) = split q{ }, $fields;
+
+  my @minutes = _aws_values( $minute, 0, 59 );
+  my @hours   = _aws_values( $hour,   0, 23 );
+  my @months  = _aws_values( $month,  1, 12, \@MONTHS );
+
+  my ( $this_month, $this_year ) = ( gmtime $after )[ 4, 5 ];
+  $this_year += 1900;
+
+  my @years
+    = $year eq q{*}
+    ? ( $this_year .. $this_year + $MAX_YEARS )
+    : grep { $_ >= $this_year } _aws_values( $year, 1970, 2199 );
+
+  my @runs;
+
+  foreach my $y (@years) {
+    foreach my $m (@months) {
+      next
+        if $y == $this_year && $m < $this_month + 1;
+
+      foreach my $d ( _days_of_month( $y, $m, $dom, $dow ) ) {
+        foreach my $h (@hours) {
+          foreach my $min (@minutes) {
+            my $run = timegm( 0, $min, $h, $d, $m - 1, $y );
+
+            next
+              if $run <= $after;
+
+            push @runs, $run;
+
+            return @runs
+              if @runs == $count;
+          }
+        }
+      }
+    }
+  }
+
+  return @runs;
+}
+
+########################################################################
+# Returns the days of a month that match, in order
+########################################################################
+sub _days_of_month {
+########################################################################
+  my ( $year, $month, $dom, $dow ) = @_;
+
+  my $next_month = $month == 12 ? timegm( 0, 0, 0, 1, 0, $year + 1 ) : timegm( 0, 0, 0, 1, $month, $year );
+  my $last       = ( gmtime $next_month - 1 )[3];
+
+  # 1 is Sunday, as in an expression
+  my $first_dow   = ( gmtime timegm( 0, 0, 0, 1, $month - 1, $year ) )[6];
+  my $day_of_week = sub { return ( $first_dow + $_[0] - 1 ) % 7 + 1; };
+
+  my %matches;
+
+  foreach my $item ( split /,/xsm, $dow eq q{?} ? $dom : $dow ) {
+    my @days;
+
+    if ( $dow eq q{?} ) {
+      @days
+        = $item eq 'L'             ? $last
+        : $item eq 'LW'            ? _nearest_weekday( $last, $last, $day_of_week )
+        : $item =~ /\A(\d+)W\z/xsm ? ( $1 <= $last ? _nearest_weekday( $1, $last, $day_of_week ) : () )
+        :                            _aws_values( $item, 1, 31 );
+    }
+    elsif ( $item =~ /\A(\w+)[#](\d)\z/xsm ) {
+      my ($wanted) = _aws_values( $1, 1, 7, \@DAYS );
+      my $nth = $2;
+
+      @days = grep { $day_of_week->($_) == $wanted && int( ( $_ - 1 ) / 7 ) + 1 == $nth } 1 .. $last;
+    }
+    elsif ( $item =~ /\A(\w+)L\z/xsm ) {
+      my ($wanted) = _aws_values( $1, 1, 7, \@DAYS );
+
+      @days = grep { $day_of_week->($_) == $wanted && $_ > $last - 7 } 1 .. $last;
+    }
+    else {
+      my %wanted = map { $_ => 1 } $item eq 'L' ? 7 : _aws_values( $item, 1, 7, \@DAYS );
+
+      @days = grep { $wanted{ $day_of_week->($_) } } 1 .. $last;
+    }
+
+    @matches{@days} = ();
+  }
+
+  return grep { $_ <= $last } sort { $a <=> $b } keys %matches;
+}
+
+########################################################################
+# The weekday closest to a day, in the same month
+########################################################################
+sub _nearest_weekday {
+########################################################################
+  my ( $day, $last, $day_of_week ) = @_;
+
+  my $dow = $day_of_week->($day);
+
+  return $day > 1 ? $day - 1 : $day + 2
+    if $dow == 7;
+
+  return $day < $last ? $day + 1 : $day - 2
+    if $dow == 1;
+
+  return $day;
+}
+
+########################################################################
+# Returns the values of a field of an expression of AWS, in order
+########################################################################
+sub _aws_values {
+########################################################################
+  my ( $field, $min, $max, $names ) = @_;
+
+  if ($names) {
+    my $number = $min;
+    my %number = map { $_ => $number++ } @{$names};
+
+    $field =~ s/([[:alpha:]]+)/$number{$1} \/\/ $1/gexsm;
+  }
+
+  my @values;
+
+  foreach my $item ( split /,/xsm, $field ) {
+    my ( $from, $to, $step ) = $item =~ /\A(?:[*]|(\d+)(?:-(\d+))?)(?:\/(\d+))?\z/xsm
+      or next;
+
+    # 5/10 is every tenth value from 5
+    $to   //= defined $from && !$step ? $from : $max;
+    $from //= $min;
+
+    # FRI-MON goes past the end of the week
+    my @range = $from <= $to ? ( $from .. $to ) : ( $from .. $max, $min .. $to );
+
+    push @values, map { $range[ $_ * ( $step || 1 ) ] } 0 .. int( $#range / ( $step || 1 ) );
+  }
+
+  return sort { $a <=> $b } uniqnum @values;
+}
+
+########################################################################
+# Returns a run in UTC and in the time zone of this computer. The second
+# one is undefined if that is UTC.
+########################################################################
+sub format_run {
+########################################################################
+  my ($run) = @_;
+
+  my $utc = sprintf '%s UTC', _format_time( gmtime $run );
+
+  my @local = localtime $run;
+
+  return ( $utc, undef )
+    if timegm(@local) == $run;
+
+  return ( $utc, sprintf '%s %s', _format_time(@local), strftime( '%Z', @local ) );
+}
+
+########################################################################
+# Does not use strftime, which has the names of the language of the user
+########################################################################
+sub _format_time {
+########################################################################
+  my ( undef, $minute, $hour, $day, $month, $year, $dow ) = @_;
+
+  my $text = sprintf '%s %s %2d', ucfirst lc $DAYS[$dow], ucfirst lc $MONTHS[$month], $day;
+
+  if ( $year != (gmtime)[5] ) {
+    $text .= sprintf ' %d', $year + 1900;
+  }
+
+  return sprintf '%s %02d:%02d', $text, $hour, $minute;
+}
+
+########################################################################
+# Says when an expression runs next, on one line
+########################################################################
+sub describe_schedule {
+########################################################################
+  my ($expression) = @_;
+
+  return sprintf 'every %s, starting when the rule is created', $1
+    if $expression =~ /\Arate[(](?:1\s)?(.+)[)]\z/xsm;
+
+  my ($run) = next_runs( $expression, count => 1 );
+
+  return 'this schedule never runs'
+    if !$run;
+
+  my ( $utc, $local ) = format_run($run);
+
+  return sprintf 'next run: %s%s', $utc, $local ? " ($local)" : $EMPTY;
 }
 
 1;

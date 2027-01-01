@@ -25,7 +25,7 @@ FROM debian:trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        perl ca-certificates docker-cli \
-       libssl3t64 libexpat1 libxml2 libzip5 zlib1g \
+       libssl3t64 libexpat1 libxml2 libzip5 zlib1g tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /opt/app-fargatestack /opt/app-fargatestack

@@ -15,6 +15,7 @@ use App::FargateStack::Builder::Utils qw(format_ecs_timestamp dmp confirm is_ecr
 use App::FargateStack::Constants;
 use App::FargateStack::Checker ();
 use App::FargateStack::Pod;
+use App::FargateStack::Schedule qw(describe_schedule format_run next_runs parse_schedule);
 use Carp;
 use CLI::Simple;
 use CLI::Simple::Utils qw(choose slurp slurp_json);
@@ -27,6 +28,7 @@ use File::Basename qw(basename fileparse);
 use List::Util qw(none any);
 use Log::Log4perl;
 use Pod::Usage;
+use POSIX qw(strftime);
 use Scalar::Util qw(reftype looks_like_number);
 use JSON ();
 use Text::ASCIITable::EasyTable;
@@ -1662,6 +1664,56 @@ sub cmd_check_permissions {
 }
 
 ########################################################################
+# Shows when a schedule runs, without a stack or AWS
+########################################################################
+sub cmd_schedule {
+########################################################################
+  my ($self) = @_;
+
+  my $schedule = join $SPACE, $self->get_args;
+
+  die sprintf "usage: %s schedule SCHEDULE\n\nFor example: %s schedule weekdays at 07:00\n", ( $ENV{SCRIPT_NAME} ) x 2
+    if !length $schedule;
+
+  my ( $expression, $reason ) = parse_schedule($schedule);
+
+  if ( defined $expression ) {
+    require App::Events;
+    $expression = App::Events->validate_schedule($expression);
+  }
+
+  die sprintf "ERROR: invalid schedule [%s]\n%s\n", $schedule, $reason // 'it is not valid for AWS'
+    if !$expression;
+
+  my @runs = next_runs($expression);
+
+  if ( $self->get_output eq 'json' ) {
+    my @times = map { strftime( '%Y-%m-%dT%H:%M:%SZ', gmtime $_ ) } @runs;
+
+    print {*STDOUT}
+      JSON->new->canonical->pretty->encode( { schedule => $schedule, expression => $expression, next_runs => \@times } );
+
+    return $SUCCESS;
+  }
+
+  my @lines = map { [ format_run($_) ] } @runs;
+  my $label = 'next runs: ';
+
+  print {*STDOUT} sprintf "schedule:  %s\nAWS:       %s\n", $schedule, $expression;
+
+  if ( !@lines ) {
+    print {*STDOUT} $label, describe_schedule($expression), "\n";
+  }
+
+  foreach my $line (@lines) {
+    print {*STDOUT} $label, join( q{   }, grep {defined} @{$line} ), "\n";
+    $label = $SPACE x length $label;
+  }
+
+  return $SUCCESS;
+}
+
+########################################################################
 sub cmd_check_vpcs {
 ########################################################################
   my ($self) = @_;
@@ -1904,6 +1956,7 @@ sub main {
     logs             => [ \&cmd_logs,    'error' ],
     plan             => [ \&cmd_plan,    'info', { dryrun => $TRUE } ],
     redeploy         => \&cmd_redeploy,
+    schedule         => [ \&cmd_schedule,       'error', { skip_init => $TRUE, skip_config => $TRUE, skip_history => $TRUE } ],
     show             => [ \&cmd_show,           'error', { skip_init => $TRUE, skip_config => $FALSE } ],
     state            => [ \&cmd_state,          'error', { skip_init => $TRUE, skip_config => $TRUE } ],
     status           => [ \&cmd_service_status, 'error' ],

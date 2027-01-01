@@ -141,6 +141,8 @@ credentials for that account:
 
 The launcher forwards these environment variables, and AWS_REGION if
 set, without placing credential values in the command-line arguments.
+It also forwards `TZ`, which `schedule` and `plan` use to show when a
+scheduled task runs in your time zone.
 It uses AFS's `--no-profile` option to select ambient credentials.
 It does not mount ~/.aws, forward AWS_PROFILE, or require the AWS CLI.
 

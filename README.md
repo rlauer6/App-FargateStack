@@ -63,6 +63,7 @@
     * [register-task](#register-task)
     * [remove-service](#remove-service)
     * [run-task](#run-task)
+    * [schedule](#schedule)
     * [state](#state)
     * [reset-history](#reset-history)
     * [status](#status)
@@ -338,6 +339,7 @@ object-oriented use. As such, this section is intentionally omitted.
     remove-service           service-name                             remove ECS service
     reset-history                                                     forget the current stack
     run-task                 [task-name]                              launch one-shot task
+    schedule                 SCHEDULE                                 show when a schedule runs
     show                     cloudtrail-events task start [end]       inspect scheduled launches
     start-service            [service-name] [count]                   start service
     state                    [config-file]                            show/select current stack
@@ -1367,6 +1369,29 @@ the command aborts unless force is supplied. Run plan and
 register-task to refresh the recorded image baseline when needed.
 This check does not pin a mutable image tag to a digest. Images in
 other registries, such as Docker Hub, are not checked.
+
+### schedule
+
+    schedule SCHEDULE
+
+Shows the expression that is used for a schedule, and the next three times
+that it runs. You do not need a stack or an AWS account, so you can use it to
+try a schedule before you put it in your configuration file:
+
+    $ app-fargatestack schedule weekdays at 07:00
+    schedule:  weekdays at 07:00
+    AWS:       cron(0 7 ? * MON-FRI *)
+    next runs: Mon Jan  4 07:00 UTC   Mon Jan  4 02:00 EST
+               Tue Jan  5 07:00 UTC   Tue Jan  5 02:00 EST
+               Wed Jan  6 07:00 UTC   Wed Jan  6 02:00 EST
+
+The second column is the time zone of your computer, if that is not UTC. Set
+`TZ` to use another one:
+
+    TZ=America/New_York app-fargatestack schedule weekdays at 07:00
+
+Use quotes if the schedule has `*` or parentheses. Use `--output json` in a
+script. See ["Scheduling a Task"](#scheduling-a-task) for the schedules that you can use.
 
 ### state
 
@@ -2466,7 +2491,8 @@ AWS](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-scheduled-rule-
     rate(15 minutes)
 
 What you write stays in the configuration file. `plan` shows the expression
-that is used for EventBridge.
+that is used for EventBridge and when it runs next. Use ["schedule"](#schedule) to try a
+schedule without a stack.
 
 The framework will automatically create an EventBridge rule tied to
 the task definition. When triggered, it will launch a one-off Fargate

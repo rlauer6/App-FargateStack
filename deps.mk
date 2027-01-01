@@ -97,7 +97,8 @@
     ./lib/App/FargateStack/Init.pm \
     ./lib/App/FargateStack/Logs.pm \
     ./lib/App/FargateStack/Pod.pm \
-    ./lib/App/FargateStack/Route53.pm
+    ./lib/App/FargateStack/Route53.pm \
+    ./lib/App/FargateStack/Schedule.pm
 
 # ./lib/App/FargateStack/Autoscaling.pm.in
 ./lib/App/FargateStack/Autoscaling.pm: \
