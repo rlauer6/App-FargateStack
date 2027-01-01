@@ -283,7 +283,15 @@ DOCKER
   sub set_config { $_[0]->{config} = $_[1]; return; }
   sub get_region { return shift->{region}; }
   sub set_region { $_[0]->{region} = $_[1]; return; }
-  sub _init_defaults { $_[0]->{defaults} = 1; return; }
+
+  sub _init_defaults {
+    my ( $self, $config ) = @_;
+
+    $self->{defaults} = 1;
+    $self->set_region( $self->_select_region($config) );
+
+    return;
+  }
 }
 
 subtest 'configuration-independent command' => sub {

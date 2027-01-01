@@ -20,6 +20,7 @@
   * [Adding or Changing Resources](#adding-or-changing-resources)
   * [Configuration as State](#configuration-as-state)
 * [CLI OPTION DEFAULTS](#cli-option-defaults)
+  * [AWS Region](#aws-region)
   * [AWS Credentials](#aws-credentials)
   * [AWS Credentials for DNS](#aws-credentials-for-dns)
     * [Create a Role for DNS](#create-a-role-for-dns)
@@ -259,7 +260,7 @@ CloudFormation, or the AWS Console.
 
 # VERSION
 
-This documentation corresponds to version 1.1.2.
+This documentation corresponds to version 1.1.3.
 
 # CURRENT STATUS OF `App::FargateStack`
 
@@ -621,8 +622,21 @@ record them. Versions before 1.1.2 also saved these, and the maximum
 number of service events, in `defaults.json`. Those values are no longer
 used.
 
-The region is the one in the configuration file. If there is none, it is
-`--region`, `AWS_DEFAULT_REGION`, or us-east-1.
+## AWS Region
+
+A stack always uses the region in its configuration file, where `plan` and
+`apply` record it. If `--region` is different you will see an error, because
+the resources of the stack are in the other region. To deploy to another
+region, create a new stack.
+
+If there is no region in the configuration file, or the command does not use
+one, the first of these that is set selects the region:
+
+1. `--region`
+2. `AWS_REGION`
+3. `AWS_DEFAULT_REGION`
+4. `region` in your AWS profile
+5. us-east-1. You will see a warning.
 
 ## AWS Credentials
 
@@ -757,8 +771,7 @@ Use `state` to select a different configuration file and
 ## Notes
 
 The standalone `check-permissions` and `deploy-image` commands do
-not read or update stack history. They accept `AWS_REGION` in
-addition to `AWS_DEFAULT_REGION`. Specify `--profile` and
+not read or update stack history. Specify `--profile` and
 `--region` explicitly when checking or publishing to a different
 AWS account.
 

@@ -1,5 +1,24 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.3-2]:
+	* README-BACKLOG.md: remove what is done
+	* cpanfile: Amazon::Credentials 2.1.0, +Config::Tiny
+	* requires: likewise
+
+	[code]:
+	* lib/App/FargateStack/Init.pm.in
+	(init): do not set the region here
+	(default_region): removed
+	(_select_region): new
+	(_profile_region): new
+	(_init_defaults): select the profile before the region
+	* lib/App/FargateStack/Pod.pm.in: +AWS Region
+
+	[tests]:
+	* t/region.t: new
+	* t/deploy-image.t: use _select_region
+
+
 	[1.1.3]:
 	* VERSION: bump
 	* README-BACKLOG.md: new

@@ -19,16 +19,9 @@ rest.
 
 ## 1. Fixes
 
-* [ ] **`--region` is ignored without a warning** when the configuration file
-      already has a region. Use it, or stop with an error.
-* [ ] **Use the region of the AWS profile.** Without `--region` or
-      `AWS_DEFAULT_REGION`, the region is always `us-east-1`, even if the
-      profile has a different one.
 * [ ] **`make -C docker public-cli` only pushes `latest`.** `HUB_TAGS` is set
       twice for the CLI image in `docker/Makefile`, and the second one wins.
       Remove it, so that the version is pushed too.
-* [ ] **Require `Amazon::Credentials` 2.1.0.** Some options were ignored in
-      2.0.x, and the documentation uses `--prefix`, which is new in 2.1.0.
 
 ## 2. Schedules in plain words
 

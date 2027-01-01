@@ -21,6 +21,8 @@ Readonly::Scalar our $NO_PROFILES => 'environment credentials, no profiles here'
 
 Readonly::Scalar our $ROUTE53_ENVIRONMENT => 'AWS_ROUTE53_* environment variables';
 
+Readonly::Scalar our $DEFAULT_REGION => 'us-east-1';
+
 our $VERSION = '@PACKAGE_VERSION@';
 
 ########################################################################
@@ -66,11 +68,6 @@ sub init {
   # A configuration stub records only explicitly supplied CLI options.
   return
     if $command eq 'create-stack';
-
-  # Standalone commands are independent of stack history and honor AWS_REGION.
-  if ( ( any { $command eq $_ } qw(deploy-image check-permissions check-vpcs) ) && !$self->get_region && $ENV{AWS_REGION} ) {
-    $self->set_region( $ENV{AWS_REGION} );
-  }
 
   $self->_init_defaults($config);
 
@@ -372,12 +369,54 @@ sub _init_account {
 }
 
 ########################################################################
-sub default_region {
+# Returns the region of the stack. Without one in the configuration file,
+# the first of --region, AWS_REGION, AWS_DEFAULT_REGION or the region of
+# the profile.
 ########################################################################
-  my ( $self, $region ) = @_;
+sub _select_region {
+########################################################################
+  my ( $self, $config, $profile ) = @_;
 
-  $region //= $self->get_region // $ENV{AWS_DEFAULT_REGION} // 'us-east-1';
-  $self->set_region($region);
+  my $option = $self->get_region;
+
+  # The configuration file has the ids of resources in its region.
+  die sprintf "ERROR: --region [%s] does not match the region [%s] in [%s].\n"
+    . "To deploy to another region, create a new stack.\n", $option, $config->{region}, $config->{config_name} // $EMPTY
+    if $option && $config->{region} && $option ne $config->{region};
+
+  my $region = $config->{region} || $option || $ENV{AWS_REGION} || $ENV{AWS_DEFAULT_REGION} || _profile_region($profile);
+
+  if ( !$region ) {
+    $region = $DEFAULT_REGION;
+    $self->log_warn( 'init-defaults: no region was selected, using [%s]. Use --region or AWS_REGION to select one.', $region );
+  }
+
+  return $region;
+}
+
+########################################################################
+# Only look in the files. Amazon::Credentials would have to log in, and it
+# uses another region if an SSO profile or a role does not have one.
+########################################################################
+sub _profile_region {
+########################################################################
+  my ($profile) = @_;
+
+  return
+    if !defined $profile;
+
+  require Config::Tiny;
+
+  my $region;
+
+  foreach my $file ( grep { -r $_ } _aws_profile_files() ) {
+    my $ini = Config::Tiny->read($file)
+      or next;
+
+    my $section = $ini->{$profile} // $ini->{"profile $profile"} // {};
+
+    $region = $section->{region} || $region;
+  }
 
   return $region;
 }
@@ -389,8 +428,6 @@ sub _init_defaults {
 
   my $last_updated = delete $config->{last_updated};
   delete $config->{id};
-
-  $config->{region} = $self->default_region( $config->{region} );
 
   my ( $profile, $profile_source ) = $self->_select_profile($config);
 
@@ -406,6 +443,9 @@ sub _init_defaults {
   else {
     $self->set_no_profile($TRUE);
   }
+
+  $config->{region} = $self->_select_region( $config, $profile );
+  $self->set_region( $config->{region} );
 
   my %global_options = (
     profile    => $self->get_profile,
