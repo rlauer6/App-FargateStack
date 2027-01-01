@@ -18,15 +18,8 @@ All features are done. What is left, in this order:
 
 ## 1. Documentation
 
-* [ ] **Installation:** add `curl` and `ca-certificates` to the packages in
-      `Pod.pm.in`. `cpanm` cannot download anything in a clean container
-      without them. Say that both mirrors are needed and why, with the same
-      words as Amazon::Lambda::Runtime::Builder.
 * [ ] **Example GitHub workflow** that deploys a stack with the Docker image
       and temporary credentials (OIDC).
-* [ ] **Make `secrets` easier to find.** It already gives both roles the
-      permissions for a secret, but someone who looked for it didn't find it.
-      Mention it in the overview.
 
 ## 2. Cleanup
 

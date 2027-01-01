@@ -33,12 +33,17 @@ for complete deployment walkthroughs.
 You need Perl 5.16 or later, a C compiler, C<make>, and the development
 libraries for OpenSSL, expat and libzip. On Debian or Ubuntu:
 
- sudo apt-get install -y build-essential cpanminus libssl-dev libexpat1-dev libzip-dev
+ sudo apt-get update
+ sudo apt-get install -y build-essential cpanminus curl ca-certificates \
+   libssl-dev libexpat1-dev libzip-dev
 
  sudo cpanm --mirror-only \
    --mirror https://cpan.openbedrock.net/orepan2 \
    --mirror https://cpan.metacpan.org \
    App::FargateStack
+
+C<cpanm> needs C<curl> and C<ca-certificates> to download from the mirrors. A
+clean container does not have them, nor C<sudo>. Omit C<sudo> if you are root.
 
 You need both mirrors. The classes that call AWS, such as
 C<Amazon::API::ECS>, are not on CPAN. They come from the first mirror and
@@ -327,6 +332,9 @@ Using this framework you can:
 
 =back
 
+=item * ...use secrets from AWS Secrets Manager in your container, with the
+permissions that are needed (see L</Injecting Secrets from Secrets Manager>)
+
 =item * ...create queues and buckets to support your application
 
 =item * ...use a dryrun mode to report the resources that will be built
@@ -345,9 +353,6 @@ before building them
 =head2 Additional Features
 
 =over 4
-
-=item inject secrets into the container's environment using a simple
-syntax (See L</Injecting Secrets from Secrets Manager>)
 
 =item detection and re-use of existing resources like EFS files systems, load balancers, buckets and queues
 

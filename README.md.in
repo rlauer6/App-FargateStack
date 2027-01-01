@@ -31,12 +31,17 @@ for complete deployment walkthroughs.
 You need Perl 5.16 or later, a C compiler, `make`, and the development
 libraries for OpenSSL, expat and libzip. On Debian or Ubuntu:
 
-    sudo apt-get install -y build-essential cpanminus libssl-dev libexpat1-dev libzip-dev
+    sudo apt-get update
+    sudo apt-get install -y build-essential cpanminus curl ca-certificates \
+      libssl-dev libexpat1-dev libzip-dev
 
     sudo cpanm --mirror-only \
       --mirror https://cpan.openbedrock.net/orepan2 \
       --mirror https://cpan.metacpan.org \
       App::FargateStack
+
+`cpanm` needs `curl` and `ca-certificates` to download from the mirrors. A
+clean container does not have them, nor `sudo`. Omit `sudo` if you are root.
 
 You need both mirrors. The classes that call AWS, such as
 `Amazon::API::ECS`, are not on CPAN. They come from the first mirror and
@@ -261,6 +266,8 @@ Using this framework you can:
     - ...use an existing or create a new internal or external facing application load balancer (ALB).
     - ...automatically create an alias record in Route 53 for your domain
     - ...create a listener rule to redirect port 80 requests to 443 
+- ...use secrets from AWS Secrets Manager in your container, with the
+permissions that are needed (see ["Injecting Secrets from Secrets Manager"](#injecting-secrets-from-secrets-manager))
 - ...create queues and buckets to support your application
 - ...use a dryrun mode to report the resources that will be built
 before building them
@@ -271,8 +278,6 @@ before building them
 
 ## Additional Features
 
-- inject secrets into the container's environment using a simple
-syntax (See ["Injecting Secrets from Secrets Manager"](#injecting-secrets-from-secrets-manager))
 - detection and re-use of existing resources like EFS files systems, load balancers, buckets and queues
 - automatic IAM role and policy generation based on configured resources
 - define and launch multiple independent Fargate tasks and services under a single stack
