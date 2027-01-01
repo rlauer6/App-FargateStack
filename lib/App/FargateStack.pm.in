@@ -15,11 +15,12 @@ use App::FargateStack::Builder::Utils qw(format_ecs_timestamp dmp confirm is_ecr
 use App::FargateStack::Ownership qw(route53_config);
 use App::FargateStack::Constants;
 use App::FargateStack::Checker ();
+use App::FargateStack::Help qw(find_help help_choices help_pages help_section);
 use App::FargateStack::Pod;
 use App::FargateStack::Schedule qw(describe_schedule format_run next_runs schedule_help validate_schedule);
 use Carp;
 use CLI::Simple;
-use CLI::Simple::Utils qw(choose slurp slurp_json);
+use CLI::Simple::Utils qw(choose slurp_json);
 use CLI::Simple::Constants qw(:booleans :chars %LOG_LEVELS);
 use Cwd qw(realpath);
 use Data::Dumper;
@@ -1546,51 +1547,12 @@ sub fetch_option_defaults {
 }
 
 ########################################################################
-sub build_section_paths {
-########################################################################
-  my @items = @_;  # list of strings like '1:Title'
-
-  my %paths;
-  my @stack;
-
-  foreach my $line (@items) {
-    next if $line !~ /^(\d+):(.*)$/xsm;
-
-    my ( $level, $title ) = ( $1, $2 );
-    $level = int $level;  # Normalize level
-
-    # Adjust the stack to this level
-    $#stack = $level - 2;  # level 1 means index 0, so -2 to truncate above
-    $stack[ $level - 1 ] = $title;
-
-    # Join the stack up to this level
-    my $path = join '/', @stack[ 0 .. $level - 1 ];
-    $paths{$title} = $path;
-  }
-
-  return %paths;
-}
-
-########################################################################
-sub parse_pod_sections {
-########################################################################
-  my $pod = slurp( $INC{'App/FargateStack/Pod.pm'} );
-  my @sections;
-
-  while ( $pod =~ /=head(\d+)\s+(.*?)$/gxsm ) {
-    push @sections, "$1:$2";
-  }
-
-  return build_section_paths(@sections);
-}
-
-########################################################################
 sub help {
 ########################################################################
   my ($self) = @_;
 
   my $subject = lc join $SPACE, @ARGV;
-  $subject =~ s/\s+$//xsm;
+  $subject =~ s/\A\s+|\s+\z//gxsm;
 
   if ( $subject eq 'schedule' ) {
     print {*STDOUT} schedule_help();
@@ -1598,42 +1560,26 @@ sub help {
     exit $SUCCESS;
   }
 
-  my %pod_sections = parse_pod_sections();
-  my $section;
+  my $pod_file  = $INC{'App/FargateStack/Pod.pm'};
+  my $has_index = $subject eq 'help';
 
-  if ( $subject && $subject ne 'help' ) {
-    my ( $pod_section, $err ) = grep {/^$subject/smi} keys %pod_sections;
+  my $page;
 
-    if ($pod_section) {
-      $section = $pod_sections{$pod_section};
-      $section =~ s/[?]/\\?/gxsm;
-    }
-  }
+  if ( $subject && !$has_index ) {
+    my $pages = help_pages($pod_file);
 
-  if ( !$section ) {
-    $section = $HELP_SUBJECTS{$subject} // $EMPTY;
+    ( $page, my @others ) = find_help( $pages, $subject );
 
-    if ( $subject && !$section && $subject ne 'help' ) {
-      my @possible_subjects = grep {/$subject/xsmi} keys %HELP_SUBJECTS;
+    if (@others) {
+      print {*STDERR} help_choices( $pages, $subject, $page, @others );
 
-      if ( @possible_subjects == 1 ) {
-        $section = $HELP_SUBJECTS{ $possible_subjects[0] };
-      }
-      elsif (@possible_subjects) {
-        print {*STDERR} sprintf "'%s' was not found in the help index.\n\nPossible matches:\n\t* %s\n",
-          $subject,
-          join "\n\t* ",
-          @possible_subjects;
-        exit 1;
-      }
+      exit $FAILURE;
     }
 
-    if ( $section && ref $section ) {
-      $section = uc $section->[0];
-    }
-    elsif ($section) {  # a help subject alias
-      my $reference = $HELP_SUBJECTS{$section};
-      $section = uc $reference->[0];
+    if ( !$page ) {
+      print {*STDERR} sprintf "'%s' was not found. Use \"help help\" for a list of topics.\n", $subject;
+
+      exit $FAILURE;
     }
   }
 
@@ -1642,38 +1588,25 @@ sub help {
     IO::Pager::open( *STDOUT, '|-:utf8', 'Unbuffered' );
   };
 
-  if ( $subject && !$section ) {
-    if ( $subject ne 'help' ) {
-      print {*STDERR} sprintf "'%s' is not a valid subject\n", $subject;
-    }
+  if ($has_index) {
+    my @data = map { { Keyword => $_, Description => $HELP_SUBJECTS{$_}->[1] } } sort keys %HELP_SUBJECTS;
 
-    my @data;
-
-    foreach my $keyword ( sort keys %HELP_SUBJECTS ) {
-      my $description = $HELP_SUBJECTS{$keyword};
-      if ( ref $description ) {
-        $description = $description->[1];
-      }
-      push @data, { Keyword => $keyword, Description => $description };
-    }
-
-    my $table = easy_table(
+    print {*STDOUT} easy_table(
       columns       => [qw(Keyword Description)],
       data          => \@data,
       table_options => { headingText => 'Help Subjects' },
     );
 
-    print {*STDOUT} $table;
-
     exit $SUCCESS;
   }
 
   return pod2usage(
-    -input   => $INC{'App/FargateStack/Pod.pm'},
-    -exitval => 1,
+    -input   => $pod_file,
+    -exitval => $SUCCESS,
+    -output  => \*STDOUT,
     -verbose => 99,
     -width   => 80,
-    $section ? ( -sections => $section // 'USAGE' ) : ()
+    $page ? ( -sections => help_section($page) ) : ()
   );
 }
 

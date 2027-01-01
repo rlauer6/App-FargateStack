@@ -358,19 +358,13 @@ Readonly::Hash our %DEFAULT_NAMES => (
 # Help subjects
 ########################################################################
 Readonly::Hash our %HELP_SUBJECTS => (
-  'tbd' => [
-    'TBD' => <<'END_OF_TEXT'
-Our current TODO list. Add your request at
-https://github.com/rlauer6/App-FargateStack
-END_OF_TEXT
-  ],
   'overview' => [
     'OVERVIEW' => <<'END_OF_TEXT'
 An overview of the App::FargateStack framework.
 END_OF_TEXT
   ],
   'cloudwatch logs' => [
-    'CLOUDWATCH LOGS' => <<'END_OF_TEXT'
+    'CLOUDWATCH LOG GROUPS' => <<'END_OF_TEXT'
 Information on Cloudwatch log groups and how to view logs from your tasks.
 END_OF_TEXT
   ],
@@ -379,14 +373,8 @@ END_OF_TEXT
 A detailed description of available commands.
 END_OF_TEXT
   ],
-  'daemon services' => [
-    'DAEMON SERVICES' => <<'END_OF_TEXT'
-Information on how to create long running daemon services using this
-framework.
-END_OF_TEXT
-  ],
   'scheduled jobs' => [
-    'SCHEDULED JOBS' => <<'END_OF_TEXT'
+    'SCHEDULED TASKS' => <<'END_OF_TEXT'
 A description of using the framework to create scheduled and one-shot workloads.
 END_OF_TEXT
   ],
@@ -409,7 +397,7 @@ END_OF_TEXT
 
   'log groups' => [
     'CLOUDWATCH LOG GROUPS' => <<'END_OF_TEXT'
-Information on how log groups are provisioned and configure.
+Information on how log groups are provisioned and configured.
 END_OF_TEXT
   ],
   'iam permissions' => [
@@ -420,9 +408,7 @@ END_OF_TEXT
   ],
   'environment variables' => [
     'ENVIRONMENT VARIABLES' => <<'END_OF_TEXT'
-How to injecting environment variables into your container. Also
-include information on using secrets fromSecretsManager in your
-environment.
+How to inject environment variables into your container.
 END_OF_TEXT
   ],
   'queues' => [
@@ -435,14 +421,13 @@ END_OF_TEXT
 Configuring support for EFS files systems inside your container.
 END_OF_TEXT
   ],
-  'filesystem support' => 'efs support',
-  'buckets'            => [
+  'buckets' => [
     'S3 BUCKETS' => <<'END_OF_TEXT'
 Creating and configuring S3 buckets.
 END_OF_TEXT
   ],
   'networking' => [
-    'NETWORKING' => <<'END_OF_TEXT'
+    'VPC AND SUBNET DISCOVERY' => <<'END_OF_TEXT'
 Explanation of how the framework recognizes and uses your networking
 resources.
 END_OF_TEXT
@@ -454,16 +439,18 @@ END_OF_TEXT
   ],
   'cli option defaults' => [
     'CLI OPTION DEFAULTS' => <<'END_OF_TEXT'
-Save keystrokes with App::Fargate's automatic option saving feature.
+Which configuration file, region and credentials are used if you do not
+name them.
 END_OF_TEXT
   ],
   'configuration file' => [
     'CONFIGURATION' => <<'END_OF_TEXT'
-Detailed explanation of the App::Fargate configuration file.
+Detailed explanation of the App::FargateStack configuration file.
 END_OF_TEXT
   ],
   'limitations' => [
-    'LIMITATIONS' => <<'END_OF_TEXT'
+    'CURRENT LIMITATIONS' => <<'END_OF_TEXT'
+What the framework cannot do yet.
 END_OF_TEXT
   ],
   'troubleshooting' => [
@@ -476,6 +463,48 @@ END_OF_TEXT
 How the framework provisions and configures security groups.
 END_OF_TEXT
   ],
+  'secrets' => [
+    'Injecting Secrets from Secrets Manager' => <<'END_OF_TEXT'
+Using values from Secrets Manager in your container's environment.
+END_OF_TEXT
+  ],
+  'load balancer' => [
+    'Application Load Balancer' => <<'END_OF_TEXT'
+Creating or finding a load balancer, and who can use it.
+END_OF_TEXT
+  ],
+  'certificate' => [
+    'ACM Certificate Management' => <<'END_OF_TEXT'
+Finding or requesting the certificate for an HTTPS service.
+END_OF_TEXT
+  ],
+  'external dns' => [
+    'DNS That Is Managed Somewhere Else' => <<'END_OF_TEXT'
+Using a domain that is not in Route 53.
+END_OF_TEXT
+  ],
+  'dns credentials' => [
+    'AWS Credentials for DNS' => <<'END_OF_TEXT'
+Using Route 53 in another AWS account.
+END_OF_TEXT
+  ],
+  'waf' => [
+    'AWS WAF Support' => <<'END_OF_TEXT'
+Protecting an HTTP or HTTPS service with a web application firewall.
+END_OF_TEXT
+  ],
+  'autoscaling' => [
+    'AUTOSCALING' => <<'END_OF_TEXT'
+Scaling a service by load or by time.
+END_OF_TEXT
+  ],
+);
+
+# other names for a topic or a command
+Readonly::Hash our %HELP_ALIASES => (
+  'alb'                => 'load balancer',
+  'delete-service'     => 'remove-service',
+  'filesystem support' => 'efs support',
 );
 
 Readonly::Scalar our $LOG4PERL_CONF => <<'END_OF_CONF';
@@ -555,6 +584,7 @@ our @EXPORT = (
   # Help
   ######################################################################
   qw(
+    %HELP_ALIASES
     %HELP_SUBJECTS
   ),
   ######################################################################

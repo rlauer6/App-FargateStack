@@ -93,6 +93,7 @@
     ./lib/App/FargateStack/CloudTrail.pm \
     ./lib/App/FargateStack/Constants.pm \
     ./lib/App/FargateStack/CreateStack.pm \
+    ./lib/App/FargateStack/Help.pm \
     ./lib/App/FargateStack/Image.pm \
     ./lib/App/FargateStack/Init.pm \
     ./lib/App/FargateStack/Logs.pm \
@@ -217,6 +218,10 @@
 ./lib/App/FargateStack/CreateStack.pm: \
     ./lib/App/FargateStack/Constants.pm \
     ./lib/App/FargateStack/Schedule.pm
+
+# ./lib/App/FargateStack/Help.pm.in
+./lib/App/FargateStack/Help.pm: \
+    ./lib/App/FargateStack/Constants.pm
 
 # ./lib/App/FargateStack/Init.pm.in
 ./lib/App/FargateStack/Init.pm: \

@@ -793,10 +793,15 @@ expose sensitive data. Use C<--no-color> to disable colored output.
  help [subject]
 
 Display general help or help for a specific command or topic. Use
-C<help help> for the subject index. If an exact subject is unavailable,
-the implementation can match a shortened topic.
+C<help help> for the subject index. Any title in this manual is a subject,
+and a part of it is enough:
 
  app-fargatestack help cloudwatch
+
+If more than one page matches, they are listed. Use more of the title then, or
+the title after its chapter:
+
+ app-fargatestack help http services overview
 
 =head3 add-scaling-policy
 
@@ -1503,7 +1508,7 @@ are preserved. The recorded task ARN is updated after success.
 C<--dry-run> previews the update without changing the target or saving
 the ARN. Use plan and apply to reconcile changes to the schedule itself.
 
-=head3 version              
+=head3 version
 
 Outputs the current version of C<App::FargateStack>.
 

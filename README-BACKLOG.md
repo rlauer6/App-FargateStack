@@ -22,12 +22,6 @@ All features are done. What is left, in this order:
       `Pod.pm.in`. `cpanm` cannot download anything in a clean container
       without them. Say that both mirrors are needed and why, with the same
       words as Amazon::Lambda::Runtime::Builder.
-* [ ] **`help` shows a different page each time** if more than one title
-      matches, such as `help service` or `help task`. Prefer an exact match,
-      and list the titles otherwise.
-* [ ] **Help topics** in `Constants.pm.in`: `limitations` is empty, `tbd` has
-      no list, and `cli option defaults` describes option saving, which was
-      removed in 1.1.2.
 * [ ] **Example GitHub workflow** that deploys a stack with the Docker image
       and temporary credentials (OIDC).
 * [ ] **Make `secrets` easier to find.** It already gives both roles the

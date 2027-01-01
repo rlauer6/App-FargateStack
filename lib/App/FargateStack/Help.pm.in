@@ -1,0 +1,216 @@
+package App::FargateStack::Help;
+
+########################################################################
+# Finds the page for "help subject". The same subject always finds the
+# same page.
+########################################################################
+
+use strict;
+use warnings;
+
+use App::FargateStack::Constants;
+use CLI::Simple::Utils qw(slurp);
+use List::Util qw(max);
+use Readonly;
+
+use Exporter qw(import);
+
+our @EXPORT_OK = qw(find_help help_choices help_pages help_section help_topic);
+
+Readonly::Scalar our $MAX_TITLE_LENGTH => 50;
+
+# pod2usage cannot select a =head4
+Readonly::Scalar our $MAX_SECTION_LEVEL => 3;
+
+########################################################################
+# Every title in the POD, in the order of the document
+########################################################################
+sub help_pages {
+########################################################################
+  my ($pod_file) = @_;
+
+  my $pod = slurp($pod_file);
+  my ( @pages, @path );
+
+  while ( $pod =~ /^=head(\d)[ ]+(.*?)[ ]*$/gxsm ) {
+    my ( $level, $title ) = ( $1, $2 );
+
+    $#path = $level - 2;
+    $path[ $level - 1 ] = $title;
+
+    my ( $chapter, $section ) = map { _plain($_) } @path;
+
+    push @pages,
+      {
+      title   => _plain($title),
+      level   => $level,
+      path    => [@path],
+      chapter => $chapter,
+      command => $level == 3 && $section eq 'Command Descriptions' ? $TRUE : $FALSE,
+      };
+  }
+
+  return \@pages;
+}
+
+########################################################################
+# Returns one page if it is clear which one is meant. Otherwise all that
+# are possible, or none.
+########################################################################
+sub find_help {
+########################################################################
+  my ( $pages, $subject ) = @_;
+
+  $subject = _normalize($subject);
+
+  return
+    if !length $subject;
+
+  my $name = $HELP_ALIASES{$subject} // $subject;
+
+  my ($command) = grep { $_->{command} && $_->{title} eq $name } @{$pages};
+
+  return $command
+    if $command;
+
+  my $topic = help_topic( $pages, $name );
+
+  return $topic
+    if $topic;
+
+  # a main chapter, or else a title that is used once
+  my @exact = grep { _normalize( $_->{title} ) eq $subject || _full_title($_) eq $subject } @{$pages};
+  my @main  = grep { $_->{level} == 1 } @exact;
+
+  return @main ? $main[0] : @exact
+    if @exact;
+
+  my %found;
+
+  foreach my $topic_name ( grep { index( $_, $subject ) >= 0 } keys %HELP_SUBJECTS ) {
+    my $page = help_topic( $pages, $topic_name );
+
+    if ($page) {
+      $found{$page} = $TRUE;
+    }
+  }
+
+  return grep { $found{$_} || index( _normalize( $_->{title} ), $subject ) >= 0 } @{$pages};
+}
+
+########################################################################
+# The page of a topic in the list
+########################################################################
+sub help_topic {
+########################################################################
+  my ( $pages, $name ) = @_;
+
+  my $topic = $HELP_SUBJECTS{$name};
+
+  return
+    if !$topic;
+
+  my ($page) = grep { $_->{title} eq $topic->[0] } @{$pages};
+
+  return $page;
+}
+
+########################################################################
+# For pod2usage, which reads each part of it as a regular expression. It
+# compares the formatted title, so formatting codes match anything. A
+# =head4 is shown with the section that it is in.
+########################################################################
+sub help_section {
+########################################################################
+  my ($page) = @_;
+
+  my @parts = @{ $page->{path} };
+
+  if ( @parts > $MAX_SECTION_LEVEL ) {
+    $#parts = $MAX_SECTION_LEVEL - 1;
+  }
+
+  foreach my $part (@parts) {
+    my @text = map {quotemeta} split /[[:upper:]]<[^<>]*>|\//xsm, $part, -1;
+    $part = join( q{.*}, @text ) . '\s*';
+  }
+
+  return join q{/}, @parts;
+}
+
+########################################################################
+# A title without formatting codes
+########################################################################
+sub _plain {
+########################################################################
+  my ($title) = @_;
+
+  $title =~ s/[[:upper:]]<([^<>]*)>/$1/gxsm;
+
+  return $title;
+}
+
+########################################################################
+# The text if more than one page is possible
+########################################################################
+sub help_choices {
+########################################################################
+  my ( $pages, $subject, @found ) = @_;
+
+  my %topics;
+
+  foreach my $name ( reverse sort keys %HELP_SUBJECTS ) {
+    my $page = help_topic( $pages, $name );
+
+    # a command has a page of its own
+    next
+      if !$page || grep { $_->{command} && $_->{title} eq $name } @{$pages};
+
+    $topics{$page} = $name;
+  }
+
+  my @choices = map {
+    $_->{command} ? [ $_->{title}, 'command' ] : $topics{$_} ? [ $topics{$_}, 'topic' ] : [ $_->{title}, $_->{chapter} ]
+  } @found;
+
+  # commands and topics are easier to type
+  my %order = ( command => 0, topic => 1 );
+  @choices = sort { ( $order{ $a->[1] } // 2 ) <=> ( $order{ $b->[1] } // 2 ) } @choices;
+
+  # the shortest one that finds a single page
+  my ($example) = sort { length $a <=> length $b } grep { 1 == ( my @one = find_help( $pages, $_ ) ) } map { $_->[0] } @choices;
+  $example //= _full_title( $found[0] );
+
+  foreach my $choice (@choices) {
+    if ( length $choice->[0] > $MAX_TITLE_LENGTH ) {
+      $choice->[0] = substr( $choice->[0], 0, $MAX_TITLE_LENGTH - 3 ) . '...';
+    }
+  }
+
+  my $width = max map { length $_->[0] } @choices;
+
+  return sprintf "'%s' matches more than one page:\n\n%s\nUse more of the title, for example: help %s\n", $subject,
+    join( $EMPTY, map { sprintf "  %-*s  %s\n", $width, @{$_} } @choices ), $example;
+}
+
+########################################################################
+sub _full_title {
+########################################################################
+  my ($page) = @_;
+
+  return _normalize("$page->{chapter} $page->{title}");
+}
+
+########################################################################
+sub _normalize {
+########################################################################
+  my ($text) = @_;
+
+  $text = lc( $text // $EMPTY );
+  $text =~ s/\s+/ /gxsm;
+  $text =~ s/\A[ ]|[ ]\z//gxsm;
+
+  return $text;
+}
+
+1;

@@ -1,5 +1,23 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.3-13]:
+	* README-BACKLOG.md: remove what is done
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	(help): use find_help, list the pages if there is more than one
+	(build_section_paths): removed
+	(parse_pod_sections): removed
+	* lib/App/FargateStack/Constants.pm.in
+	(HELP_SUBJECTS): correct titles, new topics, remove tbd and daemon services
+	(HELP_ALIASES): new
+	* lib/App/FargateStack/Help.pm.in: new
+	* lib/App/FargateStack/Pod.pm.in: how help finds a page
+
+	[tests]:
+	* t/help.t: new
+
+
 	[1.1.3-12]:
 	* README-BACKLOG.md: remove what is done
 
