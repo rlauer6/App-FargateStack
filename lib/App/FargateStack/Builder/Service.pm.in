@@ -71,7 +71,7 @@ sub build_service {
         desired_count   => $desired_count,
         subnets         => \@vpc_subnets,
         public_ip       => $public_ip,
-        security_groups => [ $config->{security_groups}->{fargate}->{group_id} ],
+        security_groups => [ $self->task_security_groups($task_name) ],
         $task->{type} =~ /^https?$/xsm ? ( target_group_arn => $task->{target_group_arn} )   : (),
         $task->{container_port}        ? ( container_port   => 0 + $task->{container_port} ) : (),
       );

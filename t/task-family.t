@@ -95,7 +95,12 @@ foreach my $case ( [ 'custom', 'custom', 'job' ], [ undef, 'job', 'job' ] ) {
   subtest $name => sub {
     my $stack = Local::Stack->new( $family, args => ['job'] );
 
+    no warnings qw(once redefine);
+    local *Local::Stack::task_security_groups = sub { return ( 'sg-test', "sg-$_[1]" ); };
+
     is $stack->cmd_run_task, 0, 'run-task';
+    is_deeply $stack->{ecs}->{run}->{network_configuration}->{awsvpcConfiguration}->{securityGroups}, [qw(sg-test sg-job)],
+      'security groups of the task';
     is $stack->{ecs}->{run}->{task_definition}, $expected, 'task definition family launched';
 
     $stack->build_service( 'web', 1 );

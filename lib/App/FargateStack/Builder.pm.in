@@ -276,6 +276,7 @@ sub build {
 
   # -- before creating any resources --
   $self->check_name_conflicts;
+  $self->check_security_groups;
 
   $self->check_domain_conflict
     if $self->get_http;

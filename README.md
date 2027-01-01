@@ -87,6 +87,7 @@
   * [Single IAM Task Role](#single-iam-task-role)
   * [Policy Management](#policy-management)
 * [SECURITY GROUPS](#security-groups)
+  * [Security Groups That Already Exist](#security-groups-that-already-exist)
 * [FILESYSTEM SUPPORT](#filesystem-support)
   * [Field Descriptions](#field-descriptions)
   * [Additional Notes](#additional-notes)
@@ -1676,6 +1677,29 @@ name, or use a known group ID in an existing configuration. When
 using cached IDs, ensure the group belongs to the selected VPC.
 The ALB group is recorded under security\_groups.alb.
 
+## Security Groups That Already Exist
+
+Your database may only accept connections from tasks that have a certain
+security group. Use `security_groups` in a task for groups that already
+exist:
+
+    tasks:
+      backend:
+        type: daemon
+        image: backend
+        security_groups:
+          - postgres-access
+          - sg-0123456789abcdef0
+
+The task has these groups and the one that the framework creates. Use the name
+or the id of a group. It must be in the VPC of the stack, `plan` and `apply`
+stop if it is not. A task can have 4 groups, because ECS allows 5 and one is
+ours.
+
+The framework never changes or deletes these groups. They are used when you run
+a task, when you deploy a new service, and when a scheduled task runs after
+`apply`.
+
 EFS requires NFS connectivity between the task and EFS mount targets.
 You can opt in to managing that ingress rule as described below.
 
@@ -2134,6 +2158,7 @@ and deployment sections of this manual.
           readonly:
           authorize_ingress:
           security_groups: []
+        security_groups: []  # names or ids of groups that already exist
         schedule:
         event_bus_name:
         tags: {}            # scheduled task launch tags

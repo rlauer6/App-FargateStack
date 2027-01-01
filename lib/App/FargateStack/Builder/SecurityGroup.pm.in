@@ -6,12 +6,17 @@ use warnings;
 use Carp;
 use Data::Dumper;
 use English qw(-no_match_vars);
+use List::Util qw(any uniq);
+use Readonly;
 
 use App::Events;
 use App::FargateStack::Constants;
 use App::FargateStack::Builder::Utils qw(log_die dmp);
 
 use Role::Tiny;
+
+# ECS allows 5 for a task, and one of them is ours
+Readonly::Scalar our $MAX_SECURITY_GROUPS => 4;
 
 ########################################################################
 sub build_security_group {
@@ -80,6 +85,76 @@ sub build_security_group {
   $self->inc_existing_resources( security_groups => [$security_group_id] );
 
   return;
+}
+
+########################################################################
+# Stop before anything is created if a task has a security group that it
+# cannot use
+########################################################################
+sub check_security_groups {
+########################################################################
+  my ($self) = @_;
+
+  my ($tasks) = $self->common_args('tasks');
+
+  foreach my $task_name ( sort grep { exists $tasks->{$_}->{security_groups} } keys %{$tasks} ) {
+    my ( undef, @ids ) = $self->task_security_groups($task_name);
+
+    $self->log_info( 'security-group: [%s] also uses: [%s]', $task_name, join q{,}, @ids );
+  }
+
+  return $TRUE;
+}
+
+########################################################################
+# Returns the ids of the security groups of a task: the one that we created
+# and those in the configuration, which are never changed.
+########################################################################
+sub task_security_groups {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my ( $tasks, $security_groups ) = $self->common_args(qw(tasks security_groups));
+
+  my $task_group = $security_groups->{fargate}->{group_id};
+  my $groups     = $tasks->{$task_name}->{security_groups};
+
+  return ($task_group)
+    if !defined $groups;
+
+  die sprintf "ERROR: security_groups of task [%s] must be a list of names or ids\n", $task_name
+    if ref $groups ne 'ARRAY' || any { ref $_ || !length( $_ // $EMPTY ) } @{$groups};
+
+  my @ids = grep { $_ ne ( $task_group // $EMPTY ) } uniq map { $self->_find_security_group( $task_name, $_ ) } @{$groups};
+
+  die sprintf
+    "ERROR: task [%s] has %d security groups and the maximum is %d. AWS allows one more, which is the one that we create.\n",
+    $task_name, scalar @ids, $MAX_SECURITY_GROUPS
+    if @ids > $MAX_SECURITY_GROUPS;
+
+  return ( $task_group, @ids );
+}
+
+########################################################################
+sub _find_security_group {
+########################################################################
+  my ( $self, $task_name, $name ) = @_;
+
+  my $ec2 = $self->fetch_ec2;
+
+  # A name cannot begin with sg-. Only looks in the VPC of the stack.
+  my ( $filter, $attribute ) = $name =~ /\Asg-/xsm ? qw(group-id GroupId) : qw(group-name GroupName);
+
+  my $groups = $ec2->describe_security_groups( 'SecurityGroups', { Name => $filter, Values => [$name] } );
+  $ec2->check_result( message => 'ERROR: could not describe security group: [%s]', $name );
+
+  # AWS accepts wildcards in a filter
+  my ($group) = grep { ( $_->{$attribute} // $EMPTY ) eq $name } @{ $groups // [] };
+
+  die sprintf "ERROR: security group [%s] of task [%s] is not in VPC [%s]\n", $name, $task_name, $ec2->get_vpc_id
+    if !$group;
+
+  return $group->{GroupId};
 }
 
 1;

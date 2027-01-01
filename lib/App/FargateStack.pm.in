@@ -429,8 +429,7 @@ sub cmd_run_task {
 ########################################################################
   my ($self) = @_;
 
-  my ( $config, $tasks, $dryrun, $cluster, $security_groups )
-    = $self->common_args(qw(config tasks dryrun cluster security_groups));
+  my ( $config, $tasks, $dryrun, $cluster ) = $self->common_args(qw(config tasks dryrun cluster));
 
   my $task_name = $self->get_default_task_name('task');
 
@@ -468,7 +467,7 @@ sub cmd_run_task {
   my $network_configuration = {
     awsvpcConfiguration => {
       subnets        => [$subnet_id],
-      securityGroups => [ $security_groups->{fargate}->{group_id} ],
+      securityGroups => [ $self->task_security_groups($task_name) ],
       assignPublicIp => $is_public ? 'ENABLED' : 'DISABLED',
     }
   };

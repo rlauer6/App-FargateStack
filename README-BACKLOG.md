@@ -18,17 +18,19 @@ The fixes and the schedules in plain words are done. What is left, in this order
 
 ## 1. Security groups for a task
 
-* [ ] **`security_groups`** is a list of groups that already exist, by name or
-      id, such as `postgres-access`.
-  * They are added to the one that we create.
-  * We never change or delete them, or the groups of other resources.
-  * A name is looked up in the VPC of the stack. Stop if it isn't there.
-  * Use them for services, `run-task` and scheduled tasks. Each of these
-    passes only our own group today.
-* [ ] **`allow_ports`** is a list of TCP ports to open in our group, by name or
-      number. The source is all of the IPv4 ranges of the VPC.
+`security_groups` in a task is done for `run-task`, scheduled tasks and new
+services. What is left:
+
+* [ ] **Services that exist.** `plan` and `apply` say if a service has other
+      groups than its task, and `update-service` changes them.
+  * Without `security_groups` in the task, the groups of the service are left
+    alone. Someone may have added them. An empty list means only our group.
+* [ ] **`allow_ports`** in a task is a list of TCP ports to open in our group,
+      by name or number. The source is all of the IPv4 ranges of the VPC.
   * If a port is removed from the list, its rule is removed. `plan` shows it.
   * Tag the rules, so that we know which ones are ours.
+  * All tasks share our group, so the port is open for each of them. Say so in
+    the documentation.
 
 ```yaml
 tasks:
@@ -36,11 +38,13 @@ tasks:
     allow_ports:
       - http
       - 8080
-    security_groups:
-      - sg-0123456789abcdef0
 ```
 
 Not planned: IPv6, or rules for outbound traffic.
+
+Later: a small group for each task that has `allow_ports`, so that a port is
+only open for that task. A company would prefer that, but the group can only be
+deleted when no task uses it.
 
 ## 2. Who can use the load balancer
 

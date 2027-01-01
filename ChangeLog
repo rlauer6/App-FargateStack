@@ -1,5 +1,29 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.3-7]:
+	* README-BACKLOG.md: remove what is done
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	(cmd_run_task): use task_security_groups
+	* lib/App/FargateStack/Builder.pm.in
+	(build): check the security groups first
+	* lib/App/FargateStack/Builder/SecurityGroup.pm.in
+	(check_security_groups): new
+	(task_security_groups): new
+	(_find_security_group): new
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(create_event_target): use task_security_groups
+	* lib/App/FargateStack/Builder/Service.pm.in
+	(build_service): likewise
+	* lib/App/FargateStack/Pod.pm.in: security_groups
+
+	[tests]:
+	* t/security-groups.t: new
+	* t/autoscaling.t: security groups
+	* t/task-family.t: likewise
+
+
 	[1.1.3-6]:
 	* README-BACKLOG.md: remove what is done, +help
 

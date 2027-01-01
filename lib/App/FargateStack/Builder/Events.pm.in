@@ -162,8 +162,6 @@ sub create_event_target {
   croak 'ERROR: scheduled tasks require at least one private subnet'
     if !@subnets;
 
-  my $security_group = $config->{security_groups}->{fargate}->{group_id};
-
   my $tags = $self->build_run_tags( $task_name => $task );
 
   my $target = [
@@ -182,7 +180,7 @@ sub create_event_target {
         NetworkConfiguration => {
           awsvpcConfiguration => {
             Subnets        => [ $subnets[0] ],
-            SecurityGroups => [$security_group],
+            SecurityGroups => [ $self->task_security_groups($task_name) ],
             AssignPublicIp => 'DISABLED'
           }
         }

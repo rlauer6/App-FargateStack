@@ -63,6 +63,8 @@ sub respond {
   with 'App::FargateStack::Autoscaling';
 
   sub check_name_conflicts { return 1; }
+  sub check_security_groups { return 1; }
+  sub task_security_groups { return ("sg-123"); }
   sub new {
     my ( $class, $autoscaling ) = @_;
 
