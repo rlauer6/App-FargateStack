@@ -168,4 +168,78 @@ sub get_task_subnets {
   return @selected;
 }
 
+########################################################################
+# Services that exist are only changed by update-service. Say so if one has
+# other security groups than its task.
+########################################################################
+sub check_service_security_groups {
+########################################################################
+  my ($self) = @_;
+
+  my ($tasks) = $self->common_args('tasks');
+
+  my @services = sort grep { $tasks->{$_}->{type} ne 'task' && exists $tasks->{$_}->{security_groups} } keys %{$tasks};
+
+  return
+    if !@services;
+
+  my $deployed = $self->get_deployed_service_names;
+
+  foreach my $service_name ( grep { $deployed->{$_} } @services ) {
+    my $change = $self->service_security_group_change($service_name)
+      or next;
+
+    $self->log_warn(
+      'service: [%s] uses the security groups [%s] and not [%s]. Run update-service %s to change them.',
+      $service_name, ( map { join q{,}, @{$_} } @{$change}{qw(current expected)} ),
+      $service_name
+    );
+  }
+
+  return;
+}
+
+########################################################################
+# Returns what to change in a service that exists, or nothing if it has the
+# security groups of its task. Without security_groups in the task leave the
+# service alone, someone may have added groups to it.
+########################################################################
+sub service_security_group_change {
+########################################################################
+  my ( $self, $service_name ) = @_;
+
+  my ( $tasks, $cluster ) = $self->common_args(qw(tasks cluster));
+
+  return
+    if !exists $tasks->{$service_name}->{security_groups};
+
+  my $ecs = $self->fetch_ecs;
+
+  my $services = $ecs->describe_services(
+    cluster_name => $cluster->{name},
+    service_name => $service_name,
+    query        => 'services'
+  );
+  $ecs->check_result( message => 'ERROR: could not describe service: [%s]', $service_name );
+
+  my ($service) = @{ $services // [] };
+  my $network = ( ( $service // {} )->{networkConfiguration} // {} )->{awsvpcConfiguration};
+
+  croak sprintf 'ERROR: service [%s] has no network configuration', $service_name
+    if !$network;
+
+  my @current  = sort @{ $network->{securityGroups} // [] };
+  my @expected = $self->task_security_groups($service_name);
+
+  return
+    if "@current" eq join q{ }, sort @expected;
+
+  # ECS replaces all of it, so keep the subnets and the public IP setting
+  return {
+    current               => \@current,
+    expected              => \@expected,
+    network_configuration => { awsvpcConfiguration => { %{$network}, securityGroups => \@expected } },
+  };
+}
+
 1;

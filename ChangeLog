@@ -1,5 +1,26 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.3-8]:
+	* README-BACKLOG.md: remove what is done
+
+	[code]:
+	* lib/App/ECS.pm.in
+	(update_service): +network_configuration
+	* lib/App/FargateStack.pm.in
+	(cmd_update_service): change the security groups
+	* lib/App/FargateStack/Builder.pm.in
+	(build): check the security groups of services
+	* lib/App/FargateStack/Builder/Service.pm.in
+	(check_service_security_groups): new
+	(service_security_group_change): new
+	* lib/App/FargateStack/Pod.pm.in: security groups of services
+
+	[tests]:
+	* t/ecs.t: network configuration
+	* t/security-groups.t: services that exist
+	* t/service-name.t: update-service
+
+
 	[1.1.3-7]:
 	* README-BACKLOG.md: remove what is done
 

@@ -827,7 +827,7 @@ sub cmd_update_service {
 
   my $service_name = $self->check_service_name( @args, $self->get_args );
 
-  my ($cluster) = $self->common_args(qw(cluster));
+  my ( $config, $cluster, $tasks ) = $self->common_args(qw(config cluster tasks));
 
   my $cluster_name = $cluster->{name};
 
@@ -837,6 +837,15 @@ sub cmd_update_service {
 
   $self->check_name_conflicts($service_name);
 
+  my $change;
+
+  if ( exists $tasks->{$service_name}->{security_groups} ) {
+    # only to find the groups, the subnets do not change
+    $self->fetch_ec2( vpc_id => $config->{vpc_id}, skip_discovery => $TRUE );
+
+    $change = $self->service_security_group_change($service_name);
+  }
+
   my $task_definition_arn = $self->get_latest_task_definition($service_name);
 
   my $result = $ecs->update_service(
@@ -844,6 +853,7 @@ sub cmd_update_service {
     service_name    => $service_name,
     task_definition => basename($task_definition_arn),
     query           => 'service',
+    $change ? ( network_configuration => $change->{network_configuration} ) : (),
   );
 
   $ecs->check_result( message => 'ERROR: could not update service: [%s]', $service_name );
@@ -867,9 +877,14 @@ sub cmd_update_service {
     columns => [ 'Status', 'Running Count', 'Pending Count', 'Desired Count' ]
   );
 
+  if ($change) {
+    print {*STDOUT} sprintf "The security groups were [%s] and are now [%s].\n\n",
+      map { join q{,}, @{$_} } @{$change}{qw(current expected)};
+  }
+
   print {*STDOUT} sprintf <<'END_OF_NOTE', $service_name;
-Containers are replaced only if the task definition has changed. To
-replace them anyway, for example to use a new image with the same tag:
+Containers are replaced only if the task definition or the security
+groups have changed. To replace them anyway, for example to use a new image with the same tag:
 
  app-fargatestack redeploy %s
 

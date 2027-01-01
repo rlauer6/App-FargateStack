@@ -383,6 +383,10 @@ sub build {
     $self->section_break;
   }
 
+  ## -- services that exist
+  $self->check_service_security_groups;
+  $self->benchmark('service-security-groups');
+
   ## -- autoscaling
   $self->build_autoscaling();
   $self->benchmark('autoscaling');

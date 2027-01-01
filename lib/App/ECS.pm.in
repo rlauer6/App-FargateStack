@@ -416,8 +416,8 @@ sub update_service {
 ########################################################################
   my ( $self, %args ) = @_;
 
-  my ( $cluster_name, $service_name, $task_definition, $force, $desired_count, $query )
-    = @args{qw(cluster_name service_name task_definition force desired_count query)};
+  my ( $cluster_name, $service_name, $task_definition, $force, $desired_count, $query, $network_configuration )
+    = @args{qw(cluster_name service_name task_definition force desired_count query network_configuration)};
 
   $cluster_name //= $self->get_cluster_name;
   $service_name //= $self->get_service_name;
@@ -426,9 +426,10 @@ sub update_service {
     'UpdateService',
     { cluster => $cluster_name,
       service => $service_name,
-      defined $desired_count ? ( desiredCount       => $desired_count )   : (),
-      $task_definition       ? ( taskDefinition     => $task_definition ) : (),
-      $force                 ? ( forceNewDeployment => JSON::true )       : (),
+      defined $desired_count ? ( desiredCount         => $desired_count )         : (),
+      $task_definition       ? ( taskDefinition       => $task_definition )       : (),
+      $force                 ? ( forceNewDeployment   => JSON::true )             : (),
+      $network_configuration ? ( networkConfiguration => $network_configuration ) : (),
     },
     $query
   );

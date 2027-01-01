@@ -1299,8 +1299,11 @@ After changes to YAML, run plan and apply, then update-service.
 Alternatively, after generating JSON with plan, explicitly register
 a new revision with register-task and then update-service.
 
-If the task definition revision has not changed, update-service does
-not force a deployment. For a service using the same image tag, use
+If the task has `security_groups`, a service with other groups is changed
+too. See ["Security Groups That Already Exist"](#security-groups-that-already-exist).
+
+If neither the task definition revision nor the security groups have changed,
+update-service does not force a deployment. For a service using the same image tag, use
 redeploy to request a fresh deployment.
 
 ### update-target
@@ -1351,6 +1354,7 @@ before planning. Use the workflow appropriate to your change:
     Existing service, same mutable tag redeploy
     Change service CPU, memory, env    plan, apply, update-service
     Change service secrets or EFS      plan, apply, update-service
+    Change service security_groups     plan, update-service
     Add bucket or queue                plan, apply (update-service if definition changes)
     Change scheduled rule              plan, apply
     Force a new task revision          plan, register-task
@@ -1511,6 +1515,16 @@ ours.
 The framework never changes or deletes these groups. They are used when you run
 a task, when you deploy a new service, and when a scheduled task runs after
 `apply`.
+
+If you change them for a service that exists, `plan` and `apply` tell you to
+run `update-service`, which starts new containers with the new groups:
+
+    no security_groups     leaves the groups of the service alone
+    a list of groups       the service has exactly these and ours
+    security_groups: []    the service has only ours
+
+So use an empty list to remove the last group. Groups that someone else added
+to a service are removed too, if the task has `security_groups`.
 
 EFS requires NFS connectivity between the task and EFS mount targets.
 You can opt in to managing that ingress rule as described below.

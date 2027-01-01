@@ -18,13 +18,8 @@ The fixes and the schedules in plain words are done. What is left, in this order
 
 ## 1. Security groups for a task
 
-`security_groups` in a task is done for `run-task`, scheduled tasks and new
-services. What is left:
+`security_groups` in a task is done. What is left:
 
-* [ ] **Services that exist.** `plan` and `apply` say if a service has other
-      groups than its task, and `update-service` changes them.
-  * Without `security_groups` in the task, the groups of the service are left
-    alone. Someone may have added them. An empty list means only our group.
 * [ ] **`allow_ports`** in a task is a list of TCP ports to open in our group,
       by name or number. The source is all of the IPv4 ranges of the VPC.
   * If a port is removed from the list, its rule is removed. `plan` shows it.

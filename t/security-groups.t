@@ -92,7 +92,8 @@ my @groups = (
   sub target_exists          { return shift->{target}; }
   sub put_targets            { my ( $self, $name, $target ) = @_; $self->{target} = $target->[0]; return {}; }
   sub create_service         { my ( $self, %args ) = @_; $self->{service} = \%args; return {}; }
-  sub list_services          { return []; }
+  sub list_services          { return shift->{deployed} ? ['arn:service/my-cluster/my-app'] : []; }
+  sub describe_services      { return [ { networkConfiguration => { awsvpcConfiguration => shift->{deployed} } } ]; }
   sub cluster_exists         { return 1; }
   sub check_result           { return; }
   sub has_task_autoscaling   { return; }
@@ -103,7 +104,7 @@ my @groups = (
   sub warn                   { return; } ## no critic
   sub log_debug              { return; }
   sub log_info               { my ( $self, $format, @args ) = @_; push @main::log, sprintf $format, @args; return; }
-  sub log_warn               { return; }
+  sub log_warn               { my ( $self, $format, @args ) = @_; push @{ $self->{warnings} }, sprintf $format, @args; return; }
 }
 
 subtest 'groups of a task' => sub {
@@ -193,6 +194,51 @@ subtest 'scheduled task' => sub {
   delete $stack->{config}->{tasks}->{'my-app'}->{security_groups};
   $stack->create_event_target('my-app');
   is_deeply $groups->(), ['sg-01'], 'group removed';
+};
+
+subtest 'service that exists' => sub {
+  my @tests = (
+    # in the task, of the service, expected
+    [ 'not configured',  undef,               [qw(sg-01 sg-99)],       undef ],
+    [ 'the same',        ['postgres-access'], [qw(sg-02 sg-01)],       undef ],
+    [ 'added',           ['postgres-access'], ['sg-01'],               [qw(sg-01 sg-02)] ],
+    [ 'another one',     ['redis-access'],    [qw(sg-01 sg-02)],       [qw(sg-01 sg-03)] ],
+    [ 'added by others', ['postgres-access'], [qw(sg-01 sg-02 sg-99)], [qw(sg-01 sg-02)] ],
+    [ 'empty list',      [],                  [qw(sg-01 sg-02)],       ['sg-01'] ],
+  );
+
+  foreach my $test (@tests) {
+    my ( $name, $configured, $current, $expected ) = @{$test};
+
+    my $stack = Local::Stack->new( $configured, type => 'daemon' );
+    $stack->{deployed} = { subnets => ['subnet-9'], assignPublicIp => 'DISABLED', securityGroups => $current };
+    $stack->{warnings} = [];
+
+    my $change = $stack->service_security_group_change('my-app');
+    $stack->check_service_security_groups;
+
+    if ($expected) {
+      is_deeply $change->{network_configuration},
+        { awsvpcConfiguration => { subnets => ['subnet-9'], assignPublicIp => 'DISABLED', securityGroups => $expected } },
+        $name;
+      like "@{$stack->{warnings}}", qr/Run\supdate-service\smy-app/xsm, 'plan says what to do';
+    }
+    else {
+      is $change, undef, $name;
+      is_deeply $stack->{warnings}, [], 'nothing to do';
+    }
+  }
+
+  my $stack = Local::Stack->new( ['mail'], type => 'daemon' );
+  $stack->{warnings} = [];
+  $stack->check_service_security_groups;
+  is_deeply $stack->{warnings}, [], 'service that is not deployed';
+
+  $stack             = Local::Stack->new( ['mail'] );
+  $stack->{deployed} = { securityGroups => ['sg-01'] };
+  $stack->{warnings} = [];
+  $stack->check_service_security_groups;
+  is_deeply $stack->{warnings}, [], 'not a service';
 };
 
 done_testing;

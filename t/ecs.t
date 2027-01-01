@@ -177,6 +177,10 @@ my $error;
       cluster => 'test-cluster', service => 'web', desiredCount => 0, forceNewDeployment => JSON::true
     } ], 'update service preserves zero and boolean';
 
+    my $network = { awsvpcConfiguration => { subnets => ['subnet-1'], securityGroups => ['sg-1'] } };
+    $ecs->update_service( service_name => 'web', network_configuration => $network );
+    is_deeply $calls[-1], [ UpdateService => { cluster => 'test-cluster', service => 'web', networkConfiguration => $network } ], 'update network';
+
     $ecs->delete_service( 'test-cluster', 'web', 0 );
     is_deeply $calls[-1], [ DeleteService => { cluster => 'test-cluster', service => 'web', force => JSON::false } ], 'non-forced service deletion';
     $ecs->delete_service( 'test-cluster', 'web' );

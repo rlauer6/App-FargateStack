@@ -17,6 +17,11 @@ use Test::More;
   sub check_result   { return 1; }
   sub get_error      { return 'simulated error'; }
   sub list_services  { return [ map {"arn:service/demo-cluster/$_"} qw(alpha beta) ]; }
+  sub describe_services {
+    return [ { networkConfiguration => { awsvpcConfiguration => { subnets => ['subnet-1'], securityGroups => ['sg-task'] } } } ];
+  }
+  sub get_vpc_id               { return 'vpc-1'; }
+  sub describe_security_groups { return [ { GroupId => 'sg-db', GroupName => 'postgres-access' } ]; }
   sub update_service {
     my ( $self, %args ) = @_;
     push @{ $self->{updates} }, \%args;
@@ -39,7 +44,12 @@ use Test::More;
       ecs     => Local::ECS->new,
       command => $command,
       args    => \@args,
-      config  => { cluster => { name => 'demo-cluster' }, tasks => \%tasks },
+      config  => {
+        cluster         => { name    => 'demo-cluster' },
+        security_groups => { fargate => { group_id => 'sg-task' } },
+        tasks           => \%tasks,
+        vpc_id          => 'vpc-1',
+      },
     }, $class;
   }
 
@@ -52,6 +62,7 @@ use Test::More;
   sub command                    { return $_[0]->{command}; }
   sub fetch_ecs                  { return $_[0]->{ecs}; }
   sub get_ecs                    { return $_[0]->{ecs}; }
+  sub fetch_ec2                  { my ( $self, %options ) = @_; if (%options) { $self->{ec2_options} = \%options; } return $self->{ecs}; }
   sub check_name_conflicts       { return; }
   sub check_latest_image         { return 1; }
   sub get_latest_task_definition { return 'arn:task-definition/alpha:2'; }
@@ -140,7 +151,19 @@ subtest 'update-service note' => sub {
 
   is $error, q{}, 'updated';
   is $stack->{ecs}->{updates}->[0]->{service_name}, 'alpha', 'requested service';
-  like $output, qr/only\sif\sthe\stask\sdefinition\shas\schanged.*redeploy\salpha/xsm, 'note';
+  like $output, qr/only\sif\sthe\stask\sdefinition\sor.*redeploy\salpha/xsm, 'note';
+  ok !exists $stack->{ecs}->{updates}->[0]->{network_configuration}, 'security groups are left alone';
+};
+
+subtest 'update-service security groups' => sub {
+  my %services = ( alpha => { type => 'daemon', security_groups => ['postgres-access'] } );
+
+  my ( $stack, $error, $output ) = run_command( \%services, 'update-service' );
+  is $error, q{}, 'success';
+  is_deeply $stack->{ec2_options}, { vpc_id => 'vpc-1', skip_discovery => 1 }, 'does not look for a VPC';
+  is_deeply $stack->{ecs}->{updates}->[0]->{network_configuration},
+    { awsvpcConfiguration => { subnets => ['subnet-1'], securityGroups => [qw(sg-task sg-db)] } }, 'changed';
+  like $output, qr/security\sgroups\swere\s\[sg-task\]\sand\sare\snow\s\[sg-task,sg-db\]/xsm, 'shown';
 };
 
 done_testing;
