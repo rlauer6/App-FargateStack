@@ -418,6 +418,17 @@ sub revoke_security_group_ingress {
 }
 
 ########################################################################
+sub revoke_security_group_rules {
+########################################################################
+  my ( $self, $group_id, @rule_ids ) = @_;
+
+  croak 'usage: revoke_security_group_rules(group-id, rule-id, ...)'
+    if !$group_id || !@rule_ids;
+
+  return $self->_request( 'RevokeSecurityGroupIngress', { GroupId => $group_id, SecurityGroupRuleIds => \@rule_ids } );
+}
+
+########################################################################
 sub authorize_security_group_ingress {
 ########################################################################
   my ( $self, %args ) = @_;
@@ -430,7 +441,8 @@ sub _security_group_ingress {
 ########################################################################
   my ( $self, $operation, %args ) = @_;
 
-  my ( $group_id, $port, $protocol, $source_group, $cidr ) = @args{qw(group_id port protocol source_group cidr)};
+  my ( $group_id, $port, $protocol, $source_group, $cidr, $description )
+    = @args{qw(group_id port protocol source_group cidr description)};
 
   croak 'group_id and a source_group or cidr are required'
     if !$group_id || ( !$source_group && !$cidr );
@@ -449,8 +461,8 @@ sub _security_group_ingress {
     IpProtocol => $protocol,
     FromPort   => 0 + $from,
     ToPort     => 0 + $to,
-    $source_group ? ( UserIdGroupPairs => [ { GroupId => $source_group } ] ) : (),
-    $cidr         ? ( IpRanges         => [ { CidrIp  => $cidr } ] )         : (),
+    $source_group ? ( UserIdGroupPairs => [ { GroupId => $source_group } ] )                                              : (),
+    $cidr         ? ( IpRanges         => [ { CidrIp  => $cidr, $description ? ( Description => $description ) : () } ] ) : (),
   };
 
   return $self->_request( $operation, { GroupId => $group_id, IpPermissions => [$permission] } );
@@ -508,6 +520,29 @@ sub describe_vpcs {
   my ( $self, $query ) = @_;
 
   return $self->_request( 'DescribeVpcs', {}, $query );
+}
+
+########################################################################
+# Returns the IPv4 ranges of the VPC
+########################################################################
+sub vpc_cidr_blocks {
+########################################################################
+  my ($self) = @_;
+
+  my $vpc_id = $self->get_vpc_id;
+
+  my $vpcs = $self->describe_vpcs('Vpcs');
+  $self->check_result( message => 'ERROR: could not describe VPC [%s]', $vpc_id );
+
+  my ($vpc) = grep { $_->{VpcId} eq $vpc_id } @{ $vpcs // [] };
+
+  my @blocks = map { $_->{CidrBlock} }
+    grep { ( ( $_->{CidrBlockState} // {} )->{State} // q{} ) eq 'associated' } @{ $vpc->{CidrBlockAssociationSet} // [] };
+
+  croak sprintf 'ERROR: VPC [%s] has no IPv4 ranges', $vpc_id
+    if !@blocks;
+
+  return @blocks;
 }
 
 ########################################################################

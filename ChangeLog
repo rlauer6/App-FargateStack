@@ -1,4 +1,27 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
+	[1.1.3-9]:
+	* README-BACKLOG.md: remove what is done
+
+	[code]:
+	* lib/App/EC2.pm.in
+	(vpc_cidr_blocks): new
+	(revoke_security_group_rules): new
+	(_security_group_ingress): +description
+	* lib/App/FargateStack.pm.in
+	(cmd_update_service): wrap a long line
+	* lib/App/FargateStack/Builder.pm.in
+	(build): build_allow_ports
+	* lib/App/FargateStack/Builder/SecurityGroup.pm.in
+	(allowed_ports): new
+	(build_allow_ports): new
+	(check_security_groups): check the ports
+	* lib/App/FargateStack/Pod.pm.in: allow_ports
+
+	[tests]:
+	* t/allow-ports.t: new
+	* t/ec2.t: description, rules by id
+	* t/autoscaling.t: build_allow_ports
+
 
 	[1.1.3-8]:
 	* README-BACKLOG.md: remove what is done

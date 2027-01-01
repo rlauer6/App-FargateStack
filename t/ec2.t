@@ -250,6 +250,12 @@ my $error;
     is_deeply $calls[-1], [ RevokeSecurityGroupIngress => { GroupId => 'sg-efs', IpPermissions => [
       { IpProtocol => 'tcp', FromPort => 2049, ToPort => 2049, UserIdGroupPairs => [ { GroupId => 'sg-test' } ] }
     ] } ], 'revoke mirrors authorization';
+    $ec2->authorize_security_group_ingress( group_id => 'sg-test', port => '443', cidr => '192.0.2.0/24', description => 'mine' );
+    is_deeply $calls[-1]->[1]->{IpPermissions}->[0]->{IpRanges}, [ { CidrIp => '192.0.2.0/24', Description => 'mine' } ], 'description';
+
+    $ec2->revoke_security_group_rules( 'sg-test', qw(sgr-1 sgr-2) );
+    is_deeply $calls[-1], [ RevokeSecurityGroupIngress => { GroupId => 'sg-test', SecurityGroupRuleIds => [qw(sgr-1 sgr-2)] } ], 'rules by id';
+
     $ec2->authorize_security_group_ingress( group_id => 'sg-test', port => '8000-8005', cidr => '192.0.2.0/24' );
     is $calls[-1]->[1]->{IpPermissions}->[0]->{ToPort}, 8005, 'port range retained';
 

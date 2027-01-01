@@ -884,7 +884,8 @@ sub cmd_update_service {
 
   print {*STDOUT} sprintf <<'END_OF_NOTE', $service_name;
 Containers are replaced only if the task definition or the security
-groups have changed. To replace them anyway, for example to use a new image with the same tag:
+groups have changed. To replace them anyway, for example to use a new
+image with the same tag:
 
  app-fargatestack redeploy %s
 

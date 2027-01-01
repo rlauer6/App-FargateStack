@@ -330,6 +330,7 @@ sub build {
 
   ## -- security group --
   $self->build_security_group;
+  $self->build_allow_ports;
   $self->benchmark('security-group');
   $self->section_break;
 

@@ -64,6 +64,7 @@ sub respond {
 
   sub check_name_conflicts { return 1; }
   sub check_security_groups { return 1; }
+  sub build_allow_ports { return; }
   sub task_security_groups { return ("sg-123"); }
   sub new {
     my ( $class, $autoscaling ) = @_;

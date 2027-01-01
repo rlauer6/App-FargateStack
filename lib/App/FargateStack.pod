@@ -1560,6 +1560,7 @@ before planning. Use the workflow appropriate to your change:
  Change service security_groups     plan, update-service
  Add bucket or queue                plan, apply (update-service if definition changes)
  Change scheduled rule              plan, apply
+ Change allow_ports                 plan, apply
  Force a new task revision          plan, register-task
  Point service at latest revision   update-service
  Stop/restart service               stop-service / start-service
@@ -1695,6 +1696,32 @@ Use security_groups.fargate.group_name to customize the generated
 name, or use a known group ID in an existing configuration. When
 using cached IDs, ensure the group belongs to the selected VPC.
 The ALB group is recorded under security_groups.alb.
+
+=head2 Ports for Other Programs in the VPC
+
+A task does not accept connections, except from the load balancer of its
+stack. Use C<allow_ports> to open TCP ports for everything else in the VPC,
+for example for a service that is called by other services:
+
+ tasks:
+   backend:
+     type: daemon
+     image: backend
+     allow_ports:
+       - http
+       - 8080
+
+Use C<http>, C<https> or a number. The ports are opened for all IPv4 ranges of
+the VPC, by C<apply>. They work at once, you do not have to update a service.
+If you remove a port from the list, C<apply> closes it. C<plan> shows both.
+
+B<All tasks of a stack share this security group, so a port is open for each
+of them.> That only matters if another task listens on the same port. If only
+some programs may connect, use L</Security Groups That Already Exist>
+instead.
+
+The rules have the description C<allow_ports of NAME>, with the name of your
+app. Rules with another description are never changed.
 
 =head2 Security Groups That Already Exist
 
@@ -2207,6 +2234,7 @@ and deployment sections of this manual.
        readonly:
        authorize_ingress:
        security_groups: []
+     allow_ports: []      # http, https or numbers, open for the VPC
      security_groups: []  # names or ids of groups that already exist
      schedule:
      event_bus_name:

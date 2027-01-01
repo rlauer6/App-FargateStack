@@ -15,6 +15,10 @@ use App::FargateStack::Builder::Utils qw(log_die dmp);
 
 use Role::Tiny;
 
+Readonly::Hash our %PORTS => ( http => 80, https => 443 );
+
+Readonly::Scalar our $MAX_PORT => 65_535;
+
 # ECS allows 5 for a task, and one of them is ours
 Readonly::Scalar our $MAX_SECURITY_GROUPS => 4;
 
@@ -89,13 +93,15 @@ sub build_security_group {
 
 ########################################################################
 # Stop before anything is created if a task has a security group that it
-# cannot use
+# cannot use, or a port that is not valid
 ########################################################################
 sub check_security_groups {
 ########################################################################
   my ($self) = @_;
 
   my ($tasks) = $self->common_args('tasks');
+
+  $self->allowed_ports;
 
   foreach my $task_name ( sort grep { exists $tasks->{$_}->{security_groups} } keys %{$tasks} ) {
     my ( undef, @ids ) = $self->task_security_groups($task_name);
@@ -155,6 +161,132 @@ sub _find_security_group {
     if !$group;
 
   return $group->{GroupId};
+}
+
+########################################################################
+# Returns the ports in allow_ports of all tasks, which share our group
+########################################################################
+sub allowed_ports {
+########################################################################
+  my ($self) = @_;
+
+  my ($tasks) = $self->common_args('tasks');
+
+  my %ports;
+
+  foreach my $task_name ( sort grep { defined $tasks->{$_}->{allow_ports} } keys %{$tasks} ) {
+    my $allow_ports = $tasks->{$task_name}->{allow_ports};
+
+    die sprintf "ERROR: allow_ports of task [%s] must be a list\n", $task_name
+      if ref $allow_ports ne 'ARRAY';
+
+    foreach my $name ( @{$allow_ports} ) {
+      my $port = $PORTS{ lc( $name // $EMPTY ) } // $name // $EMPTY;
+
+      die sprintf "ERROR: [%s] in allow_ports of task [%s] is not a port. Use http, https or a number from 1 to 65535.\n",
+        $port, $task_name
+        if ref $port || $port !~ /\A[1-9]\d{0,4}\z/xsm || $port > $MAX_PORT;
+
+      $ports{$port} = $TRUE;
+    }
+  }
+
+  return sort { $a <=> $b } keys %ports;
+}
+
+########################################################################
+# Opens the ports in our security group for the VPC, and closes those that
+# were removed from allow_ports. Our rules have a description, others are
+# never changed.
+########################################################################
+sub build_allow_ports {
+########################################################################
+  my ($self) = @_;
+
+  my ( $config, $dryrun, $security_groups ) = $self->common_args(qw(config dryrun security_groups));
+
+  my $group = $security_groups->{fargate};
+  my @ports = $self->allowed_ports;
+
+  # allowed_ports is what apply has opened
+  return
+    if !@ports && !$group->{allowed_ports};
+
+  my $ec2         = $self->fetch_ec2;
+  my $group_id    = $group->{group_id};
+  my $description = sprintf 'allow_ports of %s', $config->{app}->{name};
+
+  my $rules = [];
+
+  # there is no group yet during the first plan
+  if ($group_id) {
+    $rules = $ec2->describe_security_group_rules( group_id => $group_id, query => 'SecurityGroupRules' );
+    $ec2->check_result( message => 'ERROR: could not describe security group rules for: [%s]', $group_id );
+  }
+
+  my @ingress = grep { !$_->{IsEgress} && $_->{CidrIpv4} && ( $_->{IpProtocol} // $EMPTY ) eq 'tcp' } @{ $rules // [] };
+
+  my %wanted;
+
+  foreach my $cidr ( @ports ? $ec2->vpc_cidr_blocks : () ) {
+    foreach my $port (@ports) {
+      $wanted{"$port $cidr"} = { port => $port, cidr => $cidr };
+    }
+  }
+
+  my @remove = grep { ( $_->{Description} // $EMPTY ) eq $description && !$wanted{"$_->{FromPort} $_->{CidrIpv4}"} } @ingress;
+
+  foreach my $rule (@ingress) {
+    my $port = $rule->{FromPort};
+
+    next
+      if $port != $rule->{ToPort} || !delete $wanted{"$port $rule->{CidrIpv4}"};
+
+    $self->log_info( 'security-group: port [%s] is already open for [%s]...skipping', $port, $rule->{CidrIpv4} );
+    $self->inc_existing_resources( security_group_rules => ["$port $rule->{CidrIpv4}"] );
+  }
+
+  # Remember it first, in case opening one of them fails
+  if ( @ports && !$dryrun ) {
+    $group->{allowed_ports} = \@ports;
+  }
+
+  # Open ports before others are closed
+  foreach my $key ( sort { $wanted{$a}->{port} <=> $wanted{$b}->{port} || $a cmp $b } keys %wanted ) {
+    my ( $port, $cidr ) = @{ $wanted{$key} }{qw(port cidr)};
+
+    $self->log_warn( 'security-group: port [%s] will be opened for [%s]...%s', $port, $cidr, $dryrun );
+    $self->inc_required_resources( security_group_rules => [$key] );
+
+    next
+      if $dryrun;
+
+    $ec2->authorize_security_group_ingress(
+      group_id    => $group_id,
+      port        => $port,
+      cidr        => $cidr,
+      description => $description,
+    );
+    $ec2->check_result( message => 'ERROR: could not open port [%s] in security group [%s]', $port, $group_id );
+  }
+
+  foreach my $rule (@remove) {
+    $self->log_warn( 'security-group: port [%s] will be closed for [%s]...%s', @{$rule}{qw(FromPort CidrIpv4)}, $dryrun );
+  }
+
+  return
+    if $dryrun;
+
+  if (@remove) {
+    $ec2->revoke_security_group_rules( $group_id, map { $_->{SecurityGroupRuleId} } @remove );
+    $ec2->check_result( message => 'ERROR: could not close ports in security group [%s]', $group_id );
+  }
+
+  if ( !@ports ) {
+    delete $group->{allowed_ports};
+  }
+
+  return;
 }
 
 1;

@@ -14,34 +14,10 @@ Checked against 1.1.2 on January 1, 2027.
 
 # 1.1.3
 
-The fixes and the schedules in plain words are done. What is left, in this order:
+The fixes, the schedules in plain words and the security groups for a task are
+done. What is left, in this order:
 
-## 1. Security groups for a task
-
-`security_groups` in a task is done. What is left:
-
-* [ ] **`allow_ports`** in a task is a list of TCP ports to open in our group,
-      by name or number. The source is all of the IPv4 ranges of the VPC.
-  * If a port is removed from the list, its rule is removed. `plan` shows it.
-  * Tag the rules, so that we know which ones are ours.
-  * All tasks share our group, so the port is open for each of them. Say so in
-    the documentation.
-
-```yaml
-tasks:
-  backend:
-    allow_ports:
-      - http
-      - 8080
-```
-
-Not planned: IPv6, or rules for outbound traffic.
-
-Later: a small group for each task that has `allow_ports`, so that a port is
-only open for that task. A company would prefer that, but the group can only be
-deleted when no task uses it.
-
-## 2. Who can use the load balancer
+## 1. Who can use the load balancer
 
 The ports of a load balancer that we create are always open to `0.0.0.0/0`, even
 if it is internal. Two real cases that need something else: an application that
@@ -68,7 +44,7 @@ alb:
 Not planned: a list of addresses in the configuration file. The owner of the
 group can change it without a deployment.
 
-## 3. DNS that is managed somewhere else
+## 2. DNS that is managed somewhere else
 
 * [ ] **`route53: false`** for an HTTPS service.
   * `certificate.arn`, which exists, is then required. No certificate is
@@ -78,7 +54,7 @@ group can change it without a deployment.
   * `YAML` reads `false` as text, and the code expects `route53` to be a hash,
     so check for it first.
 
-## 4. Documentation
+## 3. Documentation
 
 * [ ] **Installation:** add `curl` and `ca-certificates` to the packages in
       `Pod.pm.in`. `cpanm` cannot download anything in a clean container
@@ -96,7 +72,7 @@ group can change it without a deployment.
       permissions for a secret, but someone who looked for it didn't find it.
       Mention it in the overview.
 
-## 5. Cleanup
+## 4. Cleanup
 
 * [ ] Remove the unused `cmd_` in `FargateStack.pm.in`.
 * [ ] Check for sensible autoscaling values in `create-stack` (marked `TBD` in
@@ -220,5 +196,8 @@ Not decided, for discussion:
   created and why
 * Keep the YAML file that you wrote unchanged, and save the state separately
 * Create individual resources without a stack
+* A small security group for each task that has `allow_ports`, so that a port is
+  only open for that task. Now all tasks share one. A company would prefer it,
+  but the group can only be deleted when no task uses it.
 * Build a configuration file with a form on the website
 * A service that builds images and deploys stacks when you push your code
