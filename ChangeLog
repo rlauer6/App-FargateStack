@@ -1,5 +1,12 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.3-3]:
+	* README-BACKLOG.md: remove what is done
+	* docker/Makefile
+	- push the version tag of the CLI image, and latest last
+	- do not set the region for deploy-image
+
+
 	[1.1.3-2]:
 	* README-BACKLOG.md: remove what is done
 	* cpanfile: Amazon::Credentials 2.1.0, +Config::Tiny

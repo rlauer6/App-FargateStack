@@ -109,7 +109,6 @@ http-test: .cache/http-test.id
 .cache/%.digest: .cache/%.id check-env | .cache
 	$(NO_ECHO)trap 'rm -f "$@.tmp"' EXIT; \
 	app-fargatestack --no-color --profile "$$AWS_PROFILE" \
-	  --region "$${AWS_REGION:-$${AWS_DEFAULT_REGION:-us-east-1}}" \
 	  deploy-image "$*:latest" > "$@.tmp" 2> >(tee "$@.log" >&2); \
 	test -s "$@.tmp"; \
 	mv "$@.tmp" "$@"
@@ -128,7 +127,6 @@ $(CLI_IMAGE): .cache/$(CLI_IMAGE).id
 # The CLI build consumes a distribution, not the repository. Stage only
 # the two input files, so source, credentials and other build artifacts
 # never enter the Docker build context. Docker deals with layer caching.
-.cache/$(CLI_IMAGE).digest: HUB_TAGS = latest $(shell cat ../VERSION)
 .cache/$(CLI_IMAGE).id: CONTEXT = .cache/cli
 .cache/$(CLI_IMAGE).id: DOCKERFILE = .cache/cli/Dockerfile
 .cache/$(PROJECT).id .cache/$(CLI_IMAGE).id: BUILD_ARGS = --build-arg CPAN_MIRROR="$(CPAN_MIRROR)"
@@ -140,7 +138,8 @@ $(CLI_IMAGE): .cache/$(CLI_IMAGE).id
 
 # The dev image also keeps the tag that it had before 1.1.2.
 .cache/$(PROJECT).digest: HUB_TAGS = $(PROJECT) latest
-.cache/$(CLI_IMAGE).digest: HUB_TAGS = latest
+# latest is pushed last, so it does not change if another tag fails.
+.cache/$(CLI_IMAGE).digest: HUB_TAGS = $(shell cat ../VERSION) latest
 .cache/$(PROJECT).digest: .cache/$(PROJECT).id FORCE | .cache
 .cache/$(CLI_IMAGE).digest: .cache/$(CLI_IMAGE).id FORCE | .cache
 .cache/$(PROJECT).digest .cache/$(CLI_IMAGE).digest:

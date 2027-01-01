@@ -14,16 +14,10 @@ Checked against 1.1.2 on January 1, 2027.
 
 # 1.1.3
 
-In this order. The first two are small, and could be released without the
-rest.
+In this order. The fixes are done, and the schedules could be released without
+the rest.
 
-## 1. Fixes
-
-* [ ] **`make -C docker public-cli` only pushes `latest`.** `HUB_TAGS` is set
-      twice for the CLI image in `docker/Makefile`, and the second one wins.
-      Remove it, so that the version is pushed too.
-
-## 2. Schedules in plain words
+## 1. Schedules in plain words
 
 Scheduled jobs are one of the best reasons to use App::FargateStack, but nobody
 remembers how to write `cron(0 2 * * ? *)`.
@@ -58,7 +52,7 @@ remembers how to write `cron(0 2 * * ? *)`.
 
 AWS's own `cron(...)` and `rate(...)` are still accepted.
 
-## 3. Security groups for a task
+## 2. Security groups for a task
 
 * [ ] **`security_groups`** is a list of groups that already exist, by name or
       id, such as `postgres-access`.
@@ -84,7 +78,7 @@ tasks:
 
 Not planned: IPv6, or rules for outbound traffic.
 
-## 4. Who can use the load balancer
+## 3. Who can use the load balancer
 
 The ports of a load balancer that we create are always open to `0.0.0.0/0`, even
 if it is internal. Two real cases that need something else: an application that
@@ -111,7 +105,7 @@ alb:
 Not planned: a list of addresses in the configuration file. The owner of the
 group can change it without a deployment.
 
-## 5. DNS that is managed somewhere else
+## 4. DNS that is managed somewhere else
 
 * [ ] **`route53: false`** for an HTTPS service.
   * `certificate.arn`, which exists, is then required. No certificate is
@@ -121,11 +115,8 @@ group can change it without a deployment.
   * `YAML` reads `false` as text, and the code expects `route53` to be a hash,
     so check for it first.
 
-## 6. Documentation
+## 5. Documentation
 
-* [ ] **Documentation for `App::FargateStack` on MetaCPAN.** Create
-      `lib/App/FargateStack.pod` from `Pod.pm` and add it to `buildspec.yml`,
-      with `lib/App` as the destination.
 * [ ] **Installation:** add `curl` and `ca-certificates` to the packages in
       `Pod.pm.in`. `cpanm` cannot download anything in a clean container
       without them. Say that both mirrors are needed and why, with the same
@@ -139,7 +130,7 @@ group can change it without a deployment.
       permissions for a secret, but someone who looked for it didn't find it.
       Mention it in the overview.
 
-## 7. Cleanup
+## 6. Cleanup
 
 * [ ] Remove the unused `cmd_` in `FargateStack.pm.in`.
 * [ ] Check for sensible autoscaling values in `create-stack` (marked `TBD` in
