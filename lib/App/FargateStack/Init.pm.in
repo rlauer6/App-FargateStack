@@ -5,6 +5,7 @@ use warnings;
 
 use App::FargateStack::Constants;
 use App::FargateStack::Builder::Utils qw(log_die dmp backend_ingress_ports is_ecr_image);
+use App::FargateStack::Ownership qw(external_dns route53_config);
 
 use Carp;
 use Data::Dumper;
@@ -554,7 +555,7 @@ sub select_route53_profile {
 
   my $config = $self->get_config // {};
 
-  my $config_profile = ( $config->{route53} // {} )->{profile};
+  my $config_profile = route53_config($config)->{profile};
 
   return ( $config_profile, 'config' )
     if $config_profile;
@@ -653,10 +654,18 @@ sub _init_route53 {
 
   $self->log_trace( sub { return Dumper( [ alb => $config->{alb}, $self->get_http ] ) } );
 
-  my ( $route53_config, $domain ) = @{$config}{qw(route53 domain)};
+  my $external_dns = external_dns($config);
 
-  if ( !$route53_config ) {
-    $route53_config = {};
+  # list-zones only reads
+  if ( $external_dns && $command ne 'list-zones' ) {
+    $self->set_route53_source('not used, route53 is false');
+    return;
+  }
+
+  my $domain         = $config->{domain};
+  my $route53_config = route53_config($config);
+
+  if ( !$external_dns ) {
     $config->{route53} = $route53_config;
   }
 
@@ -690,7 +699,7 @@ sub _init_route53 {
   );
 
   return
-    if !$self->get_http && $command =~ /apply|plan|list-zones|destroy/xsm;
+    if $external_dns || !$self->get_http && $command =~ /apply|plan|list-zones|destroy/xsm;
 
   my $alb_type     = $config->{alb}->{type} // ( $self->is_https ? 'public' : 'private' );
   my $provisioning = $command eq 'apply' || $command eq 'plan';

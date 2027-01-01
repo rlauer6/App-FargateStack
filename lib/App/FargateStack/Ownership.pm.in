@@ -7,7 +7,8 @@ use Carp;
 use Exporter qw(import);
 use List::Util qw(any);
 
-our @EXPORT_OK = qw(owner_tag has_owner_tag resource_boolean retain_resource certificate_arn arn_in_scope);
+our @EXPORT_OK = qw(owner_tag has_owner_tag resource_boolean retain_resource certificate_arn arn_in_scope external_dns
+  route53_config);
 
 ########################################################################
 sub owner_tag {
@@ -49,6 +50,32 @@ sub resource_boolean {
     if "$value" =~ /\A(?:0|false)\z/xsmi;
 
   croak sprintf 'ERROR: %s must be true or false', $field;
+}
+
+########################################################################
+# DNS is managed somewhere else if route53 is false. YAML.pm reads that as
+# text, so route53 may not be a hash.
+########################################################################
+sub external_dns {
+########################################################################
+  my ($config) = @_;
+
+  my $route53 = ( $config // {} )->{route53};
+
+  return 0
+    if !defined $route53 || ref $route53 || !length $route53;
+
+  return resource_boolean( $config, 'route53' ) ? 0 : 1;
+}
+
+########################################################################
+sub route53_config {
+########################################################################
+  my ($config) = @_;
+
+  my $route53 = ( $config // {} )->{route53};
+
+  return ref $route53 ? $route53 : {};
 }
 
 ########################################################################

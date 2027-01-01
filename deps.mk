@@ -96,6 +96,7 @@
     ./lib/App/FargateStack/Image.pm \
     ./lib/App/FargateStack/Init.pm \
     ./lib/App/FargateStack/Logs.pm \
+    ./lib/App/FargateStack/Ownership.pm \
     ./lib/App/FargateStack/Pod.pm \
     ./lib/App/FargateStack/Route53.pm \
     ./lib/App/FargateStack/Schedule.pm
@@ -115,7 +116,6 @@
 ./lib/App/FargateStack/Builder.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Constants.pm \
-    ./lib/App/FargateStack/Ownership.pm \
     ./lib/App/S3Api.pm
 
 # ./lib/App/FargateStack/Builder/Autoscaling.pm.in
@@ -205,6 +205,10 @@
     ./lib/App/FargateStack/Ownership.pm \
     ./lib/App/WafV2.pm
 
+# ./lib/App/FargateStack/Checker.pm.in
+./lib/App/FargateStack/Checker.pm: \
+    ./lib/App/FargateStack/Ownership.pm
+
 # ./lib/App/FargateStack/CloudTrail.pm.in
 ./lib/App/FargateStack/CloudTrail.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm
@@ -217,7 +221,8 @@
 # ./lib/App/FargateStack/Init.pm.in
 ./lib/App/FargateStack/Init.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
-    ./lib/App/FargateStack/Constants.pm
+    ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Ownership.pm
 
 # ./lib/App/FargateStack/Logs.pm.in
 ./lib/App/FargateStack/Logs.pm: \

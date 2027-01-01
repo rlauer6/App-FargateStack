@@ -1,5 +1,37 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.3-12]:
+	* README-BACKLOG.md: remove what is done
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	- use route53_config
+	* lib/App/FargateStack/Builder.pm.in
+	(build): check_external_certificate if route53 is false
+	(_teardown_inventory): no DNS alias if route53 is false
+	(_delete_alias_record): say that the record must be removed
+	* lib/App/FargateStack/Builder/Certificate.pm.in
+	(check_external_certificate): new
+	(_certificate_covers): new
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(create_alias): show the record if route53 is false
+	(_show_dns_record): new
+	* lib/App/FargateStack/Checker.pm.in
+	(check_fargate_env): do not check Route 53 if it is false
+	(dns_profile): likewise
+	* lib/App/FargateStack/Init.pm.in
+	(_init_route53): do not use Route 53 if it is false
+	(select_route53_profile): use route53_config
+	* lib/App/FargateStack/Ownership.pm.in
+	(external_dns): new
+	(route53_config): new
+	* lib/App/FargateStack/Pod.pm.in: DNS that is managed somewhere else
+
+	[tests]:
+	* t/external-dns.t: new
+	* t/checker.t: route53 is false
+
+
 	[1.1.3-11]:
 
 	[code]:

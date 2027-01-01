@@ -48,6 +48,7 @@ use Test::More;
   sub get_logger { return shift; }
   sub info { return; }
   sub get_dns { return shift->{dns}; }
+  sub get_config { return shift->{config} // {}; }
   sub get_https { return shift->{https}; }
   sub get_check_secrets { return shift->{check_secrets}; }
   sub get_account { return shift->{account}; }
@@ -236,6 +237,14 @@ subtest 'exit statuses and skipped checks' => sub {
   my %caps = map { $_->{'Service Type'} => $_->{Available} } @{ $tables[1] };
   is $caps{'HTTPS service'}, 'MAYBE', 'ACM not assessed';
   is $caps{'HTTP services'}, 'YES', 'explicitly skipped DNS is not a required check';
+
+  $app->{dns} = 1;
+  $app->{config} = { route53 => 'false' };
+  @tables = ();
+  is App::FargateStack::Checker::check_fargate_env($app), 0, 'DNS that is managed somewhere else';
+  ok !( grep { $_->{Check} eq 'Route 53' } @{ $tables[0] } ), 'Route 53 not checked';
+  %caps = map { $_->{'Service Type'} => $_->{Available} } @{ $tables[1] };
+  is $caps{'HTTP services'}, 'YES', 'and not required';
 
   $app->{logs_denied} = 1;
   is App::FargateStack::Checker::check_fargate_env($app), 2, 'failed read returns exit two';

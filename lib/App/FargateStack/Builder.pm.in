@@ -5,7 +5,8 @@ use warnings;
 
 use App::FargateStack::Constants;
 use App::S3Api;
-use App::FargateStack::Ownership qw(owner_tag has_owner_tag resource_boolean retain_resource certificate_arn arn_in_scope);
+use App::FargateStack::Ownership
+  qw(owner_tag has_owner_tag resource_boolean retain_resource certificate_arn arn_in_scope external_dns);
 use App::FargateStack::Builder::Utils qw(log_die confirm backend_ingress_ports);
 
 use CLI::Simple::Constants qw(:booleans);
@@ -146,7 +147,8 @@ sub _teardown_inventory {
 
     if ( $type =~ /\Ahttps?\z/xsm ) {
       $http = 1 if $included;
-      _teardown_record( 'DNS alias',       $config->{domain},                 $status, $why );
+      _teardown_record( 'DNS alias', $config->{domain}, $status, $why )
+        if !external_dns($config);
       _teardown_record( 'Target group',    $task->{target_group_arn},         $status, $why );
       _teardown_record( 'ACM certificate', certificate_arn( $config, $task ), $status, $why );
     }
@@ -281,8 +283,14 @@ sub build {
   $self->check_alb_access
     if $self->get_http;
 
-  $self->check_domain_conflict
-    if $self->get_http;
+  if ( $self->get_http ) {
+    if ( external_dns($config) ) {
+      $self->check_external_certificate;
+    }
+    else {
+      $self->check_domain_conflict;
+    }
+  }
 
   # -- log groups --
   $self->build_log_group;
@@ -1860,6 +1868,13 @@ sub _delete_alias_record {
 
   return  # belt & suspenders...we should never get here
     if !$domain;
+
+  # we did not create it, or route53 was changed to false after we did
+  if ( external_dns($config) ) {
+    _teardown_record( 'DNS record', $domain, 'Retained', 'route53 is false; remove it from your DNS' );
+    $self->log_warn( 'route53: route53 is false, remove the record for [%s] from your DNS', $domain );
+    return;
+  }
 
   my $confirmed = $confirm_all ? confirm_teardown( 'route53: delete alias record for: [%s]', $domain ) : $TRUE;
 

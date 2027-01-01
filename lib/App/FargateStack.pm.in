@@ -12,6 +12,7 @@ use strict;
 use warnings;
 
 use App::FargateStack::Builder::Utils qw(format_ecs_timestamp dmp confirm is_ecr_image);
+use App::FargateStack::Ownership qw(route53_config);
 use App::FargateStack::Constants;
 use App::FargateStack::Checker ();
 use App::FargateStack::Pod;
@@ -108,11 +109,11 @@ sub show_config {
   my $route53_source = $self->get_route53_source // q{-};
 
   # the profile in the configuration file is not used with these
-  my $route53_profile = $route53_source =~ /\AAWS_ROUTE53_/xsm ? undef : $config->{route53}->{profile};
+  my $route53_profile = $route53_source =~ /\AAWS_ROUTE53_/xsm ? undef : route53_config($config)->{profile};
 
   $self->log_info( '   route53 profile: [%s]', $route53_profile // q{-} );
   $self->log_info( '    route53 source: [%s]', $route53_source );
-  $self->log_info( '   route53 zone_id: [%s]', $config->{route53}->{zone_id} // q{-} );
+  $self->log_info( '   route53 zone_id: [%s]', route53_config($config)->{zone_id} // q{-} );
   $self->section_break;
 
   $self->log_info( '          app name: [%s]', $config->{app}->{name} );
@@ -197,7 +198,7 @@ sub cmd_state {
   my $data = [
     { Config        => $options->{config},
       Profile       => $config->{profile},
-      'DNS Profile' => ( $config->{route53} // {} )->{profile},
+      'DNS Profile' => route53_config($config)->{profile},
       Region        => $config->{region},
     }
   ];

@@ -9,7 +9,7 @@ use English qw(-no_match_vars);
 use List::Util qw(none any);
 
 use App::FargateStack::Constants;
-use App::FargateStack::Ownership qw(owner_tag certificate_arn resource_boolean retain_resource);
+use App::FargateStack::Ownership qw(owner_tag certificate_arn external_dns resource_boolean retain_resource);
 use App::FargateStack::Builder::Utils qw(log_die backend_port backend_ingress_ports);
 
 use Readonly;
@@ -1139,6 +1139,33 @@ sub _find_alb_dns_name {
 }
 
 ########################################################################
+# Someone else has to create the record if route53 is false
+########################################################################
+sub _show_dns_record {
+########################################################################
+  my ($self) = @_;
+
+  my ( $config, $dryrun ) = $self->common_args(qw(config dryrun));
+
+  my $domain  = $config->{domain};
+  my $alb_arn = $config->{alb}->{arn};
+
+  if ( !$alb_arn ) {
+    $self->log_warn( 'http-service: route53 is false. apply will show the record that your DNS needs for [%s]...%s',
+      $domain, $dryrun );
+    return;
+  }
+
+  my $elb = $self->fetch_elbv2;
+  my $alb = $elb->describe_load_balancer($alb_arn);
+  $elb->check_result( message => 'ERROR: could not describe load balancer [%s]', $alb_arn );
+
+  $self->log_warn( 'http-service: route53 is false. Your DNS needs this record: %s CNAME %s', $domain, $alb->{DNSName} );
+
+  return;
+}
+
+########################################################################
 sub create_alias {
 ########################################################################
   my ($self) = @_;
@@ -1147,10 +1174,13 @@ sub create_alias {
 
   my $domain = $config->{domain};
 
-  my $zone_id = $config->{route53}->{zone_id};
-
   return
     if !$domain;
+
+  return $self->_show_dns_record
+    if external_dns($config);
+
+  my $zone_id = $config->{route53}->{zone_id};
 
   my $route53 = $self->fetch_route53;
 

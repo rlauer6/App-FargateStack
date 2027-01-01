@@ -478,7 +478,8 @@ the configuration file if it was used.
 Many companies have a separate account for managing DNS. If the account
 that you are working in does not manage its own DNS, you need to select a
 profile or environment credentials that can use the Route 53 API in the
-account that does.
+account that does. If nobody gives you access to it, see
+["DNS That Is Managed Somewhere Else"](#dns-that-is-managed-somewhere-else).
 
 The first of these that is set selects the credentials that are used for
 Route 53:
@@ -1709,7 +1710,7 @@ for using the `app-fargatestack-docker` implementation
     the permissions required for the intended deployment.
 
 - A **Route53 Hosted Zone** if you are planning to deploy HTTP or HTTPS
-services.
+services, unless [your DNS is managed somewhere else](#dns-that-is-managed-somewhere-else).
 
 ### Step 1: Create a Configuration Stub
 
@@ -1956,7 +1957,7 @@ and deployment sections of this manual.
       alb:
         group_name:
         group_id:
-    route53:
+    route53: # or false, if your DNS is managed somewhere else
       profile:
       zone_id:
     alb:
@@ -2534,7 +2535,8 @@ container receives HTTP traffic.
     https    internet-facing  HTTPS 443            public
                               HTTP 80 redirect
 
-A service needs a domain and a hosted zone matching `alb.type`.
+A service needs a domain and a hosted zone matching `alb.type`, unless
+[your DNS is managed somewhere else](#dns-that-is-managed-somewhere-else).
 Private zones must be associated with the VPC from which clients resolve
 the name. New ACM public certificates require public DNS validation even
 for a private HTTPS service.
@@ -2602,6 +2604,35 @@ Allow time for DNS changes and health checks. If the public name
 resolves outside the VPC but not inside it, check for a private
 hosted zone that shadows the public domain. Also check private hosted
 zone associations when internal names fail to resolve.
+
+## DNS That Is Managed Somewhere Else
+
+If your DNS is not in Route 53, or you may not change it, create the record
+yourself:
+
+    domain: app.example.com
+    route53: false
+
+`plan` and `apply` show the record that your DNS needs, after the load
+balancer was created:
+
+    app.example.com CNAME demo-alb-1234567890.us-east-1.elb.amazonaws.com
+
+A domain without a subdomain, such as `example.com`, cannot be a CNAME. Some
+DNS providers have a record of type ALIAS or ANAME for that.
+
+For HTTPS, the certificate must already exist in ACM, in the region of the
+stack, and be issued. No certificate is requested. A certificate with the name
+of the domain is found. For any other, such as a wildcard certificate, set its
+ARN:
+
+    certificate:
+      arn: arn:aws:acm:us-east-1:123456789012:certificate/example
+
+Nothing in Route 53 is read or changed. So `plan` cannot tell you if the domain
+is already used for something else, and `destroy` reminds you to remove the
+record. If you change an existing stack to `route53: false`, the record that it
+created stays.
 
 ## Application Load Balancer
 

@@ -87,6 +87,79 @@ sub build_certificate {
 }
 
 ########################################################################
+# Nobody else validates a certificate that we request, so without Route 53
+# it has to exist. Stop before anything is created.
+########################################################################
+sub check_external_certificate {
+########################################################################
+  my ($self) = @_;
+
+  my $task_name = $self->has_https_service;
+
+  return $TRUE
+    if !$task_name;
+
+  my ( $config, $tasks ) = $self->common_args(qw(config tasks));
+
+  my $domain = $config->{domain};
+  my $region = $self->get_region;
+  my $acm    = $self->fetch_acm( domain => $domain );
+  my $arn    = certificate_arn( $config, $tasks->{$task_name} );
+
+  if ( !$arn ) {
+    my $found = $self->certificate_exists( acm => $acm, tasks => $tasks, task_name => $task_name, domain => $domain );
+    $arn = ( $found // {} )->{CertificateArn};
+  }
+
+  die sprintf "ERROR: no certificate for [%s] found in [%s]. It must exist if route53 is false.\n"
+    . "Set certificate.arn if it has another name, for example a wildcard certificate.\n", $domain, $region
+    if !$arn;
+
+  my $certificate = $acm->describe_certificate( $arn, 'Certificate' );
+
+  my $found = $acm->check_result(
+    message => 'ERROR: could not describe certificate [%s]',
+    params  => [$arn],
+    regexp  => qr/ResourceNotFoundException/xsm,
+  );
+
+  die sprintf "ERROR: certificate [%s] not found in [%s]\n", $arn, $region
+    if !$found || !$certificate;
+
+  my $status = $certificate->{Status} // 'unknown';
+
+  die sprintf "ERROR: certificate [%s] has status [%s]. It must be issued if route53 is false.\n", $arn, $status
+    if $status ne 'ISSUED';
+
+  my @names = @{ $certificate->{SubjectAlternativeNames} // [] };
+
+  if ( !@names ) {
+    @names = ( $certificate->{DomainName} // () );
+  }
+
+  die sprintf "ERROR: certificate [%s] is for [%s], not for [%s]\n", $arn, join( q{,}, @names ), $domain
+    if !grep { _certificate_covers( $_, $domain ) } @names;
+
+  return $TRUE;
+}
+
+########################################################################
+# *.example.com is for app.example.com, but not for example.com or
+# a.b.example.com
+########################################################################
+sub _certificate_covers {
+########################################################################
+  my ( $name, $domain ) = map { lc( $_ // q{} ) } @_;
+
+  return $TRUE
+    if $name eq $domain;
+
+  ( my $wildcard = $domain ) =~ s/\A[^.]+/*/xsm;
+
+  return $name eq $wildcard ? $TRUE : $FALSE;
+}
+
+########################################################################
 sub _wait_for_certificate {
 ########################################################################
   my ( $self, $acm, $arn, $domain ) = @_;

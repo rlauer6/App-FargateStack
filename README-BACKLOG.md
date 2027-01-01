@@ -14,20 +14,9 @@ Checked against 1.1.2 on January 1, 2027.
 
 # 1.1.3
 
-The fixes, the schedules in plain words and the security groups are done. What is
-left, in this order:
+All features are done. What is left, in this order:
 
-## 1. DNS that is managed somewhere else
-
-* [ ] **`route53: false`** for an HTTPS service.
-  * `certificate.arn`, which exists, is then required. No certificate is
-    requested or validated.
-  * No DNS records are created or changed.
-  * Show the name of the load balancer, so that someone can create the record.
-  * `YAML` reads `false` as text, and the code expects `route53` to be a hash,
-    so check for it first.
-
-## 2. Documentation
+## 1. Documentation
 
 * [ ] **Installation:** add `curl` and `ca-certificates` to the packages in
       `Pod.pm.in`. `cpanm` cannot download anything in a clean container
@@ -45,7 +34,7 @@ left, in this order:
       permissions for a secret, but someone who looked for it didn't find it.
       Mention it in the overview.
 
-## 3. Cleanup
+## 2. Cleanup
 
 * [ ] Remove the unused `cmd_` in `FargateStack.pm.in`.
 * [ ] Check for sensible autoscaling values in `create-stack` (marked `TBD` in

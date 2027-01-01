@@ -9,6 +9,8 @@ use Text::ASCIITable::EasyTable;
 use Readonly;
 use Sub::Util qw(subname);
 
+use App::FargateStack::Ownership qw(external_dns);
+
 Readonly::Scalar our $MAX_ERROR_LENGTH => 300;
 
 ########################################################################
@@ -31,13 +33,15 @@ sub check_fargate_env {
   push @rows, check( $self, \&check_events_permissions );
   push @rows, check( $self, \&check_passrole );
 
-  if ( $self->get_dns )           { push @rows, check_route53($self); }
+  my $dns = $self->get_dns && !external_dns( $self->get_config );
+
+  if ($dns)                       { push @rows, check_route53($self); }
   if ( $self->get_https )         { push @rows, check_acm($self); }
   if ( $self->get_check_secrets ) { push @rows, check_secrets_hint( $self, \%network ); }
 
   my $exit = render_table( $self, \@rows );
 
-  my ( $caps, undef, $reasons ) = summarize_capabilities( \@rows, $self->get_dns, \%network );
+  my ( $caps, undef, $reasons ) = summarize_capabilities( \@rows, $dns, \%network );
 
   render_capabilities( $caps, $self->get_account, $self->get_region, $reasons );
 
@@ -84,6 +88,9 @@ sub new_client {
 sub dns_profile {
 ########################################################################
   my ($self) = @_;
+
+  return 'not used'
+    if external_dns( $self->get_config );
 
   my %credentials = $self->route53_credentials;
 
