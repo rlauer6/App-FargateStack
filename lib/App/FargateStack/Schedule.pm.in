@@ -15,7 +15,7 @@ use Time::Local qw(timegm);
 
 use parent qw(Exporter);
 
-our @EXPORT_OK = qw(describe_schedule format_run next_runs parse_schedule);
+our @EXPORT_OK = qw(describe_schedule format_run next_runs parse_schedule schedule_help validate_schedule);
 
 our $VERSION = '@PACKAGE_VERSION@';
 
@@ -28,11 +28,61 @@ Readonly::Scalar our $DAY_NAME =>
 # February 29 is 8 years after the last one in 2104
 Readonly::Scalar our $MAX_YEARS => 9;
 
-Readonly::Scalar our $USAGE => 'use a phrase such as "weekdays at 07:00", a crontab line, or cron(...) or rate(...)';
+Readonly::Scalar our $NOT_A_SCHEDULE => 'it is not a phrase, a crontab line or an expression of AWS';
+
+# All of the help, in one place. The tests use each of these schedules.
+Readonly::Array our @EXAMPLES => (
+  [ 'every 15 minutes',      'minutes, hours or days' ],
+  [ 'daily at 02:00',        'or 2am, but not just 2' ],
+  [ 'weekdays at 07:00',     'or weekends' ],
+  [ 'mon,wed at 18:30',      'any days, or a range like mon-thu' ],
+  [ 'monthly on 1 at 06:00', 'a day of the month, or last' ],
+  [],
+  [ '0 7 * * 1-5',             'the first 5 fields of a crontab line' ],
+  [ 'cron(0 7 ? * MON-FRI *)', 'an expression of AWS' ],
+  [ 'rate(15 minutes)',        'the same' ],
+);
+
+########################################################################
+sub schedule_help {
+########################################################################
+  my $examples = join "\n", map { @{$_} ? sprintf '  %-25s%s', @{$_} : $EMPTY } @EXAMPLES;
+
+  return <<"END_OF_TEXT";
+How to write a schedule. All times are in UTC.
+
+$examples
+
+Use quotes if it has a * or parentheses. To see when it runs:
+
+  app-fargatestack schedule weekdays at 07:00
+END_OF_TEXT
+}
+
+########################################################################
+# Returns the expression that AWS gets, or dies with the reason and the help
+########################################################################
+sub validate_schedule {
+########################################################################
+  my ($schedule) = @_;
+
+  my ( $expression, $reason ) = parse_schedule($schedule);
+
+  if ( defined $expression ) {
+    require App::Events;
+    $expression = App::Events->validate_schedule($expression);
+  }
+
+  die sprintf "ERROR: invalid schedule [%s]\n%s\n\n%s", $schedule // $EMPTY, $reason // 'AWS does not accept it',
+    schedule_help()
+    if !$expression;
+
+  return $expression;
+}
 
 ########################################################################
 # Returns the expression, or undef and the reason. An expression of AWS is
-# returned as it is, App::Events validates it.
+# returned as it is, see validate_schedule.
 ########################################################################
 sub parse_schedule {
 ########################################################################
@@ -72,7 +122,7 @@ sub _parse_phrase {
 
   my ( $when, $at ) = $phrase =~ /\A(.+?)\sat\s(.+)\z/xsm;
 
-  return ( undef, $USAGE )
+  return ( undef, $NOT_A_SCHEDULE )
     if !defined $when;
 
   my ( $dom, $dow );
@@ -89,7 +139,7 @@ sub _parse_phrase {
   else {
     my @days = _parse_days($when);
 
-    return ( undef, $USAGE )
+    return ( undef, $NOT_A_SCHEDULE )
       if !@days;
 
     ( $dom, $dow ) = _format_days(@days);

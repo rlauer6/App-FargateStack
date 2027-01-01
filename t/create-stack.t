@@ -303,6 +303,22 @@ subtest 'inconsistent input' => sub {
 
 chdir $cwd or die $OS_ERROR;
 
+subtest 'schedule' => sub {
+  my ( $status, $output, $error ) = invoke( qw(create-stack choices scheduled:report), 'schedule:?', 'image:x' );
+  is $status, 0, 'success';
+  like $output, qr/\AHow\sto\swrite\sa\sschedule/xsm, 'shows the choices';
+  ok !-e 'choices.yml', 'does not create a stack';
+
+  ( $status, $output, $error ) = invoke( qw(--no-update create-stack words scheduled:report image:x), 'schedule:weekdays at 07:00' );
+  is $status, 0, 'plain words';
+  is Load($output)->{tasks}->{report}->{schedule}, 'weekdays at 07:00', 'kept';
+
+  ( $status, $output, $error ) = invoke( qw(create-stack wrong scheduled:report image:x), 'schedule:daily at 7' );
+  isnt $status, 0, 'not valid';
+  like $error, qr/not\sa\sclear\stime.*How\sto\swrite\sa\sschedule/xsm, 'reason and help';
+  ok !-e 'wrong.yml', 'not written';
+};
+
 done_testing;
 
 1;

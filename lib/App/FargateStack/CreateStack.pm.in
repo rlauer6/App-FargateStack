@@ -4,6 +4,7 @@ use strict;
 use warnings;
 
 use App::FargateStack::Constants;
+use App::FargateStack::Schedule qw(schedule_help validate_schedule);
 use Carp;
 use CLI::Simple::Constants qw(:booleans :chars);
 use English qw(-no_match_vars);
@@ -78,6 +79,13 @@ sub cmd_create_stack {
       croak sprintf 'ERROR: duplicate option [%s] for task [%s]', $key, $name
         if exists $options{$key};
 
+      # show the choices, and do not create anything
+      if ( $key eq 'schedule' && $value eq q{?} ) {
+        print {*STDOUT} schedule_help();
+
+        return $SUCCESS;
+      }
+
       $options{$key} = $value;
     }
 
@@ -95,6 +103,8 @@ sub cmd_create_stack {
 
       croak 'ERROR: schedule requires a value'
         if !length $options{schedule};
+
+      validate_schedule( $options{schedule} );
 
       $task->{schedule} = $options{schedule};
     }

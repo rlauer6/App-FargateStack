@@ -14,21 +14,9 @@ Checked against 1.1.2 on January 1, 2027.
 
 # 1.1.3
 
-In this order. The fixes are done, and the schedules could be released without
-the rest.
+The fixes and the schedules in plain words are done. What is left, in this order:
 
-## 1. Schedules in plain words
-
-Phrases, lines from a crontab and the `schedule` command are done. What is
-left:
-
-* [ ] **`schedule:?` in `create-stack`** lists the phrases and stops. This is
-      the first use of `key:?`, which means "show me my choices".
-* [ ] **One help text** for the error, the `schedule` command without an
-      argument, `schedule:?` and `help schedule`. It fits on a screen and says that times are in UTC. A
-      test runs each of its examples.
-
-## 2. Security groups for a task
+## 1. Security groups for a task
 
 * [ ] **`security_groups`** is a list of groups that already exist, by name or
       id, such as `postgres-access`.
@@ -54,7 +42,7 @@ tasks:
 
 Not planned: IPv6, or rules for outbound traffic.
 
-## 3. Who can use the load balancer
+## 2. Who can use the load balancer
 
 The ports of a load balancer that we create are always open to `0.0.0.0/0`, even
 if it is internal. Two real cases that need something else: an application that
@@ -81,7 +69,7 @@ alb:
 Not planned: a list of addresses in the configuration file. The owner of the
 group can change it without a deployment.
 
-## 4. DNS that is managed somewhere else
+## 3. DNS that is managed somewhere else
 
 * [ ] **`route53: false`** for an HTTPS service.
   * `certificate.arn`, which exists, is then required. No certificate is
@@ -91,12 +79,15 @@ group can change it without a deployment.
   * `YAML` reads `false` as text, and the code expects `route53` to be a hash,
     so check for it first.
 
-## 5. Documentation
+## 4. Documentation
 
 * [ ] **Installation:** add `curl` and `ca-certificates` to the packages in
       `Pod.pm.in`. `cpanm` cannot download anything in a clean container
       without them. Say that both mirrors are needed and why, with the same
       words as Amazon::Lambda::Runtime::Builder.
+* [ ] **`help` shows a different page each time** if more than one title
+      matches, such as `help service` or `help task`. Prefer an exact match,
+      and list the titles otherwise.
 * [ ] **Help topics** in `Constants.pm.in`: `limitations` is empty, `tbd` has
       no list, and `cli option defaults` describes option saving, which was
       removed in 1.1.2.
@@ -106,7 +97,7 @@ group can change it without a deployment.
       permissions for a secret, but someone who looked for it didn't find it.
       Mention it in the overview.
 
-## 6. Cleanup
+## 5. Cleanup
 
 * [ ] Remove the unused `cmd_` in `FargateStack.pm.in`.
 * [ ] Check for sensible autoscaling values in `create-stack` (marked `TBD` in
@@ -210,7 +201,8 @@ The design is still open.
 * [ ] **`create-stack --interactive`** asks for the undecided values.
       Answering `?` lists the choices.
 * [ ] **`key:?` for the other keys** in `create-stack`, such as `vpc:?` or
-      `efs:?`. It lists the choices and stops, or asks with `--interactive`.
+      `efs:?`, as for `schedule:?`. It lists the choices and stops, or asks
+      with `--interactive`.
 
 # Later
 

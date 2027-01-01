@@ -211,7 +211,8 @@
 
 # ./lib/App/FargateStack/CreateStack.pm.in
 ./lib/App/FargateStack/CreateStack.pm: \
-    ./lib/App/FargateStack/Constants.pm
+    ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Schedule.pm
 
 # ./lib/App/FargateStack/Init.pm.in
 ./lib/App/FargateStack/Init.pm: \

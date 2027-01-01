@@ -6,7 +6,9 @@ use strict;
 use warnings;
 
 use App::Events;
-use App::FargateStack::Schedule qw(parse_schedule);
+use App::FargateStack::Pod;
+use App::FargateStack::Schedule qw(parse_schedule schedule_help validate_schedule);
+use English qw(-no_match_vars);
 use Test::More;
 use YAML qw(Dump Load);
 
@@ -83,11 +85,11 @@ foreach my $test ( [ phrases => \%phrases ], [ crontab => \%crontab ], [ aws => 
 }
 
 my %invalid = (
-  q{}                           => qr/use\sa\sphrase/xsm,
-  'nonsense'                    => qr/use\sa\sphrase/xsm,
-  '7am'                         => qr/use\sa\sphrase/xsm,
-  'weekly at 7am'               => qr/use\sa\sphrase/xsm,
-  'mon,foo at 7am'              => qr/use\sa\sphrase/xsm,
+  q{}                           => qr/not\sa\sphrase/xsm,
+  'nonsense'                    => qr/not\sa\sphrase/xsm,
+  '7am'                         => qr/not\sa\sphrase/xsm,
+  'weekly at 7am'               => qr/not\sa\sphrase/xsm,
+  'mon,foo at 7am'              => qr/not\sa\sphrase/xsm,
   'daily at 7'                  => qr/\[7\]\sis\snot\sa\sclear\stime/xsm,
   'daily at 24:00'              => qr/not\sa\sclear\stime/xsm,
   'daily at 07:60'              => qr/not\sa\sclear\stime/xsm,
@@ -118,6 +120,38 @@ subtest 'not valid' => sub {
 
   my ( $expression, $reason ) = parse_schedule(undef);
   is $expression, undef, 'undef';
+};
+
+subtest 'help' => sub {
+  my $help = schedule_help();
+
+  my @examples = grep { @{$_} } @App::FargateStack::Schedule::EXAMPLES;
+  ok @examples > 5, 'has examples';
+
+  open my $fh, '<', $INC{'App/FargateStack/Pod.pm'} or die "could not read the documentation: $OS_ERROR\n";
+  my $pod = do { local $RS = undef; <$fh> };
+  close $fh or die "could not read the documentation: $OS_ERROR\n";
+
+  foreach my $example (@examples) {
+    my ( $schedule, $note ) = @{$example};
+
+    ok eval { validate_schedule($schedule) }, "[$schedule] works"
+      or diag $EVAL_ERROR;
+    like $help, qr/^\s\s\Q$schedule\E\s+\Q$note\E$/xsm, 'and is in the help';
+
+    next
+      if $schedule !~ /\sat\s|\Aevery/xsm;
+
+    like $pod, qr/^\s\s\Q$schedule\E\s+\Q$note\E$/xsm, 'and in the documentation';
+  }
+
+  ok( ( split /\n/xsm, $help ) <= 24, 'fits on a screen' );
+  is scalar( grep { length > 79 } split /\n/xsm, $help ), 0, 'and in its width';
+  like $help, qr/All\stimes\sare\sin\sUTC/xsm, 'UTC';
+
+  ok !eval { validate_schedule('daily at 7') }, 'not valid';
+  like $EVAL_ERROR, qr/\AERROR:\sinvalid\sschedule\s\[daily\sat\s7\]\n\[7\]\sis\snot\sa\sclear\stime.*\n\n\Q$help\E\z/xsm,
+    'reason and help';
 };
 
 done_testing;

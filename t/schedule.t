@@ -54,7 +54,6 @@ subtest 'invalid expressions' => sub {
   sub common_args       { my ($self) = @_; return ( {}, 1, {}, $self->{tasks} ); }
   sub get_logger        { return $_[0]; }
   sub fetch_events      { return $_[0]; }
-  sub validate_schedule { my ( $self, @args ) = @_; return $events->validate_schedule(@args); }
   sub rule_exists       { my ( $self, $name, $schedule ) = @_; $self->{rule} = $schedule; return 0; }
   sub AUTOLOAD          { return; }
   sub DESTROY           { return; }
@@ -78,11 +77,11 @@ subtest 'configuration during plan' => sub {
 
   my $builder = Local::Builder->new('at(2099-01-01T00:00:00)');
   ok !eval { App::FargateStack::Builder::Events::build_events($builder); 1; }, 'one-time schedule rejected';
-  like $EVAL_ERROR, qr/invalid\sschedule\sexpression/xsm, 'diagnostic';
+  like $EVAL_ERROR, qr/invalid\sschedule\s\[at/xsm, 'diagnostic';
 
   $builder = Local::Builder->new('daily at 7');
   ok !eval { App::FargateStack::Builder::Events::build_events($builder); 1; }, 'time that is not clear rejected';
-  like $EVAL_ERROR, qr/daily\sat\s7\n\[7\]\sis\snot\sa\sclear\stime/xsm, 'with the reason';
+  like $EVAL_ERROR, qr/daily\sat\s7\]\n\[7\]\sis\snot\sa\sclear\stime/xsm, 'with the reason';
 };
 
 {

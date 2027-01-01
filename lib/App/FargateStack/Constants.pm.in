@@ -355,12 +355,6 @@ Readonly::Hash our %DEFAULT_NAMES => (
 );
 
 ########################################################################
-# EventBridge defaults & constants
-########################################################################
-Readonly::Scalar our $EVENT_SCHEDULER_TYPE_URL =>
-  'https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-scheduled-rule-pattern.html';
-
-########################################################################
 # Help subjects
 ########################################################################
 Readonly::Hash our %HELP_SUBJECTS => (
@@ -394,6 +388,11 @@ END_OF_TEXT
   'scheduled jobs' => [
     'SCHEDULED JOBS' => <<'END_OF_TEXT'
 A description of using the framework to create scheduled and one-shot workloads.
+END_OF_TEXT
+  ],
+  'schedule' => [
+    'SCHEDULED TASKS' => <<'END_OF_TEXT'
+How to write a schedule, on one page.
 END_OF_TEXT
   ],
   'task size' => [
@@ -526,7 +525,6 @@ our @EXPORT = (
   ######################################################################
   qw(
     $DEFAULT_RULE_ID
-    $EVENT_SCHEDULER_TYPE_URL
   ),
   ######################################################################
   # Miscellaneous

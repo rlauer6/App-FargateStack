@@ -339,7 +339,7 @@ object-oriented use. As such, this section is intentionally omitted.
     remove-service           service-name                             remove ECS service
     reset-history                                                     forget the current stack
     run-task                 [task-name]                              launch one-shot task
-    schedule                 SCHEDULE                                 show when a schedule runs
+    schedule                 [SCHEDULE]                               show when a schedule runs
     show                     cloudtrail-events task start [end]       inspect scheduled launches
     start-service            [service-name] [count]                   start service
     state                    [config-file]                            show/select current stack
@@ -996,7 +996,7 @@ Each clause begins with a workload type and name, followed by
 key:value arguments:
 
     task:NAME       image:IMAGE
-    scheduled:NAME  image:IMAGE schedule:EXPRESSION
+    scheduled:NAME  image:IMAGE schedule:SCHEDULE
     daemon:NAME     image:IMAGE
     http:NAME       image:IMAGE domain:FQDN
     https:NAME      image:IMAGE domain:FQDN
@@ -1099,8 +1099,8 @@ Returns zero on success and nonzero on an error.
 
 #### NOTES
 
-Always quote schedule expressions in the shell. The generator is
-a convenience, not a substitute for planning, validating resources
+Always quote a schedule in the shell. Use `'schedule:?'` to see how to
+write one. Nothing is created. The generator is a convenience, not a substitute for planning, validating resources
 or reviewing the YAML.
 
 ### deploy-image
@@ -1372,7 +1372,7 @@ other registries, such as Docker Hub, are not checked.
 
 ### schedule
 
-    schedule SCHEDULE
+    schedule [SCHEDULE]
 
 Shows the expression that is used for a schedule, and the next three times
 that it runs. You do not need a stack or an AWS account, so you can use it to
@@ -1391,7 +1391,8 @@ The second column is the time zone of your computer, if that is not UTC. Set
     TZ=America/New_York app-fargatestack schedule weekdays at 07:00
 
 Use quotes if the schedule has `*` or parentheses. Use `--output json` in a
-script. See ["Scheduling a Task"](#scheduling-a-task) for the schedules that you can use.
+script. Without an argument you will see how to write a schedule, as with
+`help schedule`. See also ["Scheduling a Task"](#scheduling-a-task).
 
 ### state
 
@@ -2466,7 +2467,7 @@ To schedule a task, add a `schedule:` key to your task definition:
 You can write a schedule in plain words:
 
     every 15 minutes         minutes, hours or days
-    daily at 02:00
+    daily at 02:00           or 2am, but not just 2
     weekdays at 07:00        or weekends
     mon,wed at 18:30         any days, or a range like mon-thu
     monthly on 1 at 06:00    a day of the month, or last

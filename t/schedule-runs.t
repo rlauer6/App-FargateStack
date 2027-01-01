@@ -7,8 +7,9 @@ use warnings;
 
 use App::Events;
 use App::FargateStack;
-use App::FargateStack::Schedule qw(describe_schedule format_run next_runs);
+use App::FargateStack::Schedule qw(describe_schedule format_run next_runs schedule_help);
 use English qw(-no_match_vars);
+use File::Temp qw(tempdir);
 use JSON;
 use POSIX qw(strftime tzset);
 use Test::More;
@@ -150,14 +151,30 @@ subtest 'command' => sub {
   is scalar @{ $data->{next_runs} }, 3,                         'JSON runs';
   like $data->{next_runs}->[0], qr/\A\d{4}-\d\d-\d\dT07:00:00Z\z/xsm, 'ISO 8601';
 
-  ( $status, $output, $error ) = run_schedule('text');
-  like $error, qr/usage:\sapp-fargatestack\sschedule/xsm, 'usage';
+  foreach my $args ( [], [q{?}] ) {
+    ( $status, $output ) = run_schedule( 'text', @{$args} );
+    is $status, 0,               'success';
+    is $output, schedule_help(), 'help';
+  }
 
   ( $status, $output, $error ) = run_schedule( 'text', qw(daily at 7) );
   like $error, qr/invalid\sschedule\s\[daily\sat\s7\]\n\[7\]\sis\snot\sa\sclear\stime/xsm, 'the reason';
 
   ( $status, $output, $error ) = run_schedule( 'text', 'cron(99 7 * * ? *)' );
-  like $error, qr/not\svalid\sfor\sAWS/xsm, 'not valid for AWS';
+  like $error, qr/AWS\sdoes\snot\saccept\sit/xsm, 'not valid for AWS';
+};
+
+subtest 'help schedule' => sub {
+  my @inc = map { ( '-I', $_ ) } grep { !ref } @INC;
+
+  local $ENV{HOME} = tempdir( CLEANUP => 1 );
+
+  open my $fh, '-|', $EXECUTABLE_NAME, @inc, '-MApp::FargateStack', '-e', 'exit App::FargateStack->main', qw(-- help schedule)
+    or die "could not run help: $OS_ERROR\n";
+  my $output = do { local $RS = undef; <$fh> };
+
+  ok close $fh, 'success';
+  is $output, schedule_help(), 'one page';
 };
 
 done_testing;

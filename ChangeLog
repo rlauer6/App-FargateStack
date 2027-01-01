@@ -1,5 +1,30 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.3-6]:
+	* README-BACKLOG.md: remove what is done, +help
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	(help): help schedule
+	(cmd_schedule): show the help without an argument
+	* lib/App/FargateStack/Schedule.pm.in
+	(schedule_help): new
+	(validate_schedule): new
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(build_events): use validate_schedule
+	* lib/App/FargateStack/CreateStack.pm.in
+	(cmd_create_stack): schedule:?, check the schedule
+	* lib/App/FargateStack/Constants.pm.in
+	- help subject schedule, -EVENT_SCHEDULER_TYPE_URL
+	* lib/App/FargateStack/Pod.pm.in: schedule:?, help schedule
+
+	[tests]:
+	* t/schedule-phrases.t: help
+	* t/schedule-runs.t: likewise
+	* t/schedule.t: likewise
+	* t/create-stack.t: schedule
+
+
 	[1.1.3-5]:
 	* README-BACKLOG.md: remove what is done
 	* docker/README.md: generated

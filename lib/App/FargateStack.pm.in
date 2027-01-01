@@ -15,7 +15,7 @@ use App::FargateStack::Builder::Utils qw(format_ecs_timestamp dmp confirm is_ecr
 use App::FargateStack::Constants;
 use App::FargateStack::Checker ();
 use App::FargateStack::Pod;
-use App::FargateStack::Schedule qw(describe_schedule format_run next_runs parse_schedule);
+use App::FargateStack::Schedule qw(describe_schedule format_run next_runs schedule_help validate_schedule);
 use Carp;
 use CLI::Simple;
 use CLI::Simple::Utils qw(choose slurp slurp_json);
@@ -1576,6 +1576,12 @@ sub help {
   my $subject = lc join $SPACE, @ARGV;
   $subject =~ s/\s+$//xsm;
 
+  if ( $subject eq 'schedule' ) {
+    print {*STDOUT} schedule_help();
+
+    exit $SUCCESS;
+  }
+
   my %pod_sections = parse_pod_sections();
   my $section;
 
@@ -1672,18 +1678,13 @@ sub cmd_schedule {
 
   my $schedule = join $SPACE, $self->get_args;
 
-  die sprintf "usage: %s schedule SCHEDULE\n\nFor example: %s schedule weekdays at 07:00\n", ( $ENV{SCRIPT_NAME} ) x 2
-    if !length $schedule;
+  if ( !length $schedule || $schedule eq q{?} ) {
+    print {*STDOUT} schedule_help();
 
-  my ( $expression, $reason ) = parse_schedule($schedule);
-
-  if ( defined $expression ) {
-    require App::Events;
-    $expression = App::Events->validate_schedule($expression);
+    return $SUCCESS;
   }
 
-  die sprintf "ERROR: invalid schedule [%s]\n%s\n", $schedule, $reason // 'it is not valid for AWS'
-    if !$expression;
+  my $expression = validate_schedule($schedule);
 
   my @runs = next_runs($expression);
 
