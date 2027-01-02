@@ -1,9 +1,10 @@
 # Smoke Tests
 
-Live integration tests for `App::FargateStack` (1.1.1 or later). The tests
+Live integration tests for `App::FargateStack` (1.1.3 or later). The tests
 provision real AWS resources, exercise the deployment, repeat `apply` to
 check that existing resources can be reused, and optionally destroy the
-stack.
+stack. After the second `apply`, `plan` must show that nothing would be
+changed.
 
 ## Prerequisites
 
@@ -34,7 +35,7 @@ modify resources and may incur AWS charges.
 
 Each configuration contains one task. `smoke-test` reads the task type,
 schedule and domain from the YAML file to select the appropriate workflow.
-The scheduled configuration runs once per minute.
+The scheduled configuration runs `every minute`.
 
 `smoke-test` does not change these files. It copies the configuration to
 `*-run.yml` (ignored by git) and runs the copy.
@@ -72,6 +73,31 @@ for name in test scheduled daemon http https; do
     ./smoke-test "lps-smoke-$name.yml" --destroy || break
 done
 ```
+
+## Testing an Upgrade
+
+Someone who upgrades expects that the new version does not change a stack.
+To test that, create it with the Docker image of an older version:
+
+```bash
+./smoke-test lps-smoke-daemon.yml --from rlauer/app-fargatestack:latest --destroy
+```
+
+1. The older version runs `plan` and `apply`.
+2. `plan` of the installed version must show no changes.
+3. The rest of the test continues with the installed version.
+
+The script prints both versions and stops if they are the same. Once a new
+version is published, `latest` is that version. Use the tag of an older one
+then. If you build images yourself, run `docker pull` first, because your own
+image may have the same name.
+
+This needs Docker, and `app-fargatestack-docker` and `amazon-credentials` in
+`PATH`. The container cannot read your profiles, so it gets the credentials of
+the profiles in the configuration, only for the first step.
+
+`lps-smoke-scheduled.yml` cannot be used with a version before 1.1.3, which
+does not know `every minute`. Copy it and use `rate(1 minute)` instead.
 
 ## Test Options
 

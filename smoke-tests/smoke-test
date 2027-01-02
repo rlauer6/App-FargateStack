@@ -4,7 +4,7 @@
 set -eo pipefail
 
 usage() {
-    echo "usage: smoke-test filename [--destroy]" >&2
+    echo "usage: smoke-test filename [--destroy] [--from IMAGE]" >&2
     exit 1
 }
 
@@ -13,10 +13,21 @@ fail() {
     exit 1
 }
 
-[[ $# -ge 1 && $# -le 2 ]] || usage
+[[ $# -ge 1 && "$1" != -* ]] || usage
 smoke_test=$1
-destroy=${2:-}
-[[ -z "$destroy" || "$destroy" == --destroy ]] || usage
+shift
+
+destroy=
+from=
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --destroy) destroy=$1 ;;
+        --from) from=${2:-}; [[ -n "$from" && "$from" != -* ]] || usage; shift ;;
+        *) usage ;;
+    esac
+    shift
+done
+
 [[ -f "$smoke_test" ]] || fail "$smoke_test not found"
 
 # App::FargateStack updates its configuration, so run a copy (*-run.yml) and
@@ -31,6 +42,9 @@ if [[ "$smoke_test" != *-run.yml ]]; then
     made_copy=1
 fi
 
+[[ -z "$from" || -n "$made_copy" ]] ||
+    fail "--from creates a new stack, so use the original file and not $smoke_test"
+
 # Read the same YAML format as App::FargateStack (one task per smoke test).
 metadata=$(perl -MYAML=LoadFile -e '
   my $config = LoadFile($ARGV[0]);
@@ -41,13 +55,18 @@ metadata=$(perl -MYAML=LoadFile -e '
   my $type = $task->{type} // q{};
   $type = "scheduled" if $type eq "task" && $task->{schedule};
   my $expected = ($task->{command} // q{}) eq "/bin/false" ? 1 : 0;
-  print join("\n", $name, $type, $config->{domain} // q{}, $expected), "\n";
+  my $route53 = ref $config->{route53} ? $config->{route53}->{profile} : undef;
+  print join("\n", $name, $type, $config->{domain} // q{}, $expected,
+    map { $_ // q{} } $config->{profile}, $config->{region}, $route53), "\n";
 ' "$smoke_test")
 mapfile -t fields <<< "$metadata"
 task=${fields[0]}
 type=${fields[1]}
 domain=${fields[2]}
 expected_exit=${EXPECTED_EXIT:-${fields[3]}}
+profile=${fields[4]}
+region=${fields[5]}
+route53_profile=${fields[6]}
 
 case "$type" in
     task|scheduled|daemon) ;;
@@ -61,18 +80,82 @@ expected_exit=$((10#$expected_exit))
 log=${smoke_test%.yml}.log
 : > "$log"
 
+# the installed version, except for the first part of --from
+afs=(app-fargatestack)
+
 # Keep failures visible and preserve the CLI exit status through tee.
 run() {
     echo ">>> $*" | tee -a "$log" || return 125
     local -a result
     # answer the prompt here, because --force also turns off safety checks
-    if app-fargatestack --no-color -c "$smoke_test" "$@" 2>&1 <<< y | tee -a "$log"; then
+    if "${afs[@]}" --no-color -c "$smoke_test" "$@" 2>&1 <<< y | tee -a "$log"; then
         return 0
     else
         result=("${PIPESTATUS[@]}")
         (( result[1] == 0 )) || return 125
         return "${result[0]}"
     fi
+}
+
+# Everything that would be changed ends in (dryrun), and is counted at the end
+check_no_changes() {
+    local output changes
+    output=$(run plan) || fail 'plan failed'
+    printf '%s\n' "$output"
+    changes=$(grep -E '[(]dryrun[)][[:space:]]*$' <<< "$output" || true)
+    [[ -z "$changes" ]] || fail "plan should not show any changes:"$'\n'"$changes"
+    grep -qE 'builder: 0 resources will be created or updated' <<< "$output" ||
+        fail 'plan should show that 0 resources will be created or updated'
+    echo 'Verified: no changes' | tee -a "$log"
+}
+
+apply_again() {
+    run apply
+    check_no_changes
+}
+
+afs_version() {
+    "$@" version | sed -n 's/^App::FargateStack \([0-9][0-9.]*\).*/\1/p'
+}
+
+# Nothing was created, so the copy is not needed and must not block the next run
+not_started() {
+    rm -f "$smoke_test"
+    fail "$@"
+}
+
+# Create the stack with an older image. The container has no profiles, so
+# give it temporary credentials. They are only set in the subshell.
+apply_from() {
+    local old new
+    local -a old_afs=(env "AFS_IMAGE=$from" app-fargatestack-docker)
+
+    command -v app-fargatestack-docker > /dev/null || not_started 'app-fargatestack-docker is required for --from'
+
+    old=$(afs_version "${old_afs[@]}") || not_started "could not run $from"
+    new=$(afs_version "${afs[@]}") || not_started 'could not run app-fargatestack'
+    [[ -n "$old" && -n "$new" ]] || not_started 'could not get the versions'
+    [[ "$old" != "$new" ]] || not_started "$from is version $old, the same as the installed one"
+    echo "Upgrade from $old to $new" | tee -a "$log"
+
+    (
+        afs=("${old_afs[@]}")
+        if [[ -n "$profile" ]]; then
+            credentials=$(amazon-credentials --profile "$profile") || not_started "no credentials for $profile"
+            eval "$credentials"
+        fi
+        if [[ -n "$route53_profile" ]]; then
+            credentials=$(amazon-credentials --profile "$route53_profile" --prefix AWS_ROUTE53_) ||
+                not_started "no credentials for $route53_profile"
+            eval "$credentials"
+        fi
+        [[ -z "$region" ]] || export AWS_REGION=$region
+
+        run plan
+        run apply
+    )
+
+    check_no_changes
 }
 
 # Allow slow AWS operations without imposing fixed sleeps on every test.
@@ -171,6 +254,10 @@ check_web() {
     fi
 }
 
+if [[ -n "$from" ]]; then
+    apply_from
+fi
+
 run plan
 run apply
 
@@ -183,7 +270,7 @@ case "$type" in
         [[ "$output" == *"status: [STOPPED], exit code:[$expected_exit]"* ]] ||
             fail "did not observe container exit code $expected_exit"
         echo "Verified task exit status: $status" | tee -a "$log"
-        run apply
+        apply_again
         ;;
     scheduled)
         run disable-scheduled-task "$task"
@@ -191,7 +278,7 @@ case "$type" in
         run enable-scheduled-task "$task"
         wait_scheduled "$before"
         run --no-log-wait logs "$task" 5m
-        run apply
+        apply_again
         run disable-scheduled-task "$task"
         run list-tasks STOPPED
         ;;
@@ -200,7 +287,7 @@ case "$type" in
         run start-service "$task" 1
         wait_service 1
         run --no-log-wait logs "$task" 5m
-        run apply
+        apply_again
         run stop-service "$task"
         wait_service 0
         run start-service "$task" 2
@@ -218,7 +305,7 @@ case "$type" in
         run start-service "$task" 1
         wait_service 1
         check_web
-        run apply
+        apply_again
         run stop-service "$task"
         wait_service 0
         ;;

@@ -1,5 +1,17 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.3-16]:
+
+	[tests]:
+	* smoke-tests/smoke-test
+	(check_no_changes): new, after the second apply
+	(apply_from): new, --from IMAGE
+	(not_started): new
+	* smoke-tests/lps-smoke-scheduled.yml: every minute
+	* smoke-tests/README.md: testing an upgrade
+	* t/smoke-test.t: new
+
+
 	[1.1.3-15]:
 	* README-BACKLOG.md: 1.1.3 is done, GitHub workflow moved to Ideas
 

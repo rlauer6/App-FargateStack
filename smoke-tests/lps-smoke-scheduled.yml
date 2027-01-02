@@ -7,6 +7,6 @@ tasks:
   lps-smoke-scheduled:
     type: task
     image: helloworld:latest
-    schedule: 'cron(* * * * ? *)'
+    schedule: every minute
     environment:
       RUN_ONCE: 1
