@@ -55,6 +55,7 @@ metadata=$(perl -MYAML=LoadFile -e '
   my $type = $task->{type} // q{};
   $type = "scheduled" if $type eq "task" && $task->{schedule};
   $type = "network" if $type eq "http" && ($config->{route53} // q{}) eq "false";
+  $type = "role" if $type eq "daemon" && $task->{secrets};
   my $expected = ($task->{command} // q{}) eq "/bin/false" ? 1 : 0;
   my $route53 = ref $config->{route53} ? $config->{route53}->{profile} : undef;
   print join("\n", $name, $type, $config->{domain} // q{}, $expected,
@@ -70,7 +71,7 @@ region=${fields[5]}
 route53_profile=${fields[6]}
 
 case "$type" in
-    task|scheduled|daemon) ;;
+    task|scheduled|daemon|role) ;;
     http|https|network) [[ -n "$domain" ]] || fail "domain is required for $type" ;;
     *) fail "unsupported smoke test type: $type" ;;
 esac
@@ -256,11 +257,11 @@ check_web() {
     fi
 }
 
-# --- network-smoke.yml ---
+# --- network-smoke.yml and role-smoke.yml ---
 
 probe() {
-    echo ">>> network-probe $*" | tee -a "$log"
-    "$(dirname "${BASH_SOURCE[0]}")/network-probe" "$smoke_test" "$@" 2>&1 | tee -a "$log"
+    echo ">>> $type-probe $*" | tee -a "$log"
+    "$(dirname "${BASH_SOURCE[0]}")/$type-probe" "$smoke_test" "$@" 2>&1 | tee -a "$log"
 }
 
 # $config is the configuration, and $task the task
@@ -277,6 +278,17 @@ edit_config() {
 
 plan_says() {
     [[ "$last_plan" == *"$1"* ]] || fail "plan should say: $1"
+}
+
+plan_does_not_say() {
+    [[ "$last_plan" != *"$1"* ]] || fail "plan should not say: $1"
+}
+
+# a plan that has changes
+plan_changes() {
+    last_plan=$(run plan) || fail 'plan failed'
+    printf '%s\n' "$last_plan"
+    plan_says 'will be made'
 }
 
 # There is no DNS record, so send the domain to the load balancer
@@ -346,6 +358,57 @@ check_network() {
     [[ "$last_plan" != *"Run update-service"* ]] || fail 'the service should have its security groups'
 }
 
+check_role() {
+    probe shared
+
+    # the service keeps the shared role, and its secret, until update-service
+    edit_config '$task->{policies} = ["secrets"]'
+    plan_changes
+    plan_says 'will no longer have: bucket'
+    apply_again
+    plan_says "Run update-service $task"
+    plan_says 'the shared role keeps the secrets'
+    probe both
+
+    run update-service "$task"
+    probe updated
+    wait_service 1
+
+    # now the shared role does not need the secret
+    plan_changes
+    plan_says 'plan: 1 change will be made'
+    plan_does_not_say 'Run update-service'
+    apply_again
+    plan_does_not_say 'the shared role keeps the secrets'
+    probe own
+
+    # another list for a role that is used
+    edit_config '$task->{policies} = ["arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"]'
+    plan_changes
+    plan_says 'take effect at once'
+    apply_again
+    plan_does_not_say 'Run update-service'
+    probe managed
+
+    # back to the shared role
+    edit_config 'delete $task->{policies}'
+    apply_again
+    plan_says "Run update-service $task"
+    plan_does_not_say 'is no longer needed'
+    run update-service "$task"
+    probe shared
+    wait_service 1
+    check_no_changes
+    plan_says 'is no longer needed'
+    plan_does_not_say 'Run update-service'
+}
+
+# App::FargateStack does not create secrets
+if [[ "$type" == role ]] && ! probe create; then
+    [[ -z "$made_copy" ]] || not_started 'no secret for the test'
+    fail 'no secret for the test'
+fi
+
 if [[ -n "$from" ]]; then
     apply_from
 fi
@@ -409,6 +472,14 @@ case "$type" in
         run stop-service "$task"
         wait_service 0
         ;;
+    role)
+        run deploy-service "$task"
+        run start-service "$task" 1
+        wait_service 1
+        check_role
+        run stop-service "$task"
+        wait_service 0
+        ;;
 esac
 
 # Preserve the stack for inspection unless teardown was explicitly requested.
@@ -416,6 +487,10 @@ if [[ "$destroy" == --destroy ]]; then
     run destroy
     # destroy must not delete a group that it did not create
     [[ "$type" != network ]] || probe delete
+    if [[ "$type" == role ]]; then
+        probe gone
+        probe delete
+    fi
     [[ -z "$made_copy" ]] || rm -f "$smoke_test" "$smoke_test.bak"
 fi
 

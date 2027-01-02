@@ -312,4 +312,112 @@ MOCK
   isnt $status, 0, 'fails if the probe does';
 };
 
+subtest 'role' => sub {
+  copy( "$smoke_tests/role-smoke.yml", "$dir/role-smoke.yml" ) or die $OS_ERROR;
+
+  write_file( 'role-probe', <<'MOCK', '0700' );
+#!/usr/bin/env bash
+echo "probe $2" >> "$MOCK_DIR/calls"
+[[ "$2" != "${MOCK_PROBE_FAILS:-}" ]]
+MOCK
+
+  # shared: the secret is in the policy of the shared role
+  write_file( 'bin/app-fargatestack', <<'MOCK', '0700' );
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use YAML qw(LoadFile DumpFile);
+
+my ( undef, undef, $file, $command, @args ) = @ARGV;
+my $state_file = "$ENV{MOCK_DIR}/state.yml";
+
+my $state = -e $state_file ? LoadFile($state_file) : { service => 'shared', list => 'none', secret => 0, count => 0 };
+my $task  = LoadFile($file)->{tasks}->{'lps-smoke-role'};
+my $list  = $task->{policies} ? join q{,}, @{ $task->{policies} } : 'none';
+my $role  = $list eq 'none' ? 'shared' : 'own';
+
+open my $calls, '>>', "$ENV{MOCK_DIR}/calls" or die;
+print {$calls} join( q{ }, $command, @args ), "\n";
+
+my $keeps  = $role eq 'own' && $state->{service} eq 'shared' && !$ENV{MOCK_LOSES_SECRET};
+my $secret = $role eq 'shared' || $keeps ? 1 : 0;
+
+if ( $command eq 'plan' ) {
+  my $changes = ( $list ne $state->{list} ) + ( $secret != $state->{secret} );
+  $state->{had_own} ||= $state->{list} ne 'none';
+
+  print "will no longer have: bucket. Add\n" if $keeps;
+  print "the shared role keeps the secrets\n" if $keeps;
+  print "Run update-service lps-smoke-role to change it.\n" if $state->{service} ne $role;
+  print "changes take effect at once\n" if $state->{service} eq 'own' && $role eq 'own' && $list ne $state->{list};
+  print "is no longer needed\n" if $state->{had_own} && $role eq 'shared' && $state->{service} eq 'shared';
+  printf "plan: %s\n", !$changes ? 'no changes' : $changes == 1 ? '1 change will be made' : "$changes changes will be made";
+}
+elsif ( $command eq 'apply' )          { @{$state}{qw(list secret)} = ( $list, $secret ); }
+elsif ( $command eq 'update-service' ) { $state->{service} = $role; }
+elsif ( $command eq 'start-service' )  { $state->{count}   = $args[1]; }
+elsif ( $command eq 'stop-service' )   { $state->{count}   = 0; }
+elsif ( $command eq 'status' )         { print "Running:[$state->{count}] Pending:[0] Desired:[$state->{count}]\n"; }
+
+DumpFile( $state_file, $state );
+MOCK
+
+  my $run = sub {
+    my (%options) = @_;
+
+    unlink map {"$dir/$_"} qw(calls state.yml role-smoke-run.yml);
+
+    local @ENV{ keys %options } = values %options;
+    local $ENV{PATH}            = "$dir/bin:$ENV{PATH}";
+    local $ENV{MOCK_DIR}        = $dir;
+    local $ENV{SMOKE_TIMEOUT}   = 1;
+    local $ENV{POLL_INTERVAL}   = 1;
+
+    my $output = qx{cd "$dir" && bash ./smoke-test role-smoke.yml --destroy 2>&1};
+
+    return ( $CHILD_ERROR >> 8, $output, split /\n/xsm, read_file('calls') );
+  };
+
+  my ( $status, $output, @calls ) = $run->();
+  is $status,   0,              'passes' or diag $output;
+  is $calls[0], 'probe create', 'the secret first';
+  is_deeply [ grep {/probe|apply|update-service|destroy/xsm} @calls ],
+    [
+    'probe create',
+    'apply',
+    'probe shared',
+    'apply',
+    'probe both',
+    'update-service lps-smoke-role',
+    'probe updated',
+    'apply',
+    'probe own',
+    'apply',
+    'probe managed',
+    'apply',
+    'update-service lps-smoke-role',
+    'probe shared',
+    'destroy',
+    'probe gone',
+    'probe delete',
+    ],
+    'steps';
+  like $output, qr/PASS:\slps-smoke-role\s[(]role[)]/xsm, 'type';
+  ok !-e "$dir/role-smoke-run.yml", 'copy removed';
+
+  ( $status, $output, @calls ) = $run->( MOCK_LOSES_SECRET => 1 );
+  isnt $status, 0, 'fails if the secret is removed at once';
+  ok !( grep { $_ eq 'destroy' } @calls ), 'the stack is kept';
+
+  foreach my $action (qw(shared both updated own managed gone)) {
+    ( $status, $output ) = $run->( MOCK_PROBE_FAILS => $action );
+    isnt $status, 0, "fails if the probe does: $action";
+  }
+
+  ( $status, $output, @calls ) = $run->( MOCK_PROBE_FAILS => 'create' );
+  isnt $status, 0, 'no secret';
+  is_deeply \@calls, ['probe create'], 'nothing else was created';
+  ok !-e "$dir/role-smoke-run.yml", 'can be run again';
+};
+
 done_testing;

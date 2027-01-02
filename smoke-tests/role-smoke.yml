@@ -1,0 +1,15 @@
+---
+account: 311974035819
+app:
+  name: lps-smoke-role
+profile: sandbox
+region: us-east-1
+bucket:
+  name: lps-smoke-role-311974035819
+  retain: false
+tasks:
+  lps-smoke-role:
+    type: daemon
+    image: helloworld:latest
+    secrets:
+      - /lps-smoke-role/password:SMOKE_PASSWORD

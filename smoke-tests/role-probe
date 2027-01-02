@@ -1,0 +1,312 @@
+#!/usr/bin/env perl
+
+# Manages the secret for role-smoke.yml, and looks at the roles that
+# App::FargateStack made. It only changes the secret that it created, which
+# it knows by name and description.
+
+package main;
+
+use strict;
+use warnings;
+
+use App::ECS;
+use App::IAM;
+use App::SecretsManager;
+use Digest::MD5 qw(md5_hex);
+use JSON;
+use YAML qw(LoadFile);
+
+our $STACK          = 'lps-smoke-role';
+our $SECRET         = '/lps-smoke-role/password';
+our $DESCRIPTION    = 'App::FargateStack role smoke test';
+our $SHARED_ROLE    = 'FargateLpsSmokeRoleTaskRole';
+our $OWN_ROLE       = 'FargateLpsSmokeRole-lps-smoke-role-TaskRole';
+our $MANAGED_POLICY = 'arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess';
+
+# a deployment, a new secret and a changed policy all need some time
+our $ATTEMPTS = 60;
+our $INTERVAL = 10;
+
+my $NO_ROLE   = qr/\bNoSuchEntity\b/xsm;
+my $NO_SECRET = qr/\bResourceNotFoundException\b/xsm;
+
+# the role of the service, and the roles that can and cannot read the secret
+my %STATES = (
+  shared  => { service => $SHARED_ROLE, can    => [$SHARED_ROLE] },
+  both    => { service => $SHARED_ROLE, can    => [ $SHARED_ROLE, $OWN_ROLE ] },
+  updated => { service => $OWN_ROLE,    can    => [ $SHARED_ROLE, $OWN_ROLE ] },
+  own     => { service => $OWN_ROLE,    can    => [$OWN_ROLE],                 cannot   => [$SHARED_ROLE] },
+  managed => { service => $OWN_ROLE,    cannot => [ $SHARED_ROLE, $OWN_ROLE ], attached => $MANAGED_POLICY },
+);
+
+my %ACTIONS = (
+  create => \&create_secret,
+  gone   => \&check_gone,
+  delete => \&delete_secret,
+  map {
+    my $state = $STATES{$_};
+    ( $_ => sub { return check_state( @_, $state ); } )
+  } keys %STATES,
+);
+
+########################################################################
+sub main {
+########################################################################
+  my ( $file, $action ) = @_;
+
+  die "usage: role-probe config.yml create|shared|both|updated|own|managed|gone|delete\n"
+    if @_ != 2 || !$ACTIONS{$action};
+
+  my $config = LoadFile($file);
+
+  die "Expected the role smoke test configuration\n"
+    if ( $config->{app}->{name} // q{} ) ne $STACK;
+
+  return $ACTIONS{$action}->($config);
+}
+
+########################################################################
+sub options { my ($config) = @_; return ( profile => $config->{profile}, region => $config->{region} ); }
+########################################################################
+
+########################################################################
+# Returns what the check returns, when it is true. The last message says
+# what it was waiting for.
+########################################################################
+sub wait_for {
+########################################################################
+  my ( $message, $check ) = @_;
+
+  foreach my $attempt ( 1 .. $ATTEMPTS ) {
+    my ( $result, $found ) = $check->();
+
+    return $result
+      if $result;
+
+    printf "Waiting: %s%s\n", $message, defined $found ? ", found [$found]" : q{};
+
+    if ( $attempt < $ATTEMPTS ) {
+      sleep $INTERVAL;
+    }
+  }
+
+  die "Failed: $message\n";
+}
+
+########################################################################
+# The secret, if it exists and is ours
+########################################################################
+sub find_secret {
+########################################################################
+  my ($secrets) = @_;
+
+  my $secret = $secrets->_request( 'DescribeSecret', { SecretId => $SECRET } );
+
+  return
+    if !$secrets->check_result( message => 'could not describe secret [%s]', params => [$SECRET], regexp => $NO_SECRET );
+
+  die "Secret [$SECRET] was not created by this test\n"
+    if ( $secret->{Description} // q{} ) ne $DESCRIPTION;
+
+  return $secret;
+}
+
+########################################################################
+# A secret of an earlier run is used again
+########################################################################
+sub create_secret {
+########################################################################
+  my ($config) = @_;
+
+  my $secrets = App::SecretsManager->new( options($config) );
+  my $secret  = find_secret($secrets);
+
+  if ( $secret && $secret->{DeletedDate} ) {
+    wait_for( 'the secret of the last run is deleted', sub { return !find_secret($secrets); } );
+    $secret = undef;
+  }
+
+  if ( !$secret ) {
+    # an SDK adds the token, which makes it safe to send the request twice
+    my $token = md5_hex( join q{:}, $SECRET, time, $$, rand );
+
+    $secrets->_request( 'CreateSecret',
+      { Name => $SECRET, Description => $DESCRIPTION, SecretString => "smoke-$token", ClientRequestToken => $token } );
+    $secrets->check_result( message => 'could not create secret [%s]', $SECRET );
+  }
+
+  # App::FargateStack looks for it in the list, where it may appear later
+  my $arn = wait_for(
+    'the secret is listed',
+    sub {
+      my $listed = $secrets->find_secret_arn($SECRET);
+      $secrets->check_result( message => 'could not list secret [%s]', $SECRET );
+      return $listed;
+    }
+  );
+
+  print "Secret [$SECRET] is ready: [$arn]\n";
+
+  return 0;
+}
+
+########################################################################
+sub delete_secret {
+########################################################################
+  my ($config) = @_;
+
+  my $secrets = App::SecretsManager->new( options($config) );
+
+  die "Secret [$SECRET] not found\n"
+    if !find_secret($secrets);
+
+  # with a recovery period its name could not be used for the next run
+  $secrets->_request( 'DeleteSecret', { SecretId => $SECRET, ForceDeleteWithoutRecovery => JSON::true() } );
+  $secrets->check_result( message => 'could not delete secret [%s]', $SECRET );
+
+  print "Secret [$SECRET] deleted\n";
+
+  return 0;
+}
+
+########################################################################
+sub check_state {
+########################################################################
+  my ( $config, $state ) = @_;
+
+  my $iam     = App::IAM->new( options($config) );
+  my $ecs     = App::ECS->new( options($config) );
+  my $secrets = App::SecretsManager->new( options($config) );
+
+  my $secret = find_secret($secrets);
+  die "Secret [$SECRET] not found\n"
+    if !$secret;
+
+  my $expected = $state->{service};
+
+  wait_for(
+    "the service has the role [$expected]",
+    sub {
+      my $found = join q{,}, service_roles( $config, $ecs );
+      return ( $found eq $expected, $found );
+    }
+  );
+
+  print "The service has the role [$expected]\n";
+
+  foreach my $can ( 1, 0 ) {
+    foreach my $role ( @{ $state->{ $can ? 'can' : 'cannot' } // [] } ) {
+      my $message = sprintf '[%s] %s read the secret', $role, $can ? 'can' : 'cannot';
+
+      wait_for(
+        $message,
+        sub {
+          my $decision = decision( $iam, $role, $secret->{ARN} );
+          return ( ( $decision eq 'allowed' ) == $can, $decision );
+        }
+      );
+
+      print "$message\n";
+    }
+  }
+
+  if ( my $policy = $state->{attached} ) {
+    my $attached = join q{,}, $iam->attached_policies($OWN_ROLE);
+    $iam->check_result( message => 'could not list the policies of [%s]', $OWN_ROLE );
+
+    die "[$OWN_ROLE] has the policies [$attached] and not [$policy]\n"
+      if $attached ne $policy;
+
+    print "[$OWN_ROLE] has the policy [$policy]\n";
+  }
+
+  return 0;
+}
+
+########################################################################
+# The roles of all deployments, more than one until a deployment is done
+########################################################################
+sub service_roles {
+########################################################################
+  my ( $config, $ecs ) = @_;
+
+  my $services = $ecs->describe_services(
+    cluster_name => $config->{cluster}->{name},
+    service_name => $STACK,
+    query        => 'services',
+  );
+  $ecs->check_result( message => 'could not describe service [%s]', $STACK );
+
+  my %roles;
+
+  foreach my $deployment ( @{ $services->[0]->{deployments} // [] } ) {
+    my $taskdef = $ecs->describe_task_definition( $deployment->{taskDefinition}, 'taskDefinition' );
+    $ecs->check_result( message => 'could not describe task definition [%s]', $deployment->{taskDefinition} );
+
+    my ($role) = reverse split m{/}xsm, $taskdef->{taskRoleArn} // 'none';
+    $roles{$role} = 1;
+  }
+
+  return sort keys %roles;
+}
+
+########################################################################
+# Ask IAM what the policies of a role allow
+########################################################################
+sub decision {
+########################################################################
+  my ( $iam, $role_name, $secret_arn ) = @_;
+
+  my $role = $iam->role_exists( $role_name, 'Role' );
+  $iam->check_result( message => 'could not find role [%s]', $role_name );
+
+  my $results = $iam->_request(
+    'SimulatePrincipalPolicy',
+    { PolicySourceArn => $role->{Arn},
+      ActionNames     => ['secretsmanager:GetSecretValue'],
+      ResourceArns    => [$secret_arn],
+    },
+    'EvaluationResults'
+  );
+  $iam->check_result( message => 'could not simulate the policies of [%s]', $role_name );
+
+  die "No decision for [$role_name]\n"
+    if @{ $results // [] } != 1 || !$results->[0]->{EvalDecision};
+
+  return $results->[0]->{EvalDecision};
+}
+
+########################################################################
+# After destroy: no roles, but a secret that the stack did not create
+########################################################################
+sub check_gone {
+########################################################################
+  my ($config) = @_;
+
+  my $iam = App::IAM->new( options($config) );
+
+  foreach my $role ( $SHARED_ROLE, $OWN_ROLE ) {
+    wait_for(
+      "[$role] is deleted",
+      sub {
+        $iam->role_exists($role);
+        return !$iam->check_result( message => 'could not inspect role [%s]', params => [$role], regexp => $NO_ROLE );
+      }
+    );
+
+    print "[$role] is deleted\n";
+  }
+
+  die "destroy must not delete the secret [$SECRET]\n"
+    if !find_secret( App::SecretsManager->new( options($config) ) );
+
+  print "The secret still exists\n";
+
+  return 0;
+}
+
+if ( !caller ) {
+  exit main(@ARGV);
+}
+
+1;

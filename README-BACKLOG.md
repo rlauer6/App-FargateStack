@@ -33,6 +33,8 @@ only have UTC, and AWS calls them a legacy feature.
   * `apply` stops before it changes anything, until the rule is gone. So a job
     never runs twice.
   * We only keep the code to find, disable and delete a rule.
+* [ ] **Smoke test with two scheduled tasks.** All smoke tests have one task, so
+      they did not find that only one of several could run (fixed in 1.1.4).
 * [ ] **Raise `schema`**, so that an older version does not create the rule
       again.
 * [ ] **`timezone`** for the stack, such as `America/New_York`. A task can have

@@ -1,6 +1,6 @@
 # Smoke Tests
 
-Live integration tests for `App::FargateStack` (1.1.3 or later). The tests
+Live integration tests for `App::FargateStack` (1.1.4 or later). The tests
 provision real AWS resources, exercise the deployment, repeat `apply` to
 check that existing resources can be reused, and optionally destroy the
 stack. After the second `apply`, `plan` must show that nothing would be
@@ -32,6 +32,7 @@ modify resources and may incur AWS charges.
 | `lps-smoke-daemon.yml` | Daemon; start, stop, scale to two tasks and verify redeployment |
 | `lps-smoke-http.yml` | Private HTTP service; verify HTTP 200 |
 | `network-smoke.yml` | Private HTTP service without DNS; verify who can use it, see [below](#network-smoke-test) |
+| `role-smoke.yml` | Daemon with a secret; verify its role when `policies` changes, see [below](#role-smoke-test) |
 | `lps-smoke-https.yml` | Public HTTPS service; verify TLS, HTTP 200 and HTTP-to-HTTPS redirection |
 
 Each configuration contains one task. `smoke-test` reads the task type,
@@ -70,7 +71,7 @@ To include teardown, which also removes the copy:
 Run all tests, including teardown, stopping on the first failure:
 
 ```bash
-for name in lps-smoke-{test,scheduled,daemon,http,https} network-smoke; do
+for name in lps-smoke-{test,scheduled,daemon,http,https} {network,role}-smoke; do
     ./smoke-test "$name.yml" --destroy || break
 done
 ```
@@ -108,6 +109,41 @@ rm network-smoke-run.yml
 ```
 
 This test cannot be used with `--from` and a version before 1.1.3.
+
+## Role Smoke Test
+
+`role-smoke.yml` tests what a service may do while it gets a role of its own,
+and when it goes back to the shared role:
+
+```bash
+./smoke-test role-smoke.yml --destroy
+```
+
+| Step | Expected |
+| --- | --- |
+| `apply` and start the service | it has the shared role, which can read the secret |
+| `policies: [secrets]` | `plan` says that it loses the bucket and needs `update-service`, both roles can read the secret |
+| `update-service` | the service has its own role, one change is left |
+| `apply` | the shared role can no longer read the secret |
+| only an AWS managed policy in `policies` | it is attached, and the role can no longer read the secret |
+| no `policies`, `update-service` | the service has the shared role, which can read the secret again |
+| `destroy` | both roles are deleted, the secret still exists |
+
+`role-probe` creates the secret `/lps-smoke-role/password` and deletes it after
+`destroy`, without a recovery period. It asks the policy simulator of IAM who
+can read the secret, so the `sandbox` profile needs
+`iam:SimulatePrincipalPolicy`. It waits up to ten minutes for a deployment.
+Without `--destroy`, or after a failure, destroy the stack and then delete the
+secret:
+
+```bash
+app-fargatestack -c role-smoke-run.yml destroy
+./role-probe role-smoke-run.yml delete
+rm role-smoke-run.yml
+```
+
+The bucket is deleted by `destroy`. Its name contains the account, so change
+`account` and `bucket.name` to use another one.
 
 ## Testing an Upgrade
 

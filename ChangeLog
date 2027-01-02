@@ -1,5 +1,21 @@
 Sat Jan  2 06:25:08 2027  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.4-7]:
+	* README-BACKLOG.md: smoke test with two scheduled tasks
+
+	[smoke tests]:
+	* smoke-tests/role-smoke.yml: new
+	* smoke-tests/role-probe: new
+	* smoke-tests/smoke-test
+	(probe): use the probe of the test
+	(plan_changes, plan_does_not_say, check_role): new
+	* smoke-tests/README.md: role smoke test
+
+	[tests]:
+	* t/role-probe.t: new
+	* t/smoke-test.t: role smoke test
+
+
 	[1.1.4-6]:
 	* README-BACKLOG.md: 1.1.4 done
 
