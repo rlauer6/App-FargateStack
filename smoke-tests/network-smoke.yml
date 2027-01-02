@@ -1,0 +1,13 @@
+---
+app:
+  name: lps-smoke-network
+profile: sandbox
+region: us-east-1
+domain: lps-smoke-network.example.com
+route53: false
+alb:
+  create: true
+tasks:
+  lps-smoke-network:
+    type: http
+    image: http-test:latest

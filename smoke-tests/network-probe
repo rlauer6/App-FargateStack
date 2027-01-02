@@ -1,0 +1,196 @@
+#!/usr/bin/env perl
+
+# Manages the security group for network-smoke.yml, and looks at what
+# App::FargateStack did. It only changes the group that it created, which
+# it knows by name and description.
+
+package main;
+
+use strict;
+use warnings;
+
+use App::EC2;
+use App::ECS;
+use YAML qw(LoadFile);
+
+our $STACK       = 'lps-smoke-network';
+our $GROUP       = 'lps-smoke-network-test';
+our $DESCRIPTION = 'App::FargateStack network smoke test';
+
+our $DELETE_ATTEMPTS = 30;
+our $DELETE_INTERVAL = 10;
+
+my %ACTIONS = (
+  create   => \&create_group,
+  allow    => \&allow,
+  deny     => \&deny,
+  attached => sub { return check_service( @_, 1 ); },
+  detached => sub { return check_service( @_, 0 ); },
+  delete   => \&delete_group,
+);
+
+########################################################################
+sub main {
+########################################################################
+  my ( $file, $action ) = @_;
+
+  die "usage: network-probe config.yml create|allow|deny|attached|detached|delete\n"
+    if @_ != 2 || !$ACTIONS{$action};
+
+  my $config = LoadFile($file);
+
+  die "Expected the network smoke test configuration, after apply\n"
+    if ( $config->{app}->{name} // q{} ) ne $STACK || !$config->{vpc_id};
+
+  my $ec2 = App::EC2->new(
+    profile        => $config->{profile},
+    region         => $config->{region},
+    vpc_id         => $config->{vpc_id},
+    skip_discovery => 1,
+  );
+
+  my $group = $ec2->describe_security_group($GROUP);
+  $ec2->check_result( message => 'could not describe security group [%s]', $GROUP );
+
+  if ( $action eq 'create' ) {
+    die "Security group [$GROUP] is left from an earlier run. Destroy that stack, then use network-probe delete\n"
+      if $group;
+  }
+  else {
+    die "Security group [$GROUP] not found\n"
+      if !$group;
+
+    die "Security group [$GROUP] was not created by this test\n"
+      if ( $group->{Description} // q{} ) ne $DESCRIPTION;
+  }
+
+  return $ACTIONS{$action}->( $config, $ec2, $group );
+}
+
+########################################################################
+sub create_group {
+########################################################################
+  my ( $config, $ec2 ) = @_;
+
+  my $id = $ec2->create_security_group( $GROUP, $DESCRIPTION );
+  $ec2->check_result( message => 'could not create security group [%s]', $GROUP );
+
+  print "Security group [$GROUP] created: [$id]. It allows nobody\n";
+
+  return 0;
+}
+
+########################################################################
+sub allow {
+########################################################################
+  my ( $config, $ec2, $group ) = @_;
+
+  foreach my $cidr ( $ec2->vpc_cidr_blocks ) {
+    $ec2->authorize_security_group_ingress( group_id => $group->{GroupId}, port => 80, cidr => $cidr );
+    $ec2->check_result( message => 'could not open port 80 for [%s]', $cidr );
+
+    print "Port 80 is open for [$cidr] in [$GROUP]\n";
+  }
+
+  return 0;
+}
+
+########################################################################
+sub deny {
+########################################################################
+  my ( $config, $ec2, $group ) = @_;
+
+  my @rules = ingress_rules( $ec2, $group->{GroupId} );
+
+  die "Security group [$GROUP] has no rules to remove\n"
+    if !@rules;
+
+  $ec2->revoke_security_group_rules( $group->{GroupId}, map { $_->{SecurityGroupRuleId} } @rules );
+  $ec2->check_result( message => 'could not remove the rules of [%s]', $GROUP );
+
+  print "Security group [$GROUP] allows nobody\n";
+
+  return 0;
+}
+
+########################################################################
+# Is the group of the test attached to the service, and are allow_ports
+# open in the group of the stack?
+########################################################################
+sub check_service {
+########################################################################
+  my ( $config, $ec2, $group, $attached ) = @_;
+
+  my $ecs = App::ECS->new( profile => $config->{profile}, region => $config->{region} );
+
+  my $services = $ecs->describe_services(
+    cluster_name => $config->{cluster}->{name},
+    service_name => $STACK,
+    query        => 'services',
+  );
+  $ecs->check_result( message => 'could not describe service [%s]', $STACK );
+
+  my $network = $services->[0]->{networkConfiguration}->{awsvpcConfiguration};
+  my $ours    = $config->{security_groups}->{fargate}->{group_id};
+
+  my $found    = join q{,}, sort @{ $network->{securityGroups} // [] };
+  my $expected = join q{,}, sort $ours, $attached ? $group->{GroupId} : ();
+
+  die "The service has the security groups [$found] and not [$expected]\n"
+    if $found ne $expected;
+
+  my $description = "allow_ports of $STACK";
+
+  my $ports = join q{,}, sort map {"$_->{FromPort} $_->{CidrIpv4}"}
+    grep { ( $_->{Description} // q{} ) eq $description } ingress_rules( $ec2, $ours );
+  my $expected_ports = join q{,}, sort map {"8080 $_"} $attached ? $ec2->vpc_cidr_blocks : ();
+
+  die "allow_ports has opened [$ports] and not [$expected_ports]\n"
+    if $ports ne $expected_ports;
+
+  print "The service has the security groups [$found], and allow_ports has opened [$ports]\n";
+
+  return 0;
+}
+
+########################################################################
+# AWS needs a few minutes after destroy until nothing uses the group
+########################################################################
+sub delete_group {
+########################################################################
+  my ( $config, $ec2, $group ) = @_;
+
+  foreach my $attempt ( 1 .. $DELETE_ATTEMPTS ) {
+    $ec2->delete_security_group( $group->{GroupId} );
+
+    if ( $ec2->check_result( message => 'could not delete [%s]', params => [$GROUP], regexp => qr/DependencyViolation/xsm ) ) {
+      print "Security group [$GROUP] deleted\n";
+      return 0;
+    }
+
+    print "Security group [$GROUP] is still in use\n";
+
+    if ( $attempt < $DELETE_ATTEMPTS ) {
+      sleep $DELETE_INTERVAL;
+    }
+  }
+
+  die "Could not delete security group [$GROUP]. Use network-probe delete later\n";
+}
+
+########################################################################
+sub ingress_rules {
+########################################################################
+  my ( $ec2, $group_id ) = @_;
+
+  my $rules = $ec2->describe_security_group_rules( group_id => $group_id, query => 'SecurityGroupRules' );
+  $ec2->check_result( message => 'could not describe the rules of [%s]', $group_id );
+
+  return grep { !$_->{IsEgress} } @{ $rules // [] };
+}
+
+if ( !caller ) {
+  exit main(@ARGV);
+}
+
+1;
