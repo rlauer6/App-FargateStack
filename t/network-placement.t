@@ -116,7 +116,7 @@ subtest 'deployment minima' => sub {
 
   $stack->{config}->{tasks} = { example => { type => 'task', schedule => 'rate(1 minute)' } };
 
-  eval { $stack->create_event_target('example'); };
+  eval { $stack->schedule_target('example'); };
 
   like $EVAL_ERROR, qr/scheduled\stasks\srequire/xsm, 'scheduled target does not fall back to public subnet';
 };

@@ -1,6 +1,47 @@
 Sat Jan  2 10:40:41 2027  Rob Lauer  <rclauer@gmail.com>
 
-	[1.2.0-2]:
+	[1.2.0-3]:
+	* README-BACKLOG.md: remove what is done
+	* smoke-tests/README.md: permissions
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	(cmd_register_task_definition): update the schedule
+	(cmd_update_target): same
+	(use_task_definition): new
+	(cmd_enable_scheduled_task): use set_schedule_state
+	(cmd_disable_scheduled_task): same
+	(cmd_delete_schedule): also for a task without a schedule
+	* lib/App/FargateStack/Builder/Scheduler.pm.in
+	(rule_message, schedule_group_state, find_schedule): new
+	(other_schedules, report_other_schedules): new
+	(set_schedule_state): new
+	* lib/App/FargateStack/Builder.pm.in
+	(build): report other schedules
+	(validate_teardown): schedules must be disabled
+	(_delete_scheduled_task): delete the schedule, and a rule if there is one
+	(_delete_schedule, delete_other_schedule): new
+	(_delete_schedule_group): new
+	(_delete_roles): role of the scheduler
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(create_event_target, update_rule_state): removed
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(check_name_conflicts): rules are not a conflict
+	* lib/App/FargateStack/Checker.pm.in
+	(check_scheduler_permissions): was check_events_permissions
+	* lib/App/FargateStack/CloudTrail.pm.in: role of the scheduler
+	* lib/App/FargateStack/Pod.pm.in: schedules, and tasks of an older version
+	* lib/App/Scheduler.pm.in
+	(list_schedule_groups): new
+	* lib/App/Events.pm.in: removed what creates and enables rules
+
+	[tests]:
+	* t/schedules.t: commands and destroy
+	* t/checker.t, t/name-conflicts.t, t/network-placement.t, t/scheduler.t,
+	t/security-groups.t, t/sqs-events.t, t/stack-teardown.t,
+	t/update-target.t: updated
+
+[1.2.0-2]:
 	* README-HACKING.md.in: added Builder/Scheduler.pm.in
 
 	[code]:

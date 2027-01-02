@@ -76,7 +76,7 @@ subtest 'conflicts' => sub {
 
   my $stack = Local::Stack->new(%other);
   ok !eval { $stack->check_name_conflicts; 1; }, 'apply stops';
-  like $EVAL_ERROR, qr/family\s\[report\].*FargateOtherRole.*schedule\sof\stask\s\[report\].*other-cluster/xsm, 'both conflicts reported';
+  like $EVAL_ERROR, qr/family\s\[report\].*FargateOtherRole/xsm, 'conflict reported';
 
   $stack = Local::Stack->new( %other, dryrun => '(dryrun)' );
   ok !$stack->check_name_conflicts, 'plan continues';
@@ -87,12 +87,7 @@ subtest 'conflicts' => sub {
 
   $stack = Local::Stack->new(%other);
   $stack->{config}->{tasks}->{report}->{family} = 'nightly-report';
-  delete $stack->{target};
-  ok $stack->check_name_conflicts, 'a different family avoids the conflict';
-
-  $stack = Local::Stack->new(%other);
-  ok !eval { $stack->update_rule_state(0); 1; }, 'cannot disable the schedule of another stack';
-  like $EVAL_ERROR, qr/used\sby\sanother\sstack/xsm, 'diagnostic';
+  ok $stack->check_name_conflicts, 'a different family avoids the conflict, a rule of another stack has none';
 
   # Nothing may be created before the check.
   no warnings qw(redefine once);

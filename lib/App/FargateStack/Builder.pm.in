@@ -77,7 +77,7 @@ sub _teardown_inventory {
   my $log_name = $logs->{name}        // ( split /:/xsm, $logs->{arn} // q{} )[-1];
   _teardown_record( 'Log group', $log_name, $scope, $reason );
 
-  foreach my $key (qw(role task_role events_role)) {
+  foreach my $key (qw(role task_role scheduler_role events_role)) {
     my $role = $config->{$key} // {};
     my $name = $role->{name}   // $role->{arn};
     _teardown_record( 'IAM role',          $name,                                                  $scope, $reason );
@@ -86,6 +86,8 @@ sub _teardown_inventory {
     _teardown_record( 'IAM policy attachment', sprintf( '%s/%s', $name // q{}, $_ ), $scope, $reason )
       foreach @{ $role->{attached_policies} // [] };
   }
+
+  _teardown_record( 'Schedule group', ( $config->{schedule_group} // {} )->{name}, $scope, $reason );
 
   my $groups = $config->{security_groups} // {};
   _teardown_record( 'Task security group', ( $groups->{fargate} // {} )->{group_id}, $scope, $reason );
@@ -147,13 +149,8 @@ sub _teardown_inventory {
         foreach @{ $role->{attached_policies} // [] };
     }
 
-    if ( defined $task->{schedule} ) {
-      my $bus    = $task->{event_bus_name} // 'default';
-      my $rule   = $self->create_default( 'rule-name', $name );
-      my $target = $self->create_default( 'rule-id',   $name );
-      _teardown_record( 'EventBridge rule',   "$bus/$rule",         $status, $why );
-      _teardown_record( 'EventBridge target', "$bus/$rule/$target", $status, $why );
-    }
+    _teardown_record( 'Schedule', $name, $status, $why )
+      if defined $task->{schedule};
 
     _teardown_record( 'ECS service', $name, $status, $why )
       if $type =~ /\A(?:daemon|https?)\z/xsm;
@@ -395,6 +392,9 @@ sub build {
     $self->benchmark('schedules');
     $self->section_break;
   }
+
+  $self->report_other_schedules
+    if $config->{schedule_group};
 
   ## -- http service --
   if ( $self->get_http() ) {
@@ -955,6 +955,17 @@ sub _teardown_rule {
 }
 
 ########################################################################
+sub _teardown_schedule {
+########################################################################
+  my ( $self, $name, $schedule ) = @_;
+
+  die "ERROR: disable scheduled task [$name] first\n"
+    if $schedule && $schedule->{State} ne 'DISABLED';
+
+  return;
+}
+
+########################################################################
 sub validate_teardown {
 ########################################################################
   my ( $self, $task_name ) = @_;
@@ -966,8 +977,20 @@ sub validate_teardown {
     croak sprintf 'ERROR: unknown task [%s]', $name
       if !exists $tasks->{$name};
 
-    $self->_teardown_rule($name)
-      if defined $tasks->{$name}->{schedule};
+    next
+      if !defined $tasks->{$name}->{schedule};
+
+    $self->_teardown_rule($name);
+    $self->_teardown_schedule( $name, $self->find_schedule($name) );
+  }
+
+  # destroy also deletes schedules of tasks that do not have one any more
+  if ( !defined $task_name && $self->get_config->{schedule_group} ) {
+    my ($others) = $self->other_schedules;
+
+    foreach my $name ( sort keys %{$others} ) {
+      $self->_teardown_schedule( $name, $others->{$name} );
+    }
   }
 
   my $cluster = $self->_teardown_cluster;
@@ -1087,6 +1110,7 @@ sub _destroy_stack {
   $self->_run_teardown(
     sub {
       $self->_delete_log_group($confirm_all);
+      $self->_delete_schedule_group($confirm_all);
       $self->_delete_roles($confirm_all);
       $self->_delete_security_group($confirm_all);
       $self->_delete_cluster($confirm_all);
@@ -2079,24 +2103,17 @@ sub _delete_scheduled_task {
   my $confirmed = $confirm_all ? confirm_teardown( 'Delete scheduled task: [%s]', $task_name ) : $TRUE;
 
   if ($confirmed) {
+    $self->_delete_schedule($task_name);
+
+    # only if it was created by an older version
+    return
+      if !$self->has_old_rule($task_name) || !$self->_teardown_rule($task_name);
+
     my $bus        = $tasks->{$task_name}->{event_bus_name} // 'default';
     my $rule_name  = $self->create_default( 'rule-name', $task_name );
     my $rule_id    = $self->create_default( 'rule-id',   $task_name );
     my $rule_key   = "$bus/$rule_name";
     my $target_key = "$rule_key/$rule_id";
-
-    if ( my $cluster = $self->rule_cluster_conflict($task_name) ) {
-      $self->log_warn( 'scheduled task: rule [%s] belongs to cluster [%s]...retaining', $rule_name, $cluster );
-      _teardown_record( 'EventBridge rule',   $rule_key,   'Retained', 'Used by another stack' );
-      _teardown_record( 'EventBridge target', $target_key, 'Retained', 'Used by another stack' );
-      return;
-    }
-
-    if ( !$self->_teardown_rule($task_name) ) {
-      _teardown_result( 'EventBridge rule',   $rule_key,   $FALSE, $FALSE );
-      _teardown_result( 'EventBridge target', $target_key, $FALSE, $FALSE );
-      return;
-    }
 
     # -- delete target event
     my $events = $self->fetch_events;
@@ -2138,6 +2155,137 @@ sub _delete_scheduled_task {
   }
   else {
     $self->log_warn( 'event deletion skipped...%s', $dryrun );
+  }
+
+  return;
+}
+
+########################################################################
+sub _delete_schedule {
+########################################################################
+  my ( $self, $name ) = @_;
+
+  my $dryrun   = $self->get_dryrun;
+  my $schedule = $self->find_schedule($name);
+
+  if ( !$schedule ) {
+    _teardown_result( 'Schedule', $name, $FALSE, $FALSE );
+    return;
+  }
+
+  # it may have been enabled again
+  $self->_teardown_schedule( $name, $schedule );
+
+  $self->log_warn( 'scheduler: schedule [%s] will be deleted...%s', $name, $dryrun );
+
+  my $deleted;
+
+  if ( !$dryrun ) {
+    my $scheduler = $self->fetch_scheduler;
+    $scheduler->delete_schedule( $self->schedule_group_name, $name );
+    $deleted = $scheduler->check_result(
+      message => 'ERROR: could not delete schedule [%s]',
+      params  => [$name],
+      regexp  => $scheduler->not_found,
+    );
+  }
+
+  _teardown_result( 'Schedule', $name, $dryrun, $deleted );
+
+  return;
+}
+
+########################################################################
+# delete-schedule for a task that has no schedule any more
+########################################################################
+sub delete_other_schedule {
+########################################################################
+  my ( $self, $name ) = @_;
+
+  my ($others) = $self->other_schedules;
+
+  die "ERROR: [$name] is not a scheduled task, and has no schedule\n"
+    if !$others->{$name};
+
+  $self->_teardown_schedule( $name, $others->{$name} );
+
+  confirm_teardown( 'Are you sure you want to delete the schedule [%s]?', $name )
+    if !$self->get_force && !$self->get_dryrun;
+
+  $self->_delete_schedule($name);
+
+  return $SUCCESS;
+}
+
+########################################################################
+# AWS would delete all schedules in the group, so there must not be any
+# that we did not create.
+########################################################################
+sub _delete_schedule_group {
+########################################################################
+  my ( $self, $confirm_all ) = @_;
+
+  my $config = $self->get_config;
+  my $dryrun = $self->get_dryrun;
+
+  return
+    if !$config->{schedule_group};
+
+  my $name = $self->schedule_group_name;
+
+  if ( $confirm_all && !confirm_teardown( 'scheduler: delete schedule group [%s]?', $name ) ) {
+    $self->log_warn( 'scheduler: group deletion skipped...%s', $dryrun );
+    return;
+  }
+
+  my $state = $self->schedule_group_state;
+
+  if ( ( $state // q{} ) eq 'OTHER' ) {
+    $self->log_warn( 'scheduler: group [%s] was not created by this stack...retaining', $name );
+    _teardown_record( 'Schedule group', $name, 'Retained', 'Created by something else' );
+    return;
+  }
+
+  my $deleted;
+
+  if ( ( $state // q{} ) eq 'ACTIVE' ) {
+    my ( $others, $not_ours ) = $self->other_schedules;
+
+    foreach my $schedule ( sort keys %{$others} ) {
+      $self->_delete_schedule($schedule);
+    }
+
+    if ( @{$not_ours} ) {
+      $self->log_warn( 'scheduler: group [%s] has schedules that we did not create [%s]...retaining',
+        $name, join q{,}, @{$not_ours} );
+      _teardown_record( 'Schedule group', $name, 'Retained', 'Has schedules of something else' );
+      return;
+    }
+
+    $self->log_warn( 'scheduler: group [%s] will be deleted...%s', $name, $dryrun );
+
+    if ( !$dryrun ) {
+      my $scheduler = $self->fetch_scheduler;
+      $scheduler->delete_schedule_group($name);
+      $deleted = $scheduler->check_result(
+        message => 'ERROR: could not delete schedule group [%s]',
+        params  => [$name],
+        regexp  => $scheduler->not_found,
+      );
+    }
+  }
+
+  _teardown_result( 'Schedule group', $name, $state ? $dryrun : $FALSE, $deleted );
+
+  return
+    if $dryrun;
+
+  # keep a name of your own
+  if ( $name eq $self->create_default('schedule-group') ) {
+    delete $config->{schedule_group};
+  }
+  else {
+    delete $config->{schedule_group}->{arn};
   }
 
   return;
@@ -2255,7 +2403,7 @@ sub _delete_roles {
   ######################################################################
   if ($confirmed) {
 
-    my @roles = ( 'role', 'task_role', defined $config->{events_role} ? 'events_role' : () );
+    my @roles = ( 'role', 'task_role', grep { defined $config->{$_} } qw(scheduler_role events_role) );
 
     foreach my $r (@roles) {
       my $role = $config->{$r};

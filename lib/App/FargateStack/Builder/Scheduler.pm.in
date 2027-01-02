@@ -57,22 +57,32 @@ sub check_schedules {
   return
     if !@with_rule;
 
-  my $message = sprintf "The rule of %s must be deleted first, because this version uses EventBridge Scheduler.\n"
-    . "Nothing runs from then until apply has finished:\n\n",
-    join q{, }, map {"[$_]"} @with_rule;
+  my $message = $self->rule_message(@with_rule);
 
-  foreach my $task_name (@with_rule) {
-    $message .= " app-fargatestack disable-scheduled-task $task_name\n app-fargatestack delete-schedule $task_name\n";
-  }
-
-  $message .= " app-fargatestack apply\n";
-
-  die "ERROR: $message"
+  die $message
     if !$dryrun;
 
   $self->log_error($message);
 
   return;
+}
+
+########################################################################
+# What to do about the rules of an older version
+########################################################################
+sub rule_message {
+########################################################################
+  my ( $self, @task_names ) = @_;
+
+  my $message = sprintf "ERROR: the rule of %s must be deleted first, because this version uses EventBridge Scheduler.\n"
+    . "Nothing runs from then until apply has finished:\n\n",
+    join q{, }, map {"[$_]"} @task_names;
+
+  foreach my $task_name (@task_names) {
+    $message .= " app-fargatestack disable-scheduled-task $task_name\n app-fargatestack delete-schedule $task_name\n";
+  }
+
+  return "$message app-fargatestack apply\n";
 }
 
 ########################################################################
@@ -82,8 +92,11 @@ sub has_old_rule {
 ########################################################################
   my ( $self, $task_name ) = @_;
 
+  # the name may be one that is not in the configuration
+  my $task = $self->get_config->{tasks}->{$task_name} // {};
+
   my $events = $self->fetch_events;
-  $events->set_event_bus_name( $self->get_config->{tasks}->{$task_name}->{event_bus_name} // 'default' );
+  $events->set_event_bus_name( $task->{event_bus_name} // 'default' );
 
   my $rule_name = $self->create_default( 'rule-name', $task_name );
 
@@ -125,10 +138,9 @@ sub schedule_group_condition {
 }
 
 ########################################################################
-# Returns the state of the group, or nothing if there is none. Stops if
-# it is not ours.
+# ACTIVE, DELETING, OTHER if it is not ours, or nothing if there is none
 ########################################################################
-sub find_schedule_group {
+sub schedule_group_state {
 ########################################################################
   my ($self) = @_;
 
@@ -152,10 +164,178 @@ sub find_schedule_group {
   my $tags = $scheduler->get_schedule_group_tags( $group->{Arn} );
   $scheduler->check_result( message => 'ERROR: could not list the tags of schedule group [%s]', $name );
 
-  die "ERROR: schedule group [$name] was not created by this stack. Set schedule_group.name to use another one.\n"
+  return 'OTHER'
     if ( $tags->{CreatedBy} // $EMPTY ) ne owner_tag( $self->get_config );
 
   return $group->{State};
+}
+
+########################################################################
+# The same, but stops if the group is not ours
+########################################################################
+sub find_schedule_group {
+########################################################################
+  my ($self) = @_;
+
+  my $state = $self->schedule_group_state;
+
+  die sprintf "ERROR: schedule group [%s] was not created by this stack. Set schedule_group.name to use another one.\n",
+    $self->schedule_group_name
+    if ( $state // $EMPTY ) eq 'OTHER';
+
+  return $state;
+}
+
+########################################################################
+# Returns a schedule of this stack, or nothing if there is none
+########################################################################
+sub find_schedule {
+########################################################################
+  my ( $self, $name ) = @_;
+
+  return
+    if ( $self->schedule_group_state // $EMPTY ) ne 'ACTIVE';
+
+  return $self->_get_schedule($name);
+}
+
+########################################################################
+sub _get_schedule {
+########################################################################
+  my ( $self, $name ) = @_;
+
+  my $scheduler = $self->fetch_scheduler;
+  my $schedule  = $scheduler->get_schedule( $self->schedule_group_name, $name );
+
+  my $found = $scheduler->check_result(
+    message => 'ERROR: could not find schedule [%s]',
+    params  => [$name],
+    regexp  => $scheduler->not_found,
+  );
+
+  return $found ? $schedule : undef;
+}
+
+########################################################################
+# Schedules in our group that are not in the configuration. Those with our
+# role are of a task that had a schedule, others were not created by us.
+########################################################################
+sub other_schedules {
+########################################################################
+  my ($self) = @_;
+
+  my ( %ours, @not_ours );
+
+  return ( \%ours, \@not_ours )
+    if ( $self->schedule_group_state // $EMPTY ) ne 'ACTIVE';
+
+  my $role_arn  = ( $self->get_config->{scheduler_role} // {} )->{arn} // $EMPTY;
+  my $scheduler = $self->fetch_scheduler;
+  my $group     = $self->schedule_group_name;
+
+  my $schedules = $scheduler->list_schedules($group);
+  $scheduler->check_result( message => 'ERROR: could not list the schedules in [%s]', $group );
+
+  my %configured = map { $_ => $TRUE } $self->scheduled_tasks;
+
+  foreach my $name ( sort grep { !$configured{$_} } map { $_->{Name} } @{ $schedules // [] } ) {
+    my $schedule = $self->_get_schedule($name)
+      or next;
+
+    if ( $role_arn && $schedule->{Target}->{RoleArn} eq $role_arn ) {
+      $ours{$name} = $schedule;
+    }
+    else {
+      push @not_ours, $name;
+    }
+  }
+
+  return ( \%ours, \@not_ours );
+}
+
+########################################################################
+# A schedule does not stop because you remove it from the configuration
+########################################################################
+sub report_other_schedules {
+########################################################################
+  my ($self) = @_;
+
+  my ($ours) = $self->other_schedules;
+
+  foreach my $name ( sort keys %{$ours} ) {
+    $self->log_warn(
+      'scheduler: [%s] is not a scheduled task any more, but its schedule %s. '
+        . 'Use disable-scheduled-task %s and delete-schedule %s to delete it.',
+      $name, $ours->{$name}->{State} eq 'DISABLED' ? 'is still there' : 'still runs', $name, $name
+    );
+  }
+
+  return;
+}
+
+########################################################################
+# enable-scheduled-task and disable-scheduled-task
+########################################################################
+sub set_schedule_state {
+########################################################################
+  my ( $self, $enable ) = @_;
+
+  my $dryrun = $self->get_dryrun;
+  my ($name) = $self->get_args;
+
+  if ( !defined $name ) {
+    my @tasks = $self->scheduled_tasks;
+
+    die sprintf "usage: %s %s-scheduled-task task-name\n", $ENV{SCRIPT_NAME} // 'app-fargatestack',
+      $enable ? 'enable' : 'disable'
+      if @tasks != 1;
+
+    $name = $tasks[0];
+  }
+
+  my $has_rule = $self->has_old_rule($name);
+
+  die $self->rule_message($name)
+    if $has_rule && $enable;
+
+  my $schedule = $self->find_schedule($name);
+
+  die "ERROR: there is no schedule for [$name]. Use plan and apply to create it.\n"
+    if !$schedule && !$has_rule;
+
+  if ($has_rule) {
+    my $rule_name = $self->create_default( 'rule-name', $name );
+    $self->log_warn( 'scheduler: current state: [%s] has a rule...it will be disabled...%s', $name, $dryrun );
+
+    if ( !$dryrun ) {
+      my $events = $self->fetch_events;  # has_old_rule has set the bus
+      $events->disable_rule($rule_name);
+      $events->check_result( message => 'ERROR: could not disable rule [%s]', $rule_name );
+    }
+  }
+
+  return
+    if !$schedule;
+
+  my $state = $enable ? 'ENABLED' : 'DISABLED';
+
+  if ( $schedule->{State} eq $state ) {
+    $self->log_warn( 'scheduler: [%s] is already [%s]', $name, $state );
+    return;
+  }
+
+  $self->log_warn( 'scheduler: current state: [%s] is [%s]...will be [%s]...%s', $name, $schedule->{State}, $state, $dryrun );
+
+  return
+    if $dryrun;
+
+  my $scheduler = $self->fetch_scheduler;
+  my $method    = $enable ? 'enable_schedule' : 'disable_schedule';
+
+  $scheduler->$method( $self->schedule_group_name, $name );
+  $scheduler->check_result( message => 'ERROR: could not change schedule [%s]', $name );
+
+  return;
 }
 
 ########################################################################
@@ -327,12 +507,8 @@ sub build_schedule {
   my $group     = $self->schedule_group_name;
   my $scheduler = $self->fetch_scheduler;
 
-  my $current = $scheduler->get_schedule( $group, $task_name );
-  my $exists  = $scheduler->check_result(
-    message => 'ERROR: could not find schedule [%s]',
-    params  => [$task_name],
-    regexp  => $scheduler->not_found,
-  );
+  my $current = $self->_get_schedule($task_name);
+  my $exists  = defined $current;
 
   my $target = $self->schedule_target($task_name);
 

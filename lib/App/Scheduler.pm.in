@@ -72,6 +72,10 @@ sub get_schedule_group {
 }
 
 ########################################################################
+sub list_schedule_groups { return shift->_request( 'ListScheduleGroups', {}, 'ScheduleGroups' ); }
+########################################################################
+
+########################################################################
 # This also deletes all schedules in the group, and it takes some time
 ########################################################################
 sub delete_schedule_group {

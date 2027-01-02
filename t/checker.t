@@ -92,7 +92,7 @@ use Test::More;
   sub describe_load_balancers { return []; }
   sub describe_log_groups { return shift->{logs_denied} ? undef : []; }
   sub describe_repositories { return []; }
-  sub list_event_buses { return []; }
+  sub list_schedule_groups { return []; }
   sub list_hosted_zones { return []; }
   sub list_certificates { return shift->result( acm => [] ); }
 
@@ -265,7 +265,7 @@ subtest 'one-shot tasks in a public subnet' => sub {
 
     my @checks = (
       'Credentials', 'VPC/Subnets', 'ECS perms', 'CloudWatch Logs perms', 'iam:PassRole',
-      'ALB subnet AZs', 'ELBv2 perms', 'Route 53', 'ACM', 'Events perms'
+      'ALB subnet AZs', 'ELBv2 perms', 'Route 53', 'ACM', 'Scheduler perms'
     );
     my @rows = ( $egress, map { { Check => $_, Status => 'PASS' } } @checks );
     my ($caps) = App::FargateStack::Checker::summarize_capabilities( \@rows, 1, \%network );
@@ -375,7 +375,7 @@ subtest 'a role is missing only if AWS says so' => sub {
 subtest 'capabilities have a reason' => sub {
   my @checks = (
     'Credentials', 'VPC/Subnets', 'Egress', 'ECS perms', 'CloudWatch Logs perms',
-    'ALB subnet AZs', 'ELBv2 perms', 'Route 53', 'Events perms'
+    'ALB subnet AZs', 'ELBv2 perms', 'Route 53', 'Scheduler perms'
   );
   my @rows = map { { Check => $_, Status => 'PASS' } } @checks;
 

@@ -30,7 +30,7 @@ sub check_fargate_env {
   push @rows, check( $self, \&check_elbv2_permissions );
   push @rows, check( $self, \&check_logs_permissions );
   push @rows, check( $self, \&check_ecr_access );
-  push @rows, check( $self, \&check_events_permissions );
+  push @rows, check( $self, \&check_scheduler_permissions );
   push @rows, check( $self, \&check_passrole );
 
   my $dns = $self->get_dns && !external_dns( $self->get_config );
@@ -189,22 +189,20 @@ sub row_fail { return { Check => $_[0], Status => 'FAIL', Detail => $_[1] // q{}
 ########################################################################
 
 ########################################################################
-sub check_events_permissions {
+sub check_scheduler_permissions {
 ########################################################################
   my ($opt) = @_;
 
-  my $events = new_client( $opt, 'Events' );
+  my $scheduler = new_client( $opt, 'Scheduler' );
 
-  # Read-only probe; no mutation. Either of these is fine:
-  # list-event-buses  => broad, minimal perms
-  # list-rules        => stricter, proves rule visibility
-  my ( $ok, $buses, $err ) = try_aws( sub { $events->list_event_buses }, $events );
+  # only reads
+  my ( $ok, $groups, $err ) = try_aws( sub { $scheduler->list_schedule_groups }, $scheduler );
 
   if ( !$ok ) {
-    return row_fail( 'Events perms', "Cannot list event buses: $err" );
+    return row_fail( 'Scheduler perms', "Cannot list schedule groups: $err" );
   }
 
-  return row_ok( 'Events perms', 'ListEventBuses OK' );
+  return row_ok( 'Scheduler perms', 'ListScheduleGroups OK' );
 }
 
 ########################################################################
@@ -780,7 +778,7 @@ sub summarize_capabilities {
   my @default_needs = ( 'Credentials', 'VPC/Subnets', 'Egress', 'ECS perms', 'CloudWatch Logs perms', 'iam:PassRole' );
   my @need_http     = ( @default_needs, 'ALB subnet AZs', 'ELBv2 perms', $dns ? ('Route 53') : () );
   my @need_https    = ( @need_http,     'ACM' );
-  my @need_sched    = ( @default_needs, 'Events perms' );
+  my @need_sched    = ( @default_needs, 'Scheduler perms' );
   my @need_oneshot  = @default_needs;
   my @need_daemon   = @default_needs;
 

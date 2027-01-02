@@ -39,7 +39,8 @@ sub cmd_cloudtrail_events {
   my $group_names //= [ 'schedule:' . $task_name ];
   $group_names = ref($group_names) ? $group_names : [$group_names];
 
-  my $role_names //= [ $config->{events_role}->{name} ];
+  # the older one for what ran before 1.2.0
+  my $role_names //= [ grep {defined} map { ( $config->{$_} // {} )->{name} } qw(scheduler_role events_role) ];
   $role_names = ref($role_names) ? $role_names : [$role_names];
 
   my $ct = $self->fetch_cloudtrail;

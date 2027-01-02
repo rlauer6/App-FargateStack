@@ -26,22 +26,14 @@ my $prefix = 'arn:aws:ecs:us-east-1:123456789012:task-definition';
 }
 
 {
-  package Local::Events;
+  package Local::Scheduler;
 
-  sub set_event_bus_name { $_[0]->{bus} = $_[1]; return; }
+  sub update_schedule {
+    my ( $self, %args ) = @_;
 
-  sub target_exists {
-    my ( $self, @args ) = @_;
-
-    $self->{lookup} = \@args;
-
-    return $self->{target};
-  }
-
-  sub put_targets {
-    my ( $self, @args ) = @_;
-
-    push @{ $self->{puts} }, \@args;
+    push @{ $self->{updates} }, \%args;
+    $self->{schedule}->{Target} = $args{target}
+      if !$self->{fail};
 
     return;
   }
@@ -66,17 +58,16 @@ my $prefix = 'arn:aws:ecs:us-east-1:123456789012:task-definition';
 
     return bless {
       config => { tasks => { worker => {
-        type => 'task', family => 'example', schedule => 'rate(1 minute)',
-        event_bus_name => 'example-bus', arn => "$prefix/example:2",
+        type => 'task', family => 'example', schedule => 'rate(1 minute)', arn => "$prefix/example:2",
       } } },
       ecs => bless( { definitions => [ "$prefix/example:2", "$prefix/example:10", "$prefix/example-other:99" ] }, 'Local::ECS' ),
-      events => bless( {
-        puts => [],
-        target => { Id => 'worker-target', Arn => 'cluster-arn', RoleArn => 'role-arn',
+      scheduler => bless( {
+        updates => [],
+        schedule => { State => 'DISABLED', Target => { Arn => 'cluster-arn', RoleArn => 'role-arn',
           EcsParameters => { TaskDefinitionArn => "$prefix/example:2", TaskCount => 3 },
           Input => '{}',
-        },
-      }, 'Local::Events' ),
+        } },
+      }, 'Local::Scheduler' ),
       saved => 0,
       %args,
     }, $class;
@@ -85,11 +76,13 @@ my $prefix = 'arn:aws:ecs:us-east-1:123456789012:task-definition';
   sub get_config { return shift->{config}; }
   sub get_args { return @{ shift->{args} // [] }; }
   sub fetch_ecs { return shift->{ecs}; }
-  sub fetch_events { return shift->{events}; }
+  sub fetch_scheduler { return shift->{scheduler}; }
+  sub find_schedule { return shift->{scheduler}->{schedule}; }
+  sub has_old_rule { return shift->{rule}; }
+  sub schedule_group_name { return 'my-app'; }
   sub get_skip_register { return shift->{skip_register}; }
   sub get_dryrun { return shift->{dryrun}; }
   sub get_force { return; }
-  sub rule_cluster_conflict { return; }
   sub log_info { return; }
 
   sub update_config {
@@ -114,19 +107,17 @@ subtest 'latest active revision' => sub {
 
   is $stack->cmd_update_target, 0, 'update without generated task definition file';
   is_deeply $stack->{ecs}->{args}, [qw(example taskDefinitionArns ACTIVE)], 'active revisions of configured family';
-  is_deeply $stack->{events}->{lookup}, [qw(worker-schedule worker-target)], 'exact target selected';
-  is $stack->{events}->{bus}, 'example-bus', 'configured event bus';
-  is_deeply $stack->{events}->{puts}, [
-    [ 'worker-schedule', [ { Id => 'worker-target', Arn => 'cluster-arn', RoleArn => 'role-arn',
+  is_deeply $stack->{scheduler}->{updates}, [
+    { group_name => 'my-app', name => 'worker', target => { Arn => 'cluster-arn', RoleArn => 'role-arn',
       EcsParameters => { TaskDefinitionArn => "$prefix/example:10", TaskCount => 3 },
       Input => '{}',
-    } ] ],
+    } },
   ], 'latest numerical revision selected without changing other settings';
   is $stack->{config}->{tasks}->{worker}->{arn}, "$prefix/example:10", 'recorded ARN updated';
   is $stack->{saved}, 1, 'config saved after target update';
 
   is $stack->cmd_update_target, 0, 'repeat succeeds';
-  is scalar @{ $stack->{events}->{puts} }, 1, 'no redundant target update';
+  is scalar @{ $stack->{scheduler}->{updates} }, 1, 'no redundant target update';
   is $stack->{saved}, 1, 'no redundant config save';
 
   $stack = Local::Stack->new( skip_register => 1 );
@@ -139,12 +130,12 @@ subtest 'preview and failures' => sub {
   my $stack = Local::Stack->new( dryrun => 1 );
 
   is $stack->cmd_update_target, 0, 'preview succeeds';
-  is_deeply $stack->{events}->{puts}, [], 'no target mutation in preview';
+  is_deeply $stack->{scheduler}->{updates}, [], 'no target mutation in preview';
   is $stack->{config}->{tasks}->{worker}->{arn}, "$prefix/example:2", 'config ARN unchanged';
   is $stack->{saved}, 0, 'preview does not save config';
 
   $stack = Local::Stack->new;
-  $stack->{events}->{fail} = 1;
+  $stack->{scheduler}->{fail} = 1;
 
   eval { $stack->cmd_update_target; };
 
@@ -153,18 +144,22 @@ subtest 'preview and failures' => sub {
   is $stack->{saved}, 0, 'failed update does not save';
 
   $stack = Local::Stack->new;
-  $stack->{events}->{target} = undef;
+  $stack->{scheduler}->{schedule} = undef;
   eval { $stack->cmd_update_target; };
 
-  like $EVAL_ERROR, qr/no\sECS\starget/xsm, 'missing target instructs provisioning';
-  is_deeply $stack->{events}->{puts}, [], 'no target created';
+  like $EVAL_ERROR, qr/no\sschedule\sfor\s\[worker\][.]\sUse\splan\sand\sapply/xsm, 'missing schedule instructs provisioning';
+
+  $stack->{rule} = 1;
+  eval { $stack->cmd_update_target; };
+  like $EVAL_ERROR, qr/rule\sof\s\[worker\]\smust\sbe\sdeleted/xsm, 'rule of an older version';
+  is_deeply $stack->{scheduler}->{updates}, [], 'no target created';
 
   $stack = Local::Stack->new;
   $stack->{ecs}->{definitions} = ["$prefix/example-other:99"];
   eval { $stack->cmd_update_target; };
 
   like $EVAL_ERROR, qr/no\sactive\stask\sdefinition/xsm, 'no exact active revision rejected';
-  is_deeply $stack->{events}->{puts}, [], 'no update with missing definition';
+  is_deeply $stack->{scheduler}->{updates}, [], 'no update with missing definition';
 
   $stack = Local::Stack->new( args => ['unknown'] );
   eval { $stack->cmd_update_target; };

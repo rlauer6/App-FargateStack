@@ -1008,16 +1008,13 @@ sub cmd_register_task_definition {
 
   ## - events -
   if ( $tasks->{$task_name}->{type} eq 'task' && $tasks->{$task_name}->{schedule} ) {
-    my $event = $self->fetch_events;
-    $event->set_event_bus_name( $tasks->{$task_name}->{event_bus_name} // 'default' );
+    my $schedule = $self->find_schedule($task_name);
 
-    my $rule_name = sprintf '%s-schedule', $task_name;
-
-    my $target = $event->list_targets_by_rule( $rule_name, 'Targets' );
-    $event->check_result( message => 'ERROR: could not list targets for: [%s]', $rule_name );
-
-    if ( $target && @{$target} ) {
-      $self->create_event_target($task_name);
+    if ($schedule) {
+      $self->use_task_definition( $task_name, $schedule, $tasks->{$task_name}->{arn} );
+    }
+    elsif ( $self->has_old_rule($task_name) ) {
+      $self->log_warn( $self->rule_message($task_name) );
     }
   }
 
@@ -1115,27 +1112,19 @@ sub cmd_update_target {
   croak sprintf 'ERROR: no active task definition for [%s]', $task_name
     if !$arn;
 
-  my $event = $self->fetch_events;
-  $event->set_event_bus_name( $task->{event_bus_name} // 'default' );
+  my $schedule = $self->find_schedule($task_name);
 
-  my $rule_name = $self->create_default( 'rule-name', $task_name );
-  my $target_id = $self->create_default( 'rule-id',   $task_name );
-  my $target    = $event->target_exists( $rule_name, $target_id );
+  if ( !$schedule ) {
+    die $self->rule_message($task_name)
+      if $self->has_old_rule($task_name);
 
-  croak sprintf 'ERROR: no ECS target [%s] for rule [%s]; run plan and apply first', $target_id, $rule_name
-    if !$target || !$target->{EcsParameters};
+    die "ERROR: there is no schedule for [$task_name]. Use plan and apply to create it.\n";
+  }
 
-  $self->log_info( 'update-target: [%s] => [%s] %s', $task_name, $arn, $dryrun );
+  $self->use_task_definition( $task_name, $schedule, $arn );
 
   return $SUCCESS
     if $dryrun;
-
-  if ( ( $target->{EcsParameters}->{TaskDefinitionArn} // $EMPTY ) ne $arn ) {
-    $target->{EcsParameters}->{TaskDefinitionArn} = $arn;
-
-    $event->put_targets( $rule_name, [$target] );
-    $event->check_result( message => 'ERROR: could not update target for [%s]', $rule_name );
-  }
 
   if ( ( $task->{arn} // $EMPTY ) ne $arn ) {
     $task->{arn} = $arn;
@@ -1143,6 +1132,33 @@ sub cmd_update_target {
   }
 
   return $SUCCESS;
+}
+
+########################################################################
+# Changes nothing else in the schedule
+########################################################################
+sub use_task_definition {
+########################################################################
+  my ( $self, $task_name, $schedule, $arn ) = @_;
+
+  my $dryrun = $self->get_dryrun;
+  my $target = $schedule->{Target};
+
+  $self->log_info( 'scheduler: [%s] => [%s] %s', $task_name, $arn, $dryrun );
+
+  return
+    if $dryrun || $target->{EcsParameters}->{TaskDefinitionArn} eq $arn;
+
+  my $scheduler = $self->fetch_scheduler;
+
+  $scheduler->update_schedule(
+    group_name => $self->schedule_group_name,
+    name       => $task_name,
+    target     => { %{$target}, EcsParameters => { %{ $target->{EcsParameters} }, TaskDefinitionArn => $arn } },
+  );
+  $scheduler->check_result( message => 'ERROR: could not update schedule [%s]', $task_name );
+
+  return;
 }
 
 ########################################################################
@@ -1302,7 +1318,7 @@ sub cmd_enable_scheduled_task {
 ########################################################################
   my ($self) = @_;
 
-  $self->update_rule_state($TRUE);
+  $self->set_schedule_state($TRUE);
 
   return $SUCCESS;
 }
@@ -1312,7 +1328,7 @@ sub cmd_disable_scheduled_task {
 ########################################################################
   my ( $self, @args ) = @_;
 
-  $self->update_rule_state($FALSE);
+  $self->set_schedule_state($FALSE);
 
   return $SUCCESS;
 }
@@ -1441,6 +1457,12 @@ sub _select_teardown_task {
 sub cmd_delete_schedule {
 ########################################################################
   my ($self) = @_;
+
+  # of a task that has no schedule any more
+  my ($name) = $self->get_args;
+
+  return $self->delete_other_schedule($name)
+    if defined $name && none { $_ eq $name } $self->scheduled_tasks;
 
   return $self->delete_task_resources( $self->_select_teardown_task( qr/\Atask\z/xsm, $TRUE ) );
 }

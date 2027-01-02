@@ -23,14 +23,10 @@ my %response = (
   ListQueueTags => { Tags => { CreatedBy => 'example' } },
   ListDeadLetterSourceQueues => { queueUrls => [] },
   DeleteQueue => {},
-  ListRules          => { Rules => [ { Name => 'example-other' }, { Name => 'example', ScheduleExpression => $schedule } ] },
+  ListRuleNamesByTarget => { RuleNames => ['example'] },
   DescribeRule       => { Name => 'example', State => 'ENABLED', ScheduleExpression => $schedule },
   ListTargetsByRule  => { Targets => [ { Id => 'example' } ] },
-  ListEventBuses     => { EventBuses => [ { Name => 'default' } ] },
-  PutRule            => { RuleArn => 'example-arn' },
-  PutTargets         => { FailedEntryCount => 0 },
   RemoveTargets      => { FailedEntryCount => 0 },
-  EnableRule         => {},
   DisableRule        => {},
   DeleteRule         => {},
 );
@@ -65,14 +61,10 @@ sub respond {
   local *Amazon::API::SQS::DeleteQueue = sub { return respond( 'DeleteQueue', $_[1] ); };
   local *Amazon::API::SQS::SetQueueAttributes = sub { return respond( 'SetQueueAttributes', $_[1] ); };
 
-  local *Amazon::API::EventBridge::ListRules         = sub { return respond( 'ListRules', $_[1] ); };
+  local *Amazon::API::EventBridge::ListRuleNamesByTarget = sub { return respond( 'ListRuleNamesByTarget', $_[1] ); };
   local *Amazon::API::EventBridge::DescribeRule      = sub { return respond( 'DescribeRule', $_[1] ); };
   local *Amazon::API::EventBridge::ListTargetsByRule = sub { return respond( 'ListTargetsByRule', $_[1] ); };
-  local *Amazon::API::EventBridge::ListEventBuses    = sub { return respond( 'ListEventBuses', $_[1] ); };
-  local *Amazon::API::EventBridge::PutRule           = sub { return respond( 'PutRule', $_[1] ); };
-  local *Amazon::API::EventBridge::PutTargets        = sub { return respond( 'PutTargets', $_[1] ); };
   local *Amazon::API::EventBridge::RemoveTargets     = sub { return respond( 'RemoveTargets', $_[1] ); };
-  local *Amazon::API::EventBridge::EnableRule        = sub { return respond( 'EnableRule', $_[1] ); };
   local *Amazon::API::EventBridge::DisableRule       = sub { return respond( 'DisableRule', $_[1] ); };
   local *Amazon::API::EventBridge::DeleteRule        = sub { return respond( 'DeleteRule', $_[1] ); };
 
@@ -135,22 +127,9 @@ sub respond {
     is $events->get_event_bus_name, 'default', 'default bus';
     $events->set_event_bus_name('custom');
 
-    is $events->rule_exists( 'example', $schedule ), 1, 'matching schedule';
-    is_deeply $calls[-1], [ ListRules => { NamePrefix => 'example', EventBusName => 'custom' } ], 'bus and prefix';
-    is $events->rule_exists( 'example', 'rate(10 minutes)' ), -1, 'changed schedule';
-    is $events->rule_exists('missing'), 0, 'no exact match';
-
     is $events->describe_rule('example')->{State}, 'ENABLED', 'rule state';
     is_deeply $calls[-1], [ DescribeRule => { Name => 'example', EventBusName => 'custom' } ], 'describe on bus';
 
-    $events->put_rule( rule_name => 'example', schedule => $schedule, state => 0 );
-    is_deeply $calls[-1], [ PutRule => {
-      Name => 'example', EventBusName => 'custom', ScheduleExpression => $schedule, State => 'DISABLED',
-    } ], 'native schedule and disabled state';
-
-    my $targets = [{ Id => 'example', Arn => 'arn:example' }];
-    ok $events->put_targets( 'example', $targets ), 'put targets';
-    is_deeply $calls[-1], [ PutTargets => { Rule => 'example', EventBusName => 'custom', Targets => $targets } ], 'native targets';
     is_deeply $events->target_exists('example'), { Id => 'example' }, 'target lookup';
     $response{ListTargetsByRule} = { Targets => [ { Id => 'unrelated' }, { Id => 'example' } ] };
     is_deeply $events->target_exists( 'example', 'example' ), { Id => 'example' }, 'select exact target';
@@ -159,10 +138,10 @@ sub respond {
     is_deeply $calls[-1], [ RemoveTargets => { Rule => 'example', EventBusName => 'custom', Ids => ['example'] } ], 'target ID array';
 
     ok $events->disable_rule('example'), 'disable rule';
-    ok $events->enable_rule('example'), 'enable rule';
     ok $events->delete_rule('example'), 'delete rule';
     is_deeply $calls[-1], [ DeleteRule => { Name => 'example', EventBusName => 'custom' } ], 'delete on bus';
-    is_deeply $events->list_event_buses, [{ Name => 'default' }], 'list buses';
+    is_deeply $events->list_rules_by_target('arn:cluster'), ['example'], 'rules of a cluster';
+    is_deeply $calls[-1], [ ListRuleNamesByTarget => { TargetArn => 'arn:cluster', EventBusName => 'custom' } ], 'by ARN';
   };
 
   subtest 'event failures' => sub {
@@ -173,14 +152,11 @@ sub respond {
     like $EVAL_ERROR, qr/AccessDeniedException/sm, 'permission failure not treated as absence';
 
     my $failed = { FailedEntryCount => 1, FailedEntries => [{ TargetId => 'example', ErrorCode => 'InternalException' }] };
-    $response{PutTargets} = $failed;
     $response{RemoveTargets} = $failed;
 
-    ok !defined $events->put_targets( 'example', [{ Id => 'example' }] ), 'partial put failure';
+    ok !defined $events->remove_targets( 'example', 'example' ), 'partial remove failure';
     like $events->get_error, qr/InternalException/sm, 'entry error retained';
     is $events->get_last_result, q{}, 'no successful result';
-
-    ok !defined $events->remove_targets( 'example', 'example' ), 'partial remove failure';
     eval { $events->check_result; };
     like $EVAL_ERROR, qr/InternalException/sm, 'partial failure propagated';
   };

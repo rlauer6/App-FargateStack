@@ -70,6 +70,10 @@ use Test::More;
     return { executionRoleArn => sprintf 'arn:aws:iam::123456789012:role/%s', $self->{roles}->{$arn} // 'example' };
   }
   sub owns_task_definition { return App::FargateStack::Builder::TaskDefinition::owns_task_definition(@_); }
+  sub schedule_group_state { return; }
+  sub find_schedule { return; }
+  sub has_old_rule { my ( $self, $name ) = @_; return !$self->rule_cluster_conflict($name); }
+  sub _delete_schedule_group { return; }
   sub rule_cluster_conflict { return App::FargateStack::Builder::Events::rule_cluster_conflict(@_); }
   sub list_tasks { return shift->{arns} // []; }
   sub describe_tasks { return shift->{details} // []; }
@@ -399,8 +403,7 @@ subtest 'resources of another stack with the same task names' => sub {
     ok eval { App::FargateStack::Builder::_delete_scheduled_task( $builder, 0, 'cron' ); 1; }, 'rule not deleted'
       or diag $EVAL_ERROR;
   }
-  my ($rule) = values %{ $report->{'EventBridge rule'} };
-  is $rule->{Status}, 'Retained', 'rule reported as retained';
+  ok !$report->{'EventBridge rule'}, 'and not reported, because it has nothing to do with this stack';
 
   $builder->{target}->{Arn} = 'arn:aws:ecs:us-east-1:123456789012:cluster/example';
   ok !eval { $builder->_teardown_rule('cron'); 1; }, 'own rule must still be disabled first';

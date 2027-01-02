@@ -18,9 +18,8 @@ use Text::ParseWords qw(shellwords);
 use Role::Tiny;
 
 ########################################################################
-# Task definition families and EventBridge rules are named after the
-# task, and are shared by all stacks in the account and region. The
-# execution role identifies the stack that registered a definition.
+# Task definition families are named after the task, and are shared by
+# all stacks in the account and region. The execution role identifies the stack that registered a definition.
 ########################################################################
 sub owns_task_definition {
 ########################################################################
@@ -51,15 +50,6 @@ sub check_name_conflicts {
       sprintf 'task definition family [%s] is used by another stack (role [%s]); rename the task or set its family',
       $family, basename( $taskdef->{executionRoleArn} // q{-} )
       if $taskdef && !$self->owns_task_definition($taskdef);
-
-    next
-      if !$task->{schedule};
-
-    my $cluster = $self->rule_cluster_conflict($task_name);
-
-    push @conflicts, sprintf 'schedule of task [%s] is used by another stack (cluster [%s]); rename the task', $task_name,
-      $cluster
-      if $cluster;
   }
 
   return $TRUE

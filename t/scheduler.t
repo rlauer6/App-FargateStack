@@ -50,7 +50,7 @@ my ( @calls, @delays, %response );
   foreach my $operation (
     qw(
     CreateSchedule CreateScheduleGroup DeleteSchedule DeleteScheduleGroup GetSchedule GetScheduleGroup
-    ListSchedules ListTagsForResource UpdateSchedule)
+    ListScheduleGroups ListSchedules ListTagsForResource UpdateSchedule)
   ) {
     no strict 'refs'; ## no critic
     *{"Amazon::API::Scheduler::$operation"} = sub {
@@ -88,6 +88,7 @@ subtest 'groups' => sub {
     ListTagsForResource => { Tags             => [ { Key  => 'CreatedBy', Value => 'me' }, { Key => 'App', Value => 'x' } ] },
     ListSchedules       => { Schedules        => [ { Name => 'job' } ] },
     DeleteScheduleGroup => {},
+    ListScheduleGroups  => { ScheduleGroups => [ { Name => 'default' } ] },
   );
 
   is $scheduler->create_schedule_group( $GROUP, { b => 2, a => 1 } ), $GROUP_ARN, 'create';
@@ -101,6 +102,7 @@ subtest 'groups' => sub {
   is_deeply $calls[-1],                               [ ListTagsForResource => { ResourceArn => $GROUP_ARN } ], 'by ARN';
   is_deeply $scheduler->list_schedules($GROUP),       [ { Name => 'job' } ],                                    'schedules';
   is_deeply $calls[-1]->[1], { GroupName => $GROUP }, 'of this group only';
+  is_deeply $scheduler->list_schedule_groups,         [ { Name => 'default' } ], 'all groups';
   ok $scheduler->delete_schedule_group($GROUP), 'delete';
 
   answers( ListTagsForResource => 'AccessDeniedException' );

@@ -18,24 +18,12 @@ Done. What is left is a test on AWS and the release.
 # 1.2.0: EventBridge Scheduler and time zones
 
 Schedules and the windows for autoscaling are in UTC, so a job at 7:00 runs an
-hour earlier or later for a part of the year. The EventBridge rules that we use
-only have UTC, and AWS calls them a legacy feature.
+hour earlier or later for a part of the year. Scheduled tasks use EventBridge
+Scheduler now, which has time zones.
 
-* [ ] **Use EventBridge Scheduler** for all scheduled tasks, with or without a
-      time zone.
-  * Needs a role that trusts `scheduler.amazonaws.com`.
-  * One group of schedules for each stack, with the tag of its owner.
-* [ ] **Tasks that still have a rule** are not moved automatically.
-  * The rule keeps running.
-  * `plan` shows the commands: `disable-scheduled-task`, `delete-schedule` and
-    `apply`.
-  * `apply` stops before it changes anything, until the rule is gone. So a job
-    never runs twice.
-  * We only keep the code to find, disable and delete a rule.
 * [ ] **Smoke test with two scheduled tasks.** All smoke tests have one task, so
       they did not find that only one of several could run (fixed in 1.1.4).
-* [ ] **Raise `schema`**, so that an older version does not create the rule
-      again.
+* [ ] **Smoke test for a stack of 1.1.4** with a rule, which is moved to a schedule.
 * [ ] **`timezone`** for the stack, such as `America/New_York`. A task can have
       a different one. Without it, times are in UTC as they are now.
 

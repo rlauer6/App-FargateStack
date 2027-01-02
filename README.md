@@ -127,6 +127,7 @@
   * [IAM Policy Updates for Queues](#iam-policy-updates-for-queues)
 * [SCHEDULED TASKS](#scheduled-tasks)
   * [Scheduling a Task](#scheduling-a-task)
+  * [Scheduled Tasks of an Older Version](#scheduled-tasks-of-an-older-version)
   * [Running an Adhoc Task](#running-an-adhoc-task)
   * [Services vs Tasks](#services-vs-tasks)
 * [S3 BUCKETS](#s3-buckets)
@@ -528,10 +529,10 @@ Using this minimal configuration and running `app-fargatestack` like this:
 - an IAM  policy that has permissions enabling your worker
 - an ECS task definition that describes your task
 - a CloudWatch log group
-- an EventBridge target event
-- an IAM role for EventBridge
-- an IAM policy for EventBridge
-- an EventBridge rule that schedules the worker
+- a group for the schedules of this stack in EventBridge Scheduler
+- an IAM role for EventBridge Scheduler
+- an IAM policy for EventBridge Scheduler
+- a schedule that starts the worker
 
 ...so as you can see, rolling all of this by hand could be a daunting
 task and one made even more difficult when you decide to use other AWS
@@ -906,7 +907,7 @@ advisory and does not automatically gate `plan` or `apply`.
     app-fargatestack --profile sandbox --region us-east-1 check-permissions
 
 Optional positional arguments are exact IAM role names or paths (not ARNs)
-for PassRole simulation against ECS tasks and EventBridge:
+for PassRole simulation against ECS tasks and EventBridge Scheduler:
 
     app-fargatestack --profile sandbox check-permissions FargateExampleRole FargateExampleTaskRole
 
@@ -1296,7 +1297,7 @@ historical windows. The default polling interval is five seconds.
 
     show cloudtrail-events task-name start-time [end-time]
 
-Inspect CloudTrail RunTask events for the stack's EventBridge role
+Inspect CloudTrail RunTask events for the stack's scheduler role
 and correlate successful launches with ECS task status where available.
 Useful when a scheduled job never starts and nothing is logged.
 
@@ -1304,7 +1305,7 @@ Useful when a scheduled job never starts and nothing is logged.
 
 The stack must still contain a scheduled event. Events can take time
 to appear in CloudTrail. In a multi-schedule stack, the results are
-filtered by the shared EventBridge role, not guaranteed to be exclusive
+filtered by the shared scheduler role, not guaranteed to be exclusive
 to the named task. Use `--output json` for structured results.
 
 ### plan
@@ -1519,11 +1520,10 @@ redeploy to request a fresh deployment.
 
     update-target [task-name]
 
-Update an existing scheduled EventBridge target to use the latest
-active ECS task definition revision for its configured family. No
-task definition JSON or registration is required. Other target settings
-are preserved. The recorded task ARN is updated after success.
-`--dry-run` previews the update without changing the target or saving
+Update the schedule of a task to use the latest active ECS task definition
+revision for its configured family. No task definition JSON or registration
+is required. Other settings of the schedule are preserved. The recorded task ARN is updated after success.
+`--dry-run` previews the update without changing the schedule or saving
 the ARN. Use plan and apply to reconcile changes to the schedule itself.
 
 ### version
@@ -1565,7 +1565,7 @@ before planning. Use the workflow appropriate to your change:
     Change service secrets or EFS      plan, apply, update-service
     Change service security_groups     plan, update-service
     Add bucket or queue                plan, apply (update-service if definition changes)
-    Change scheduled rule              plan, apply
+    Change a schedule                  plan, apply
     Change allow_ports                 plan, apply
     Force a new task revision          plan, register-task
     Point service at latest revision   update-service
@@ -1635,7 +1635,7 @@ command reference for its options and time-range syntax.
 
 The credentials used to run the CLI, the ECS execution role, and the
 ECS task role serve different purposes. Scheduled workloads also
-have a shared EventBridge role. By default the framework creates the
+have a shared scheduler role. By default the framework creates the
 roles and their inline policies; names are derived from app.name.
 
 ## Task Execution Role vs. Task Role
@@ -1676,13 +1676,15 @@ You need permission for `iam:GetPolicy`, `iam:ListAttachedRolePolicies`,
 
 ## The Role for Scheduled Tasks
 
-For a scheduled task, events\_role is the role that EventBridge assumes
-to launch the task and pass the ECS roles.
+EventBridge Scheduler uses the role in `scheduler_role` to launch the tasks and
+to pass the ECS roles. Only the schedules in the group of this stack can use it.
+
+Versions before 1.2.0 had another one, `events_role`. See
+["Scheduled Tasks of an Older Version"](#scheduled-tasks-of-an-older-version).
 
 ## Task Names
 
-Task definition families and schedule rules are named after the task and
-are shared by all stacks in the same account and region. Use distinct task
+Task definition families are named after the task and are shared by all stacks in the same account and region. Use distinct task
 names in different stacks. Plan reports a name that is in use by another
 stack and apply stops before creating resources, unless force is
 supplied. A different family can be specified for a task definition.
@@ -2222,9 +2224,11 @@ and deployment sections of this manual.
     task_role:
       name:
       policy_name:
-    events_role:
+    scheduler_role:
       name:
       policy_name:
+    schedule_group:
+      name:                # default: app.name
     security_groups:
       fargate:
         group_name:
@@ -2295,7 +2299,6 @@ and deployment sections of this manual.
         allow_ports: []      # http, https or numbers, open for the VPC
         security_groups: []  # names or ids of groups that already exist
         schedule:
-        event_bus_name:
         tags: {}            # scheduled task launch tags
         desired_count:
         port:
@@ -2328,8 +2331,8 @@ and deployment sections of this manual.
 
 During plan and apply the framework adds names, IDs and ARNs of
 discovered or provisioned resources. Examples include account, id,
-last\_updated, schema, updated\_by, cluster.arn, role.arn, task\_role.arn, events\_role.arn,
-log\_group.arn, queue.arn, queue.url, dlq.arn, task arn, image\_digest,
+last\_updated, schema, updated\_by, cluster.arn, role.arn, task\_role.arn, scheduler\_role.arn,
+schedule\_group.arn, log\_group.arn, queue.arn, queue.url, dlq.arn, task arn, image\_digest,
 target\_group\_arn, listener rules, EFS ARN and WAF state.
 
 `updated_by` is the version of App::FargateStack that saved the file. `schema`
@@ -2612,7 +2615,7 @@ ensure it grants the actions required by your worker.
 # SCHEDULED TASKS
 
 The Fargate stack framework allows you to schedule container-based jobs
-using AWS EventBridge. This is useful for recurring tasks like report generation,
+using EventBridge Scheduler. This is useful for recurring tasks like report generation,
 batch processing, database maintenance, and other periodic workflows.
 
 A scheduled task is defined like any other task, using `type: task`, and
@@ -2639,8 +2642,9 @@ You can write a schedule in plain words:
     monthly on 1 at 06:00    a day of the month, or last
 
 A time can be `07:00`, `7am` or `7:30pm`. `7` is not accepted, because it
-could be in the morning or in the evening. `every 15 minutes` starts when the
-rule is created, not on the hour.
+could be in the morning or in the evening. `every 15 minutes` starts as soon
+as the schedule is created, and not on the hour. So `every 6 hours` also runs
+right after the first `apply`.
 
 You can also use the first 5 fields of a line from a crontab. Put it in quotes,
 because `*` has a meaning in YAML:
@@ -2652,28 +2656,58 @@ Days of the week have the meaning that they have in a crontab, where Sunday is
 with a day of the week, use two tasks for that.
 
 Or use an [expression of
-AWS](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-scheduled-rule-pattern.html):
+AWS](https://docs.aws.amazon.com/scheduler/latest/UserGuide/schedule-types.html):
 
     cron(0 2 * * ? *)
     rate(15 minutes)
 
 What you write stays in the configuration file. `plan` shows the expression
-that is used for EventBridge and when it runs next. Use ["schedule"](#schedule) to try a
+that is used for AWS and when it runs next. Use ["schedule"](#schedule) to try a
 schedule without a stack.
 
-The framework will automatically create an EventBridge rule tied to
-the task definition. When triggered, it will launch a one-off Fargate
-task based on the configuration. The EventBridge rule is named using
-the pattern "&lt;task>-schedule".
+The framework creates a schedule with the name of the task. It launches a
+one-off Fargate task based on the configuration. The schedules of a stack are
+in a group, which has the name of the stack. Set `schedule_group.name` if
+there is already another group with this name.
 
 All scheduled tasks support environment variables, secrets, and other
 standard task features. The optional tags mapping supplies tags for
-scheduled task launches. The rule is enabled when created or replaced by apply.
+scheduled task launches. A schedule is enabled when it is created. If you
+disable it, it stays disabled, also if `apply` changes it.
 
 Disable the schedule with disable-scheduled-task and enable it with
 enable-scheduled-task. Use show cloudtrail-events to diagnose failed
 launches, including missing PassRole authorization when no task or
 container logs are produced. See the command reference for syntax.
+
+If you remove `schedule:` or the task from the configuration file, the schedule
+still runs. `plan` shows it, and the commands to delete it:
+
+    app-fargatestack disable-scheduled-task daily-report
+    app-fargatestack delete-schedule daily-report
+
+## Scheduled Tasks of an Older Version
+
+Versions before 1.2.0 created an EventBridge rule for each scheduled task. Such a
+rule still runs, but it is not changed any more, and you must delete it before
+you can use `apply`. `plan` shows the commands:
+
+    app-fargatestack disable-scheduled-task daily-report
+    app-fargatestack delete-schedule daily-report
+    app-fargatestack apply
+
+Good to know:
+
+- Nothing runs between `delete-schedule` and the end of `apply`, so
+choose a time when no task is due.
+- A task that was disabled is enabled after `apply`. Disable it again if
+it should not run.
+- `apply` deletes the role in `events_role`, if nothing else uses it.
+- You can remove `event_bus_name`, which is not used any more.
+- App::FargateStack 1.1.4 stops if it finds a configuration file that was
+used for schedules. Versions before that do not notice, and would create a rule
+again. So use `disable-scheduled-task` and `delete-schedule` of this version
+before you go back to one of them.
 
 ## Running an Adhoc Task
 
@@ -3394,7 +3428,7 @@ To review application logs without following the stream:
 ## My scheduled task never starts
 
 If a scheduled task produces neither logs nor stopped tasks, the
-EventBridge invocation itself may have failed before ECS accepted it.
+invocation by EventBridge Scheduler may have failed before ECS accepted it.
 
     app-fargatestack -c nightly.yml show cloudtrail-events report 15m
 
@@ -3403,7 +3437,7 @@ For example, a CloudTrail entry may show:
     Error Code     Error Message
     AccessDenied   ... not authorized to perform iam:PassRole ...
 
-Check the EventBridge role's permission to run the task and pass its
+Check the scheduler role's permission to run the task and pass its
 execution and task roles. CloudTrail events may take time to appear.
 The command requires a stack still configured with a scheduled task;
 run it before removing the schedule or destroying the stack.
@@ -3469,9 +3503,8 @@ Redeploy uses the service's current revision; it cannot change a
 digest-pinned image reference. The service status table shows the task
 definition revision and running image digest where available.
 
-For scheduled tasks, ensure the EventBridge target points to the
-intended registered revision. Registering a task also updates its
-existing scheduled target. Review the appropriate deployment workflow
+For scheduled tasks, ensure the schedule uses the intended registered
+revision. Registering a task also updates its schedule. Review the appropriate deployment workflow
 before making changes.
 
 Use versioned images where practical.

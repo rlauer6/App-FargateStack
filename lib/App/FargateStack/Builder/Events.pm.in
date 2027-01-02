@@ -3,13 +3,8 @@ package App::FargateStack::Builder::Events;
 use strict;
 use warnings;
 
-use App::FargateStack::Builder::Utils qw(log_die);
 use App::FargateStack::Constants;
-use Carp;
-use Data::Compare;
-use Data::Dumper;
 use English qw(-no_match_vars);
-use JSON;
 
 use Role::Tiny;
 
@@ -24,7 +19,7 @@ sub rule_cluster_conflict {
   my $config = $self->get_config;
 
   my $event = $self->fetch_events;
-  $event->set_event_bus_name( $config->{tasks}->{$task_name}->{event_bus_name} // 'default' );
+  $event->set_event_bus_name( ( $config->{tasks}->{$task_name} // {} )->{event_bus_name} // 'default' );
 
   my $target
     = $event->target_exists( $self->create_default( 'rule-name', $task_name ), $self->create_default( 'rule-id', $task_name ) );
@@ -37,139 +32,6 @@ sub rule_cluster_conflict {
     if !defined $cluster || $cluster eq $cluster_name;
 
   return $cluster;
-}
-
-########################################################################
-sub create_event_target {
-########################################################################
-  my ( $self, $task_name ) = @_;
-
-  my ( $config, $dryrun, $tasks ) = $self->common_args(qw(config dryrun tasks));
-
-  my $region = $self->get_region;
-
-  my $account = $self->get_account;
-
-  my $task = $tasks->{$task_name};
-
-  my $events_role = $config->{events_role};
-
-  my $task_definition_arn = $task->{arn} // $EMPTY;
-
-  my @subnets = @{ $self->get_subnets->{private} // [] };
-
-  croak 'ERROR: scheduled tasks require at least one private subnet'
-    if !@subnets;
-
-  my $tags = $self->build_run_tags( $task_name => $task );
-
-  my $target = [
-    { Id            => $self->create_default( 'rule-id', $task_name ),
-      Arn           => $config->{cluster}->{arn},
-      RoleArn       => $events_role->{arn},
-      EcsParameters => {
-        Tags                 => $tags,
-        TaskDefinitionArn    => $task_definition_arn,
-        TaskCount            => 1,
-        LaunchType           => 'FARGATE',
-        Group                => 'schedule:' . $task_name,
-        EnableECSManagedTags => JSON::true,
-        EnableExecuteCommand => JSON::false,
-        PropagateTags        => 'TASK_DEFINITION',
-        NetworkConfiguration => {
-          awsvpcConfiguration => {
-            Subnets        => [ $subnets[0] ],
-            SecurityGroups => [ $self->task_security_groups($task_name) ],
-            AssignPublicIp => 'DISABLED'
-          }
-        }
-      }
-    }
-  ];
-
-  my $rule_name = $self->create_default( 'rule-name', $task_name );
-
-  my $event = $self->fetch_events;
-  $event->set_event_bus_name( $task->{event_bus_name} // 'default' );
-
-  my $current_target = $event->target_exists( $rule_name, $target->[0]->{Id} );
-
-  if ( $current_target && Compare( $target->[0], $current_target ) ) {
-    $self->log_info( sprintf 'events: [%s] target exists...skipping', $task_name );
-    $self->inc_existing_resources( 'events:target' => [$task_name] );
-
-    return;
-  }
-
-  if ($current_target) {
-    $self->display_diffs( $current_target, $target->[0], { style => 'Table', title => 'rule target differs' } );
-  }
-
-  my $action = $current_target ? 'replaced' : 'created';
-
-  $self->log_warn( sprintf 'events: target [%s] will be %s...%s', $task_name, $action, $dryrun );
-
-  $self->inc_required_resources( 'events:target' => [$task_name] );
-
-  return
-    if $dryrun;
-
-  $self->log_warn( 'events: creating target for rule [%s]...', $rule_name );
-
-  my $result = $event->put_targets( $rule_name, $target );
-  $event->check_result(
-    message => 'ERROR: could not create target [%s] for rule [%s]',
-    params  => [ to_json( $target, { pretty => $TRUE } ), $rule_name ]
-  );
-
-  return;
-}
-
-########################################################################
-sub update_rule_state {
-########################################################################
-  my ( $self, $state ) = @_;
-
-  my ( $config, $tasks, $dryrun ) = $self->common_args(qw(config tasks dryrun));
-
-  my ($task_name) = $self->get_args;
-
-  my $err;
-
-  if ( !$task_name ) {
-    ( $task_name, $err ) = grep { defined $tasks->{$_}->{schedule} } keys %{$tasks};
-  }
-
-  croak sprintf "%s %s-scheduled-task task-name\n", $ENV{SCRIPT_NAME}, $state ? 'enable' : 'disable'
-    if !$task_name || $err;
-
-  my $cluster = $self->rule_cluster_conflict($task_name);
-
-  croak sprintf 'ERROR: schedule of task [%s] is used by another stack (cluster [%s])', $task_name, $cluster
-    if $cluster && !$self->get_force;
-
-  my $rule_name = sprintf '%s-schedule', $task_name;
-
-  my $event = $self->fetch_events;
-  $event->set_event_bus_name( $tasks->{$task_name}->{event_bus_name} // 'default' );
-
-  my $result = $event->describe_rule($rule_name);
-
-  log_die( $self, "could not describe rule: [%s]\n%s", $rule_name, $event->get_error )
-    if !$result;
-
-  $self->log_warn( 'events: current state: [%s] for rule [%s]...will be updated to [%s]...%s',
-    $result->{State}, $rule_name, ( $state ? 'ENABLED' : 'DISABLED' ), $dryrun );
-
-  return
-    if $dryrun;
-
-  $result = $state ? $event->enable_rule($rule_name) : $event->disable_rule($rule_name);
-
-  log_die( $self, "could not update rule: [%s]\n%s", $rule_name, $event->get_error )
-    if !$result && $event->get_error;
-
-  return;
 }
 
 ########################################################################

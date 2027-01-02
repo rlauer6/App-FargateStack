@@ -50,6 +50,7 @@ my @groups = (
   with 'App::FargateStack::Builder::SecurityGroup';
   with 'App::FargateStack::Builder::Service';
   with 'App::FargateStack::Builder::Events';
+  with 'App::FargateStack::Builder::Scheduler';
 
   sub new {
     my ( $class, $security_groups, %task ) = @_;
@@ -90,7 +91,6 @@ my @groups = (
   sub create_default         { return 'my-app-schedule'; }
   sub set_event_bus_name     { return; }
   sub target_exists          { return shift->{target}; }
-  sub put_targets            { my ( $self, $name, $target ) = @_; $self->{target} = $target->[0]; return {}; }
   sub create_service         { my ( $self, %args ) = @_; $self->{service} = \%args; return {}; }
   sub list_services          { return shift->{deployed} ? ['arn:service/my-cluster/my-app'] : []; }
   sub describe_services      { return [ { networkConfiguration => { awsvpcConfiguration => shift->{deployed} } } ]; }
@@ -176,24 +176,14 @@ subtest 'service' => sub {
 
 subtest 'scheduled task' => sub {
   my $stack = Local::Stack->new;
-  my $groups
-    = sub { return $stack->{target}->{EcsParameters}->{NetworkConfiguration}->{awsvpcConfiguration}->{SecurityGroups}; };
+  my $groups = sub {
+    return $stack->schedule_target('my-app')->{EcsParameters}->{NetworkConfiguration}->{awsvpcConfiguration}->{SecurityGroups};
+  };
 
-  $stack->create_event_target('my-app');
   is_deeply $groups->(), ['sg-01'], 'only our group';
 
   $stack->{config}->{tasks}->{'my-app'}->{security_groups} = ['postgres-access'];
-  $stack->create_event_target('my-app');
-  is $stack->{diffs}, 1, 'the target is different';
   is_deeply $groups->(), [qw(sg-01 sg-02)], 'group added';
-
-  $stack->create_event_target('my-app');
-  is $stack->{diffs},    1, 'no change the next time';
-  is $stack->{existing}, 1, 'target exists';
-
-  delete $stack->{config}->{tasks}->{'my-app'}->{security_groups};
-  $stack->create_event_target('my-app');
-  is_deeply $groups->(), ['sg-01'], 'group removed';
 };
 
 subtest 'service that exists' => sub {

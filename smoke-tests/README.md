@@ -11,7 +11,7 @@ changed.
 - `app-fargatestack` installed and available in `PATH`.
 - Bash, Perl with `YAML`, `curl`, and `dig`.
 - AWS credentials for the `sandbox` profile (ECS, ECR, IAM, EC2, ACM,
-  EventBridge, CloudWatch, etc.) and the `prod` profile for Route53.
+  EventBridge Scheduler, CloudWatch, etc.) and the `prod` profile for Route53.
 - A VPC with suitable subnets and network access to ECR and CloudWatch.
 - The `helloworld:latest` and `http-test:latest` images in sandbox ECR.
   See the App::FargateStack examples and Docker image build instructions.

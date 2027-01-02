@@ -98,6 +98,32 @@ my $ROLE    = 'SchedulerMyAppRole';
     return $schedule;
   }
 
+  sub enable_schedule  { my ( $self, $group, $name ) = @_; return $self->_state( $name, 'ENABLED' ); }
+  sub disable_schedule { my ( $self, $group, $name ) = @_; return $self->_state( $name, 'DISABLED' ); }
+
+  sub _state {
+    my ( $self, $name, $state ) = @_;
+    push @main::calls, "$name $state";
+    return $main::aws{schedules}->{$name}->{State} = $state;
+  }
+
+  sub list_schedules {
+    return [ map { { Name => $_ } } sort keys %{ $main::aws{schedules} // {} } ];
+  }
+
+  sub delete_schedule {
+    my ( $self, $group, $name ) = @_;
+    push @main::calls, "delete schedule $name";
+    return delete $main::aws{schedules}->{$name} ? {} : $self->fail('API ERROR(404)');
+  }
+
+  sub delete_schedule_group {
+    my ( $self, $name ) = @_;
+    push @main::calls, "delete group $name";
+    delete @main::aws{qw(group schedules)};
+    return {};
+  }
+
   # IAM
   sub role_exists {
     my ( $self, $name ) = @_;
@@ -145,6 +171,22 @@ my $ROLE    = 'SchedulerMyAppRole';
   sub list_rules_by_target {
     return [ map {m{\Adefault/(.*)}xsm} sort keys %{ $main::aws{rules} // {} } ];
   }
+
+  sub disable_rule {
+    my ( $self, $name ) = @_;
+    push @main::calls, "disable rule $name";
+    $main::aws{rules}->{"$main::aws{bus}/$name"}->{State} = 'DISABLED';
+    return {};
+  }
+
+  sub remove_targets { return {}; }
+
+  sub delete_rule {
+    my ( $self, $name ) = @_;
+    push @main::calls, "delete rule $name";
+    return delete $main::aws{rules}->{"$main::aws{bus}/$name"};
+  }
+
   sub list_targets_by_rule { my ( $self, $name ) = @_; return [ $main::aws{rules}->{"default/$name"} ]; }
 
   package Local::Stack;
@@ -157,6 +199,8 @@ my $ROLE    = 'SchedulerMyAppRole';
   sub get_config             { return shift->{config}; }
   sub get_dryrun             { return shift->{dryrun}; }
   sub get_cache              { return q{}; }
+  sub get_args               { return @{ shift->{args} // [] }; }
+  sub get_force              { return 1; }
   sub get_region             { return 'us-east-1'; }
   sub get_account            { return $ACCOUNT; }
   sub get_subnets            { return shift->{subnets} // { private => [qw(subnet-1 subnet-2)] }; }
@@ -409,6 +453,148 @@ subtest 'rule of an older version' => sub {
   $config->{events_role}->{name} = 'custom';
   is build($config), 5, 'a role of your own';
   like "@log", qr/\[custom\]\sin\sevents_role\sis\snot\sused\sany\smore/xsm, 'is not deleted';
+};
+
+########################################################################
+# A command, with its error message or what it has changed
+########################################################################
+sub command {
+########################################################################
+  my ( $config, $code, %options ) = @_;
+
+  @log   = ();
+  @calls = ();
+
+  my $stack = Local::Stack->new( config => $config, dryrun => q{}, %options );
+
+  return eval { $code->($stack); return join q{,}, @calls; } // $EVAL_ERROR;
+}
+
+my $ENABLE  = sub { return shift->set_schedule_state(1); };
+my $DISABLE = sub { return shift->set_schedule_state(0); };
+
+subtest 'enable and disable' => sub {
+  %aws = ();
+  my $config = config();
+  my @report = ( args => ['report'] );
+
+  like command( $config, $ENABLE, @report ), qr/no\sschedule\sfor\s\[report\][.]\sUse\splan\sand\sapply/xsm, 'before apply';
+
+  build($config);
+
+  is command( $config, $DISABLE, @report, dryrun => '(dryrun)' ), q{}, 'dryrun';
+  is command( $config, $DISABLE, @report ), 'report DISABLED', 'disable';
+  is command( $config, $DISABLE, @report ), q{},               'nothing to do the second time';
+  like "@log", qr/already\s\[DISABLED\]/xsm, 'says so';
+  is command( $config, $ENABLE, @report ), 'report ENABLED', 'enable';
+
+  like command( $config, $DISABLE ), qr/\Ausage:.*disable-scheduled-task/xsm, 'there are two';
+  like command( $config, $DISABLE, args => ['web'] ),   qr/no\sschedule/xsm, 'not a scheduled task';
+  like command( $config, $DISABLE, args => ['other'] ), qr/no\sschedule/xsm, 'not a task';
+  ok !exists $config->{tasks}->{other}, 'not added to the configuration';
+
+  delete $config->{tasks}->{sync};
+  is command( $config, $DISABLE ), 'report DISABLED', 'only one';
+
+  # a group with our name
+  $aws{group}->{tags}->{CreatedBy} = 'somebody';
+  like command( $config, $ENABLE, @report ), qr/no\sschedule\sfor/xsm, 'not in the group of somebody else';
+};
+
+subtest 'rule of an older version: commands' => sub {
+  %aws = ( rules => { 'default/report-schedule' => rule($CLUSTER) } );
+  my $config = config();
+  my @report = ( args => ['report'] );
+
+  like command( $config, $ENABLE, @report ), qr/rule\sof\s\[report\]\smust\sbe\sdeleted/xsm, 'is not enabled';
+  is command( $config, $DISABLE, @report ), 'disable rule report-schedule', 'is disabled';
+
+  my $delete = sub { return shift->App::FargateStack::Builder::_delete_scheduled_task( 0, 'report' ); };
+  is command( $config, $delete, dryrun => '(dryrun)' ), q{}, 'dryrun';
+  is command( $config, $delete ), 'delete rule report-schedule', 'is deleted';
+  ok !$aws{rules}->{'default/report-schedule'}, 'gone';
+
+  $aws{rules}->{'default/report-schedule'} = rule('arn:cluster/other');
+  like command( $config, $DISABLE, @report ), qr/no\sschedule/xsm, 'the rule of another stack';
+  is command( $config, $delete ), q{}, 'is not deleted';
+};
+
+subtest 'task without a schedule' => sub {
+  %aws = ();
+  my $config = config();
+  build($config);
+
+  my $delete = sub { return shift->cmd_delete_schedule; };
+  my @sync   = ( args => ['sync'] );
+
+  like command( $config, $delete, args => ['nothing'] ), qr/not\sa\sscheduled\stask,\sand\shas\sno\sschedule/xsm, 'wrong name';
+
+  foreach my $change ( sub { delete $config->{tasks}->{sync}->{schedule} }, sub { delete $config->{tasks}->{sync} } ) {
+    $change->();
+    my $report = sub { return shift->report_other_schedules; };
+
+    $aws{schedules}->{sync}->{State} = 'ENABLED';
+    command( $config, $report );
+    like "@log", qr/\[sync\]\sis\snot\sa\sscheduled\stask\sany\smore,\sbut\sits\sschedule\sstill\sruns/xsm, 'plan says so';
+    like "@log", qr/disable-scheduled-task\ssync\sand\sdelete-schedule\ssync/xsm,                           'and what to do';
+  }
+
+  like command( $config, $delete, @sync ), qr/disable\sscheduled\stask\s\[sync\]\sfirst/xsm, 'not while it runs';
+  is command( $config, $DISABLE, @sync ),                               'sync DISABLED',        'disable';
+  is command( $config, $delete, @sync, dryrun => '(dryrun)' ),          q{},                    'dryrun';
+  is command( $config, $delete, @sync ),                                'delete schedule sync', 'delete';
+  is command( $config, sub { return shift->report_other_schedules; } ), q{},                    'done';
+  is_deeply \@log, [], 'no message';
+};
+
+subtest 'destroy' => sub {
+  my $group = sub { return shift->App::FargateStack::Builder::_delete_schedule_group(0); };
+  my $task  = sub { return shift->App::FargateStack::Builder::_delete_scheduled_task( 0, 'report' ); };
+
+  my $status = sub {
+    my ( $config, $code, %options ) = @_;
+
+    local $App::FargateStack::Builder::TEARDOWN_REPORT = {};
+    my $result = command( $config, $code, %options );
+
+    return ( $result,
+      map {"$_->{Resource} $_->{Identifier} $_->{Status}"}
+      map { values %{$_} } values %{$App::FargateStack::Builder::TEARDOWN_REPORT} );
+  };
+
+  %aws = ();
+  my $config = config();
+  delete $config->{tasks}->{sync}->{schedule};
+  build($config);
+
+  like command( $config, $task ), qr/disable\sscheduled\stask\s\[report\]\sfirst/xsm, 'not while it runs';
+  $aws{schedules}->{report}->{State} = 'DISABLED';
+
+  is_deeply [ $status->( $config, $task, dryrun => '(dryrun)' ) ], [ q{}, 'Schedule report Proposed' ], 'dryrun';
+  is_deeply [ $status->( $config, $task ) ], [ 'delete schedule report', 'Schedule report Removed' ], 'schedule';
+  is_deeply [ $status->( $config, $task ) ], [ q{},                      'Schedule report Absent' ],  'the second time';
+
+  is_deeply [ $status->( $config, $group, dryrun => '(dryrun)' ) ], [ q{}, 'Schedule group my-app Proposed' ], 'dryrun';
+  ok $config->{schedule_group}, 'configuration is not changed';
+
+  # somebody has added one in the console
+  $aws{schedules}->{theirs} = { State => 'ENABLED', Target => { RoleArn => 'arn:role/theirs' } };
+  is_deeply [ $status->( $config, $group ) ], [ q{}, 'Schedule group my-app Retained' ], 'group with another schedule';
+  ok $aws{schedules}->{theirs}, 'is not deleted';
+  delete $aws{schedules}->{theirs};
+
+  # one of a task that is not in the configuration
+  $aws{schedules}->{old} = { State => 'DISABLED', Target => { RoleArn => "arn:role/$ROLE" } };
+  is command( $config, $group ), 'delete schedule old,delete group my-app', 'our own schedules, then the group';
+  ok !$config->{schedule_group}, 'not in the configuration';
+  is command( $config, $group ), q{}, 'nothing to do the second time';
+
+  $config->{schedule_group} = { name => 'my-own', arn => $GROUP };
+  is_deeply [ $status->( $config, $group ) ], [ q{}, 'Schedule group my-own Absent' ], 'already deleted';
+  is_deeply $config->{schedule_group}, { name => 'my-own' }, 'keeps a name of your own';
+
+  %aws = ( group => { Arn => $GROUP, State => 'ACTIVE', tags => { CreatedBy => 'somebody' } } );
+  is_deeply [ $status->( $config, $group ) ], [ q{}, 'Schedule group my-own Retained' ], 'group of somebody else';
 };
 
 done_testing;

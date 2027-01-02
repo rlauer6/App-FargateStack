@@ -145,7 +145,6 @@
 
 # ./lib/App/FargateStack/Builder/Events.pm.in
 ./lib/App/FargateStack/Builder/Events.pm: \
-    ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Constants.pm
 
 # ./lib/App/FargateStack/Builder/HTTPService.pm.in

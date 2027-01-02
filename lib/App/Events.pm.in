@@ -46,7 +46,7 @@ sub _validate_response {
 ########################################################################
   my ( $self, $operation, $response ) = @_;
 
-  if ( $operation eq 'PutTargets' || $operation eq 'RemoveTargets' ) {
+  if ( $operation eq 'RemoveTargets' ) {
     croak sprintf '%s failed: %s', $operation, encode_json( $response->{FailedEntries} // [] )
       if $response->{FailedEntryCount};
   }
@@ -90,46 +90,6 @@ sub list_rules_by_target {
 }
 
 ########################################################################
-sub list_event_buses {
-########################################################################
-  my ($self) = @_;
-
-  return $self->_request( 'ListEventBuses', {}, 'EventBuses' );
-}
-
-########################################################################
-#  0 => does not exist
-#  1 => exists and schedule has not changed
-# -1 => exists and schedule has changed
-########################################################################
-sub rule_exists {
-########################################################################
-  my ( $self, $rule_name, $schedule ) = @_;
-
-  my $rules = $self->_request( 'ListRules', { NamePrefix => $rule_name, EventBusName => $self->get_event_bus_name }, 'Rules', );
-
-  $self->check_result( message => 'ERROR: could not list rules for [%s]', $rule_name );
-
-  my ($rule) = grep { $_->{Name} eq $rule_name } @{ $rules // [] };
-
-  return $FALSE
-    if !$rule;
-
-  return 1
-    if !defined $schedule;
-
-  return $schedule eq ( $rule->{ScheduleExpression} // q{} ) ? 1 : -1;
-}
-
-########################################################################
-sub enable_rule {
-########################################################################
-  my ( $self, $rule_name ) = @_;
-
-  return $self->_request( 'EnableRule', { Name => $rule_name, EventBusName => $self->get_event_bus_name } );
-}
-
-########################################################################
 sub disable_rule {
 ########################################################################
   my ( $self, $rule_name ) = @_;
@@ -143,27 +103,6 @@ sub delete_rule {
   my ( $self, $rule_name ) = @_;
 
   return $self->_request( 'DeleteRule', { Name => $rule_name, EventBusName => $self->get_event_bus_name } );
-}
-
-########################################################################
-sub put_rule {
-########################################################################
-  my ( $self, %args ) = @_;
-
-  my ( $rule_name, $schedule, $state, $event_pattern ) = @args{qw(rule_name schedule state event_pattern)};
-
-  $event_pattern = encode_json($event_pattern)
-    if ref $event_pattern;
-
-  return $self->_request(
-    'PutRule',
-    { Name         => $rule_name,
-      EventBusName => $self->get_event_bus_name,
-      defined $schedule      ? ( ScheduleExpression => $schedule )                       : (),
-      defined $event_pattern ? ( EventPattern       => $event_pattern )                  : (),
-      defined $state         ? ( State              => $state ? 'ENABLED' : 'DISABLED' ) : (),
-    },
-  );
 }
 
 ########################################################################
@@ -187,14 +126,6 @@ sub target_exists {
   my ($target) = grep { $_->{Id} eq $id } @{$targets};
 
   return $target;
-}
-
-########################################################################
-sub put_targets {
-########################################################################
-  my ( $self, $rule, $targets ) = @_;
-
-  return $self->_request( 'PutTargets', { Rule => $rule, Targets => $targets, EventBusName => $self->get_event_bus_name }, );
 }
 
 ########################################################################
