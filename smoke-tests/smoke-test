@@ -54,6 +54,7 @@ metadata=$(perl -MYAML=LoadFile -e '
   my $task = $config->{tasks}->{$name};
   my $type = $task->{type} // q{};
   $type = "scheduled" if $type eq "task" && $task->{schedule};
+  $type = "network" if $type eq "http" && ($config->{route53} // q{}) eq "false";
   my $expected = ($task->{command} // q{}) eq "/bin/false" ? 1 : 0;
   my $route53 = ref $config->{route53} ? $config->{route53}->{profile} : undef;
   print join("\n", $name, $type, $config->{domain} // q{}, $expected,
@@ -70,7 +71,7 @@ route53_profile=${fields[6]}
 
 case "$type" in
     task|scheduled|daemon) ;;
-    http|https) [[ -n "$domain" ]] || fail "domain is required for $type" ;;
+    http|https|network) [[ -n "$domain" ]] || fail "domain is required for $type" ;;
     *) fail "unsupported smoke test type: $type" ;;
 esac
 [[ "$expected_exit" =~ ^[0-9]{1,3}$ ]] && (( 10#$expected_exit <= 255 )) ||
@@ -98,6 +99,7 @@ run() {
 }
 
 # Everything that would be changed ends in (dryrun), and is counted at the end
+last_plan=
 check_no_changes() {
     local output changes
     output=$(run plan) || fail 'plan failed'
@@ -107,6 +109,7 @@ check_no_changes() {
     grep -qE 'builder: 0 resources will be created or updated' <<< "$output" ||
         fail 'plan should show that 0 resources will be created or updated'
     echo 'Verified: no changes' | tee -a "$log"
+    last_plan=$output
 }
 
 apply_again() {
@@ -254,6 +257,96 @@ check_web() {
     fi
 }
 
+# --- network-smoke.yml ---
+
+probe() {
+    echo ">>> network-probe $*" | tee -a "$log"
+    "$(dirname "${BASH_SOURCE[0]}")/network-probe" "$smoke_test" "$@" 2>&1 | tee -a "$log"
+}
+
+# $config is the configuration, and $task the task
+edit_config() {
+    echo ">>> edit: $1" | tee -a "$log"
+    perl -MYAML=LoadFile,DumpFile -e '
+      my ($file, $name, $code) = @ARGV;
+      my $config = LoadFile($file);
+      my $task = $config->{tasks}->{$name};
+      eval "$code; 1" or die $@;
+      DumpFile($file, $config);
+    ' "$smoke_test" "$task" "$1"
+}
+
+plan_says() {
+    [[ "$last_plan" == *"$1"* ]] || fail "plan should say: $1"
+}
+
+# There is no DNS record, so send the domain to the load balancer
+check_access() {
+    local expected=$1 name address code status deadline=$((SECONDS + timeout))
+    name=$(sed -n "s/.*Your DNS needs this record: $domain CNAME \([^[:space:]]*\).*/\1/p" "$log" | tail -n 1)
+    [[ -n "$name" ]] || fail 'the DNS record was not shown'
+
+    while :; do
+        address=$(dig +time=3 +tries=1 +short "$name" A |
+                      awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { if (!found++) print }') || address=
+        if [[ -n "$address" ]]; then
+            status=0
+            code=$(curl -sS -o /dev/null --connect-timeout 5 --max-time 10 --resolve "$domain:80:$address" \
+                        -w '%{http_code}' "http://$domain/" 2>> "$log") || status=$?
+            echo "$domain -> $name [$address]: HTTP $code, curl exit status $status" | tee -a "$log"
+            # a security group drops the connection, so curl times out (28)
+            if [[ "$expected" == open && "$code" == 200 ]] ||
+                   [[ "$expected" == closed && "$status" == 28 && "$code" == 000 ]]; then
+                echo "Verified: $expected" | tee -a "$log"
+                return 0
+            fi
+        fi
+        (( SECONDS < deadline )) || fail "the load balancer should be $expected"
+        sleep "$interval"
+    done
+}
+
+check_network() {
+    check_access open
+
+    # who can use the load balancer
+    probe create
+    edit_config '$config->{alb}->{security_groups} = ["lps-smoke-network-test"]'
+    apply_again
+    plan_says 'NOBODY CAN USE IT'
+    check_access closed
+    probe allow
+    check_access open
+
+    # it must not be open for everyone again
+    edit_config 'delete $config->{alb}->{security_groups}'
+    apply_again
+    plan_says 'the load balancer is still restricted'
+    probe deny
+    check_access closed
+    probe allow
+    check_access open
+
+    # security groups and ports of the task
+    edit_config '$task->{security_groups} = ["lps-smoke-network-test"]; $task->{allow_ports} = [8080]'
+    apply_again
+    plan_says "Run update-service $task"
+    run update-service "$task"
+    probe attached
+    wait_service 1
+    check_access open
+
+    edit_config '$task->{security_groups} = []; delete $task->{allow_ports}'
+    apply_again
+    plan_says "Run update-service $task"
+    run update-service "$task"
+    probe detached
+    wait_service 1
+    check_access open
+    check_no_changes
+    [[ "$last_plan" != *"Run update-service"* ]] || fail 'the service should have its security groups'
+}
+
 if [[ -n "$from" ]]; then
     apply_from
 fi
@@ -309,11 +402,21 @@ case "$type" in
         run stop-service "$task"
         wait_service 0
         ;;
+    network)
+        run deploy-service "$task"
+        run start-service "$task" 1
+        wait_service 1
+        check_network
+        run stop-service "$task"
+        wait_service 0
+        ;;
 esac
 
 # Preserve the stack for inspection unless teardown was explicitly requested.
 if [[ "$destroy" == --destroy ]]; then
     run destroy
+    # destroy must not delete a group that it did not create
+    [[ "$type" != network ]] || probe delete
     [[ -z "$made_copy" ]] || rm -f "$smoke_test" "$smoke_test.bak"
 fi
 

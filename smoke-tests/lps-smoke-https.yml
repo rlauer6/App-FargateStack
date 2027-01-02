@@ -5,7 +5,7 @@ profile: sandbox
 region: us-east-1
 domain: lps-smoke-https.treasurersbriefcase.com
 route53:
-  profile: prod
+  profile: dns
 alb:
   create: true
 tasks:

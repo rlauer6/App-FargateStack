@@ -1,4 +1,19 @@
 Wed Dec 30 14:15:55 2026  Rob Lauer  <rclauer@gmail.com>
+	[1.1.3-17]:
+
+	[tests]:
+	* smoke-tests/network-smoke.yml: new
+	* smoke-tests/network-probe: new
+	* smoke-tests/smoke-test
+	(check_network): new
+	(check_access): new
+	(edit_config): new
+	(plan_says): new
+	(probe): new
+	* smoke-tests/README.md: network smoke test
+	* t/network-probe.t: new
+	* t/smoke-test.t: network
+
 
 	[1.1.3-16]:
 

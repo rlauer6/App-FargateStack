@@ -31,6 +31,7 @@ modify resources and may incur AWS charges.
 | `lps-smoke-scheduled.yml` | Scheduled task; disable, enable, observe a completed task, retrieve logs and disable |
 | `lps-smoke-daemon.yml` | Daemon; start, stop, scale to two tasks and verify redeployment |
 | `lps-smoke-http.yml` | Private HTTP service; verify HTTP 200 |
+| `network-smoke.yml` | Private HTTP service without DNS; verify who can use it, see [below](#network-smoke-test) |
 | `lps-smoke-https.yml` | Public HTTPS service; verify TLS, HTTP 200 and HTTP-to-HTTPS redirection |
 
 Each configuration contains one task. `smoke-test` reads the task type,
@@ -69,10 +70,44 @@ To include teardown, which also removes the copy:
 Run all tests, including teardown, stopping on the first failure:
 
 ```bash
-for name in test scheduled daemon http https; do
-    ./smoke-test "lps-smoke-$name.yml" --destroy || break
+for name in lps-smoke-{test,scheduled,daemon,http,https} network-smoke; do
+    ./smoke-test "$name.yml" --destroy || break
 done
 ```
+
+## Network Smoke Test
+
+`network-smoke.yml` tests who can use a service:
+
+```bash
+./smoke-test network-smoke.yml --destroy
+```
+
+It creates a private load balancer with `route53: false`, so it needs no hosted
+zone. Run it on a computer in the VPC of the stack. The VPC needs two private
+subnets in different Availability Zones, as for `lps-smoke-http.yml`.
+
+| Step | Expected |
+| --- | --- |
+| `apply` and start the service | the DNS record is shown, HTTP 200 |
+| `alb.security_groups` with a group that allows nobody | no connection |
+| open port 80 in that group for the VPC | HTTP 200 without `apply` |
+| remove `alb.security_groups` | still restricted |
+| `security_groups` and `allow_ports` for the task, `update-service` | the service has the group, port 8080 is open |
+| `security_groups: []`, no `allow_ports`, `update-service` | both are removed |
+| `destroy` | the group of the test still exists |
+
+`network-probe` creates the security group `lps-smoke-network-test` and deletes
+it after `destroy`. AWS may need a few minutes until nothing uses it. Without
+`--destroy`, or after a failure, destroy the stack and then delete the group:
+
+```bash
+app-fargatestack -c network-smoke-run.yml destroy
+./network-probe network-smoke-run.yml delete
+rm network-smoke-run.yml
+```
+
+This test cannot be used with `--from` and a version before 1.1.3.
 
 ## Testing an Upgrade
 

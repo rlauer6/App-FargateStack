@@ -12,7 +12,8 @@ use File::Copy qw(copy);
 use File::Temp qw(tempdir);
 use Test::More;
 
-my $script = getcwd . '/smoke-tests/smoke-test';
+my $smoke_tests = getcwd . '/smoke-tests';
+my $script      = "$smoke_tests/smoke-test";
 
 plan skip_all => 'smoke tests are not in the distribution'
   if !-f $script;
@@ -193,6 +194,122 @@ subtest 'usage' => sub {
   local $ENV{PATH} = "$dir/bin:$ENV{PATH}";
   my $output = qx{cd "$dir/work" && bash "$script" two-run.yml --from old:image 2>&1};
   like $output, qr/--from\screates\sa\snew\sstack/xsm, 'not for a stack that exists';
+};
+
+subtest 'network' => sub {
+  # a copy of the script, because it uses the network-probe beside it
+  copy( $script,                          "$dir/smoke-test" )        or die $OS_ERROR;
+  copy( "$smoke_tests/network-smoke.yml", "$dir/network-smoke.yml" ) or die $OS_ERROR;
+
+  write_file( 'network-probe', <<'MOCK', '0700' );
+#!/usr/bin/env bash
+echo "probe $2" >> "$MOCK_DIR/calls"
+case "$2" in
+    allow) touch "$MOCK_DIR/allowed" ;;
+    deny) rm -f "$MOCK_DIR/allowed" ;;
+esac
+[[ "$2" != "${MOCK_PROBE_FAILS:-}" ]]
+MOCK
+
+  write_file( 'bin/app-fargatestack', <<'MOCK', '0700' );
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use YAML qw(LoadFile);
+
+my ( undef, undef, $file, $command, @args ) = @ARGV;
+my $dir     = $ENV{MOCK_DIR};
+my $config  = LoadFile($file);
+my $has_key = exists $config->{alb}->{security_groups};
+my $task    = $config->{tasks}->{'lps-smoke-network'};
+my $groups  = join q{,}, @{ $task->{security_groups} // [] };
+
+sub state_file {
+  my ( $name, $value ) = @_;
+
+  if ( defined $value ) {
+    open my $fh, '>', "$dir/$name" or die;
+    print {$fh} $value;
+    return close $fh;
+  }
+
+  open my $fh, '<', "$dir/$name" or return q{};
+  return scalar(<$fh>) // q{};
+}
+
+open my $calls, '>>', "$dir/calls" or die;
+print {$calls} join( q{ }, $command, @args ), "\n";
+
+if ( $command eq 'plan' ) {
+  print "builder: 0 resources will be created or updated\n";
+  print "NOBODY CAN USE IT.\n" if $has_key;
+  print "http-service: the load balancer is still restricted\n" if !$has_key && -e "$dir/restricted";
+  print "Run update-service lps-smoke-network to change them.\n" if state_file('service') ne $groups;
+}
+elsif ( $command eq 'apply' ) {
+  print "http-service: route53 is false. Your DNS needs this record: lps-smoke-network.example.com CNAME alb.example.net\n";
+  state_file( restricted => 1 ) if $has_key && !$ENV{MOCK_STAYS_OPEN};
+}
+elsif ( $command eq 'update-service' ) {
+  state_file( service => $groups );
+}
+elsif ( $command eq 'start-service' ) { state_file( count => $args[1] ); }
+elsif ( $command eq 'stop-service' )  { state_file( count => 0 ); }
+elsif ( $command eq 'status' ) {
+  my $count = state_file('count');
+  print "Running:[$count] Pending:[0] Desired:[$count]\n";
+}
+MOCK
+
+  write_file( 'bin/dig',  "#!/usr/bin/env bash\n[[ \"\$*\" == *' alb.example.net A' ]] && echo 10.0.0.1\n", '0700' );
+  write_file( 'bin/curl', <<'MOCK',                                                                         '0700' );
+#!/usr/bin/env bash
+[[ "$*" == *'--resolve lps-smoke-network.example.com:80:10.0.0.1'* ]] || exit 6
+if [[ -e "$MOCK_DIR/restricted" && ! -e "$MOCK_DIR/allowed" ]]; then
+    printf 000
+    exit 28
+fi
+printf 200
+MOCK
+
+  my $run = sub {
+    my (%options) = @_;
+
+    unlink map {"$dir/$_"} qw(calls restricted allowed service count network-smoke-run.yml);
+
+    local @ENV{ keys %options } = values %options;
+    local $ENV{PATH}            = "$dir/bin:$ENV{PATH}";
+    local $ENV{MOCK_DIR}        = $dir;
+    local $ENV{SMOKE_TIMEOUT}   = 1;
+    local $ENV{POLL_INTERVAL}   = 1;
+
+    my $output = qx{cd "$dir" && bash ./smoke-test network-smoke.yml --destroy 2>&1};
+
+    return ( $CHILD_ERROR >> 8, $output, split /\n/xsm, read_file('calls') );
+  };
+
+  my ( $status, $output, @calls ) = $run->();
+  is $status, 0, 'passes' or diag $output;
+  is_deeply [ grep {/probe|update-service|destroy/xsm} @calls ],
+    [
+    'probe create', 'probe allow', 'probe deny', 'probe allow',
+    'update-service lps-smoke-network',
+    'probe attached',
+    'update-service lps-smoke-network',
+    'probe detached',
+    'destroy', 'probe delete',
+    ],
+    'steps';
+  is_deeply [ $output =~ /^Verified:\s(open|closed)$/gxsm ], [qw(open closed open closed open open open)], 'who can use it';
+  like $output, qr/PASS:\slps-smoke-network\s[(]network[)]/xsm, 'type';
+
+  ( $status, $output, @calls ) = $run->( MOCK_STAYS_OPEN => 1 );
+  isnt $status, 0, 'fails if it stays open';
+  like $output, qr/load\sbalancer\sshould\sbe\sclosed/xsm, 'says so';
+  ok !( grep { $_ eq 'destroy' } @calls ), 'the stack is kept';
+
+  ( $status, $output ) = $run->( MOCK_PROBE_FAILS => 'attached' );
+  isnt $status, 0, 'fails if the probe does';
 };
 
 done_testing;
