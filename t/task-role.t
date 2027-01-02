@@ -106,6 +106,31 @@ my $DATA    = "arn:aws:iam::$ACCOUNT:policy/CustomerDataAccess";
   sub check_result    { return 1; }
   sub find_secret_arn { my ( $self, $path ) = @_; return "arn:secret:$path"; }
 
+  # the service of backend, and the roles of its task definitions
+  package Local::ECS;
+
+  sub new            { return bless {}, shift; }
+  sub check_result   { return 1; }
+  sub cluster_exists { return 1; }
+
+  sub list_services {
+    return [ map {"arn:service/my-app-cluster/$_"} keys %{ $main::aws{services} // {} } ];
+  }
+
+  sub describe_services {
+    my ( $self, %args ) = @_;
+    my @roles = @{ $main::aws{services}->{ $args{service_name} } };
+    return [ { taskDefinition => $roles[0], deployments => [ map { { taskDefinition => $_ } } @roles ] } ];
+  }
+
+  sub describe_task_definition {
+    my ( $self, $name ) = @_;
+    return {
+      taskDefinitionArn => "$name:1",
+      taskRoleArn       => "arn:aws:iam::$ACCOUNT:role/" . ( $main::aws{registered}->{$name} // $name )
+    };
+  }
+
   package Local::Stack;
 
   use parent -norequire, qw(App::FargateStack);
@@ -128,6 +153,14 @@ my $DATA    = "arn:aws:iam::$ACCOUNT:policy/CustomerDataAccess";
   sub set_task_secrets         { my ( $self, $value ) = @_; return $self->{task_secrets} = $value; }
   sub get_required_resources   { return shift->{required_resources}; }
   sub fetch_secrets            { return Local::Secrets->new; }
+  sub fetch_ecs                { return Local::ECS->new; }
+  sub get_ecs                  { return Local::ECS->new; }
+  sub get_roles_in_use         { return shift->{roles_in_use}; }
+  sub set_roles_in_use         { my ( $self, $value ) = @_; return $self->{roles_in_use} = $value; }
+  sub get_registered_roles     { return shift->{registered_roles}; }
+  sub set_registered_roles     { my ( $self, $value ) = @_; return $self->{registered_roles} = $value; }
+  sub get_taskdef_status       { return shift->{taskdef_status}; }
+  sub set_taskdef_status       { my ( $self, $value ) = @_; return $self->{taskdef_status} = $value; }
   sub fetch_iam                { return $main::aws{iam}; }
   sub resolve_image_name       { return $_[1]; }
   sub write_taskdef            { my ( $self, $name, $taskdef ) = @_; return $self->{taskdefs}->{$name} = $taskdef; }
@@ -251,6 +284,97 @@ subtest 'role of a task' => sub {
   build($config);
   is_deeply $aws{roles}->{$ROLE}, { inline => {}, attached => [] }, 'no permissions';
   like $stack->{taskdefs}->{backend}->{taskRoleArn}, qr/\/$ROLE\z/xsm, 'still its own role';
+};
+
+subtest 'service that runs' => sub {
+  my $config = config();
+  %aws = ( iam => Local::IAM->new );
+  build($config);
+  $config->{cluster}->{arn} = 'arn:cluster';
+  $aws{roles}->{$SHARED}->{attached} = ['arn:aws:iam::aws:policy/Theirs'];
+
+  # it has the shared role, and gets policies
+  $config->{tasks}->{backend}->{policies} = ['queue'];
+  $aws{services} = { backend => [$SHARED] };
+
+  foreach my $dryrun ( 1, 0 ) {
+    my $stack = build( $config, $dryrun );
+    my $log   = join "\n", @log;
+
+    like $log,
+      qr/\[backend\]\swill\sno\slonger\shave:\sbucket,\sits\ssecrets\swhile\sit\sruns,\sthe\ssecrets\sof\sother\stasks,\sarn:aws:iam::aws:policy\/Theirs[.]/xsm,
+      'what it loses';
+    like $log, qr/service\s\[backend\]\suses\sthe\srole\s\[$SHARED\]\sand\snot\s\[$ROLE\][.]\sRun\supdate-service\sbackend/xsm,
+      'update-service';
+    like $log, qr/shared\srole\skeeps\sthe\ssecrets\sof\s\[backend\]/xsm, 'keeps its secrets';
+    ok scalar( grep { $_ eq 'arn:secret:/backend/key' } @{ statements( $SHARED, 'FargateMyAppTaskPolicy' ) } ),
+      'they are still there';
+  }
+
+  # a deployment that has not finished
+  $aws{services} = { backend => [ $ROLE, $SHARED ] };
+  build( $config, 1 );
+  like "@log",   qr/shared\srole\skeeps/xsm,                       'containers that are replaced';
+  like "@log",   qr/service\s\[backend\]\sis\sbeing\sdeployed/xsm, 'and not update-service';
+  unlike "@log", qr/update-service/xsm,                            'which runs already';
+
+  # after update-service
+  $aws{services} = { backend => [$ROLE] };
+  my $stack = build( $config, 1 );
+  is App::FargateStack::Builder::count_resources( $stack->{required_resources} ), 1, 'one change is left';
+  unlike "@log", qr/keeps|longer|update-service|at\sonce/xsm, 'nothing to do by hand';
+
+  build($config);
+  ok !( grep { $_ eq 'arn:secret:/backend/key' } @{ statements( $SHARED, 'FargateMyAppTaskPolicy' ) } ),
+    'removed from the shared role';
+
+  $stack = build( $config, 1 );
+  is App::FargateStack::Builder::count_resources( $stack->{required_resources} ), 0, 'no change';
+  is_deeply \@log, [], 'no message';
+
+  # another list
+  foreach my $policies ( ['bucket'], [$DATA] ) {
+    $config->{tasks}->{backend}->{policies} = $policies;
+    build( $config, 1 );
+    like "@log", qr/changes\sto\srole\s\[$ROLE\]\stake\seffect\sat\sonce/xsm, "at once [@{$policies}]";
+  }
+
+  # policies are removed
+  $config->{tasks}->{backend}->{policies} = ['queue'];
+  build($config);
+  delete $config->{tasks}->{backend}->{policies};
+  build($config);
+  like "@log",   qr/uses\sthe\srole\s\[$ROLE\]\sand\snot\s\[$SHARED\]/xsm, 'back to the shared role';
+  unlike "@log", qr/no\slonger\sneeded/xsm,                                'its role is still used';
+  ok $aws{roles}->{$ROLE}, 'not deleted, the service uses it';
+
+  $aws{services} = { backend => [$SHARED] };
+  build($config);
+  unlike "@log", qr/update-service/xsm,                                                 'after update-service';
+  like "@log",   qr/role\s\[$ROLE\]\sof\stask\s\[backend\]\sis\sno\slonger\sneeded/xsm, 'left over';
+
+  @calls = ();
+  local $App::FargateStack::Builder::TEARDOWN_REPORT = {};
+  Local::Stack->new( config => $config, dryrun => q{} )->_delete_workload('backend');
+  ok !$aws{roles}->{$ROLE}, 'deleted with the task';
+};
+
+subtest 'task without a service' => sub {
+  my $config = config( job => ['secrets'] );
+  %aws                              = ( iam => Local::IAM->new, registered => { job => $SHARED } );
+  $config->{cluster}->{arn}         = 'arn:cluster';
+  $config->{tasks}->{job}->{family} = 'job';
+
+  my $stack = Local::Stack->new( config => $config, dryrun => '(dryrun)' );
+  App::FargateStack::Builder::TaskDefinition::compare_task_definition( $stack, job => {} );
+  App::FargateStack::Builder::TaskDefinition::compare_task_definition( $stack, web => {} );
+  is_deeply $stack->{registered_roles}, { job => $SHARED }, 'role of the registered task definition';
+
+  @log = ();
+  $stack->create_taskdef_files;
+  $stack->build_iam_role;
+  like "@log",   qr/\[job\]\swill\sno\slonger\shave:\sbucket,\squeue,\sthe\ssecrets\sof\sother\stasks[.]/xsm, 'what it loses';
+  unlike "@log", qr/update-service|keeps/xsm,                                                                 'no service';
 };
 
 subtest 'scheduled task' => sub {

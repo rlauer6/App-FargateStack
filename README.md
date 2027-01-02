@@ -1721,6 +1721,21 @@ those with the execution role, before the container starts.
 The shared role no longer has the secrets of a task with its own role. The
 bucket and the queue remain in the shared role.
 
+If you add `policies` to a service that exists, it has its new role after
+`update-service`. `plan` shows what the task will no longer have. Until then
+the service uses the shared role, which keeps its secrets. So do this:
+
+    app-fargatestack apply
+    app-fargatestack update-service backend
+    app-fargatestack apply
+
+If you change the list later, it takes effect at once, also for containers that
+are running.
+
+If you remove `policies`, the task has the shared role again after
+`update-service`. Its own role is not deleted then, because containers may
+still use it.
+
 The name of the role is `FargateAPP-TASK-TaskRole`. Set `task_role.name` of
 the task for another one. `destroy` and the `delete-*` commands delete the
 role. Managed policies are detached and never changed or deleted.

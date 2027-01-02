@@ -1,5 +1,29 @@
 Sat Jan  2 06:25:08 2027  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.4-6]:
+	* README-BACKLOG.md: 1.1.4 done
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	(main): added accessors registered_roles, roles_in_use
+	* lib/App/FargateStack/Builder/IAM.pm.in
+	(find_roles_in_use): new, roles of the services that run
+	(is_role_in_use): new
+	(report_task_roles): new
+	(lost_permissions): new
+	(count_policy_changes): new
+	(build_iam_role): find and report the roles of tasks
+	(build_own_task_role): say that changes take effect at once
+	(create_fargate_task_policy): keep the secrets of a service that still has
+	the shared role
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(compare_task_definition): remember the role of the registered definition
+	* lib/App/FargateStack/Pod.pm.in: how a service gets its own role
+
+	[tests]:
+	* t/task-role.t: service that runs, task without a service
+
+
 	[1.1.4-5]:
 	* README-BACKLOG.md: remove what is done
 

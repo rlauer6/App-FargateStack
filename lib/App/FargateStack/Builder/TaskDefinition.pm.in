@@ -463,6 +463,13 @@ sub compare_task_definition {
 
   $config->{tasks}->{$task_name}->{arn} = $current_taskdef->{taskDefinitionArn};
 
+  # to tell what changes if a task gets a role of its own
+  if ( exists $task->{policies} || $task->{task_role} ) {
+    my $roles = $self->get_registered_roles // {};
+    $roles->{$task_name} = basename( $current_taskdef->{taskRoleArn} // q{} );
+    $self->set_registered_roles($roles);
+  }
+
   my $status = $TRUE;
 
   foreach my $k ( keys %{$taskdef} ) {

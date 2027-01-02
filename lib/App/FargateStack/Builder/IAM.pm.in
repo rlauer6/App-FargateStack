@@ -12,7 +12,8 @@ use App::FargateStack::Builder::Utils qw(log_die same_policy);
 use CLI::Simple::Utils qw(choose);
 use Text::Diff;
 use JSON;
-use List::Util qw(uniq);
+use File::Basename qw(basename);
+use List::Util qw(any sum0 uniq);
 use Readonly;
 use Scalar::Util qw(reftype);
 
@@ -38,6 +39,8 @@ sub build_iam_role {
   ######################################################################
   my $role = $config->{role} // {};
   $config->{role} = $role;
+
+  $self->find_roles_in_use;
 
   $self->log_trace( sub { return Dumper( [ role => $role ] ) } );
 
@@ -78,7 +81,153 @@ sub build_iam_role {
     $self->build_own_task_role( $iam, $task_name );
   }
 
+  $self->report_task_roles;
+
   return;
+}
+
+########################################################################
+# The roles of the services that run, for tasks that have or had a role of
+# their own. A service has the role of its task definition, so it changes
+# with update-service. During a deployment there is more than one.
+########################################################################
+sub find_roles_in_use {
+########################################################################
+  my ($self) = @_;
+
+  my $config  = $self->get_config;
+  my $tasks   = $config->{tasks}   // {};
+  my $cluster = $config->{cluster} // {};
+
+  my @services = sort
+    grep { ( $tasks->{$_}->{type} // $EMPTY ) ne 'task' && ( exists $tasks->{$_}->{policies} || $tasks->{$_}->{task_role} ) }
+    keys %{$tasks};
+
+  return
+    if !@services || !$cluster->{arn} || !$self->fetch_ecs->cluster_exists( $cluster->{name} );
+
+  my $ecs      = $self->fetch_ecs;
+  my $deployed = $self->get_deployed_service_names;
+  my %in_use;
+
+  foreach my $service_name ( grep { $deployed->{$_} } @services ) {
+    my $services
+      = $ecs->describe_services( cluster_name => $cluster->{name}, service_name => $service_name, query => 'services' );
+    $ecs->check_result( message => 'ERROR: could not describe service: [%s]', $service_name );
+
+    my ($service) = @{ $services // [] };
+
+    foreach
+      my $arn ( uniq grep {$_} $service->{taskDefinition}, map { $_->{taskDefinition} } @{ $service->{deployments} // [] } ) {
+      my $taskdef = $ecs->describe_task_definition( $arn, 'taskDefinition' );
+      $ecs->check_result( message => 'ERROR: could not describe task definition: [%s]', $arn );
+
+      $in_use{$service_name}->{ basename( $taskdef->{taskRoleArn} // $EMPTY ) } = $TRUE;
+    }
+  }
+
+  $self->set_roles_in_use( \%in_use );
+
+  return;
+}
+
+########################################################################
+sub is_role_in_use {
+########################################################################
+  my ( $self, $task_name, $role_name ) = @_;
+
+  my $tasks = $self->get_config->{tasks};
+
+  return $FALSE
+    if !exists $tasks->{$task_name}->{policies} && !$tasks->{$task_name}->{task_role};
+
+  my $in_use = ( $self->get_roles_in_use // {} )->{$task_name} // {};
+
+  return $in_use->{$role_name} ? $TRUE : $FALSE;
+}
+
+########################################################################
+# Say what a task loses, when a service gets its role, and which role is
+# left over. None of these is a change by apply.
+########################################################################
+sub report_task_roles {
+########################################################################
+  my ($self) = @_;
+
+  my $config = $self->get_config;
+  my $tasks  = $config->{tasks} // {};
+  my $shared = $config->{task_role}->{name};
+
+  foreach my $task_name ( sort grep { exists $tasks->{$_}->{policies} || $tasks->{$_}->{task_role} } keys %{$tasks} ) {
+    my $task       = $tasks->{$task_name};
+    my $has_own    = exists $task->{policies};
+    my $role       = $has_own ? $self->own_task_role_name($task_name) : $shared;
+    my $registered = ( $self->get_registered_roles // {} )->{$task_name} // $EMPTY;
+
+    if ( $has_own && ( $registered eq $shared || $self->is_role_in_use( $task_name, $shared ) ) ) {
+      my @lost = $self->lost_permissions($task_name);
+
+      $self->log_warn( 'iam: task [%s] will no longer have: %s. Add what it needs to its policies.',
+        $task_name, join q{, }, @lost )
+        if @lost;
+    }
+
+    my @others = grep { $_ ne $role } sort keys %{ ( $self->get_roles_in_use // {} )->{$task_name} // {} };
+
+    if ( @others && $self->is_role_in_use( $task_name, $role ) ) {
+      $self->log_warn( 'iam: service [%s] is being deployed. Some of its containers still have the role [%s].',
+        $task_name, join q{,}, @others );
+    }
+    elsif (@others) {
+      $self->log_warn(
+        'iam: service [%s] uses the role [%s] and not [%s]. Run update-service %s to change it.',
+        $task_name, join( q{,}, @others ),
+        $role,      $task_name
+      );
+    }
+
+    my $left_over = $has_own ? undef : $task->{task_role}->{name};
+
+    $self->log_warn( 'iam: role [%s] of task [%s] is no longer needed. It is deleted with the task or the stack.',
+      $left_over, $task_name )
+      if $left_over && !$self->is_role_in_use( $task_name, $left_over );
+  }
+
+  return;
+}
+
+########################################################################
+# What the shared role has, and the policies of a task do not
+########################################################################
+sub lost_permissions {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my $config = $self->get_config;
+  my $tasks  = $config->{tasks};
+  my ( $ours, $arns ) = split_policies( $tasks->{$task_name}->{policies} );
+
+  my @lost = grep { ( $config->{$_} // {} )->{name} && !$ours->{$_} } qw(bucket queue);
+
+  push @lost, 'its secrets while it runs'
+    if @{ $tasks->{$task_name}->{secrets} // [] } && !$ours->{secrets};
+
+  push @lost, 'the secrets of other tasks'
+    if any { $_ ne $task_name && @{ $tasks->{$_}->{secrets} // [] } } keys %{$tasks};
+
+  # somebody may have attached policies to the shared role
+  my $iam      = $self->fetch_iam;
+  my $shared   = $config->{task_role}->{name};
+  my @attached = $iam->attached_policies($shared);
+  $iam->check_result(
+    message => 'ERROR: could not list the policies of role [%s]',
+    params  => [$shared],
+    regexp  => qr/\bNoSuchEntity\b/xsmi
+  );
+
+  my %has = map { $_ => $TRUE } @{$arns};
+
+  return ( @lost, grep { !$has{$_} } @attached );
 }
 
 ########################################################################
@@ -96,13 +245,28 @@ sub build_own_task_role {
   @{$role}{qw(name arn)} = ( $name, $arn );
   $role->{policy_name} //= $self->create_default( 'policy-name', 'task', $task_name );
 
+  my $count = count_policy_changes($self);
+
   $self->create_policy( $iam, 'task', $role, $self->create_own_task_policy($task_name) );
 
   my ( undef, $arns ) = split_policies( $task->{policies} );
 
   $self->attach_managed_policies( $role, @{$arns} );
 
+  $self->log_warn( 'iam: the changes to role [%s] take effect at once, also for containers that are running', $name )
+    if $self->is_role_in_use( $task_name, $name ) && count_policy_changes($self) > $count;
+
   return;
+}
+
+########################################################################
+sub count_policy_changes {
+########################################################################
+  my ($self) = @_;
+
+  my $changes = $self->get_required_resources // {};
+
+  return sum0 map { scalar @{ $changes->{$_} // [] } } qw(iam:policy iam:attached-policy iam:detached-policy);
 }
 
 ########################################################################
@@ -574,12 +738,26 @@ sub create_fargate_task_policy {
 
   # not the secrets of tasks that have their own role
   my $tasks   = $config->{tasks} // {};
-  my @own     = grep { exists $tasks->{$_}->{policies} } keys %{$tasks};
+  my @own     = grep { exists $tasks->{$_}->{policies} } sort keys %{$tasks};
   my $secrets = $self->get_secrets;
 
   if (@own) {
     my %task_secrets = %{ $self->get_task_secrets // {} };
-    delete @task_secrets{@own};
+
+    foreach my $task_name (@own) {
+      # A service that still has the shared role must not lose its secrets
+      if ( $self->is_role_in_use( $task_name, $config->{task_role}->{name} ) && @{ $task_secrets{$task_name} // [] } ) {
+        $self->log_warn(
+          'iam: the shared role keeps the secrets of [%s], because its service still has this role. '
+            . 'Run apply again after the service is updated to remove them.',
+          $task_name
+        );
+        next;
+      }
+
+      delete $task_secrets{$task_name};
+    }
+
     $secrets = [ map { @{$_} } values %task_secrets ];
   }
 

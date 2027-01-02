@@ -1803,6 +1803,8 @@ sub main {
     sts
     secrets
     subnets
+    registered_roles
+    roles_in_use
     task_secrets
     taskdef_status
   );

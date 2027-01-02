@@ -13,16 +13,7 @@ Checked against 1.1.3 on January 2, 2027.
 
 # 1.1.4: IAM policies
 
-* [ ] **`plan` shows what a task loses.** If you add `policies` to a task that
-      exists, it no longer has the permissions of the shared role.
-* [ ] **Say when a change takes effect.** A changed list takes effect at once,
-      also for containers that run. If `policies` is added or removed, a
-      service has the other role after `update-service`.
-* [ ] **Say that a role is left over.** If `policies` is removed from a task,
-      its role stays until `destroy` or `delete-*`, because a service uses it
-      until `update-service`.
-
-Not planned: policy documents in the configuration file, or your own roles.
+Done. What is left is a test on AWS and the release.
 
 # 1.2.0: EventBridge Scheduler and time zones
 
