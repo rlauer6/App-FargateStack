@@ -1,4 +1,25 @@
 Sat Jan  2 06:25:08 2027  Rob Lauer  <rclauer@gmail.com>
+
+	[1.1.4-4]:
+
+	[code]:
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(add_events_policy): all scheduled tasks, not only one
+	(scheduled_tasks): new
+	(has_events): use scheduled_tasks
+	(build_events_iam_role): use same_policy
+	* lib/App/FargateStack/Builder/IAM.pm.in
+	(create_policy): use same_policy
+	* lib/App/FargateStack/Builder/SQSQueue.pm.in
+	(create_iam_permissions): sort the actions
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(same_policy): new
+
+	[tests]:
+	* t/policy-order.t: new
+	* t/task-family.t: scheduled_tasks
+
+
 	[1.1.4-3]:
 	* README-BACKLOG.md: remove what is done
 

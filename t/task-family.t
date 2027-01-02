@@ -82,7 +82,7 @@ use Test::More;
   sub fetch_ecs          { return $_[0]->{ecs}; }
   sub get_ecs            { return $_[0]->{ecs}; }
   sub fetch_iam          { return Local::IAM->new; }
-  sub has_events         { return 'job'; }
+  sub scheduled_tasks    { return 'job'; }
   sub check_latest_image { return 1; }
   sub rule_cluster_conflict { return; }
   sub has_task_autoscaling { return 0; }

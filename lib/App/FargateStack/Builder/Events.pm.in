@@ -3,7 +3,7 @@ package App::FargateStack::Builder::Events;
 use strict;
 use warnings;
 
-use App::FargateStack::Builder::Utils qw(log_die);
+use App::FargateStack::Builder::Utils qw(log_die same_policy);
 use App::FargateStack::Constants;
 use App::FargateStack::Schedule qw(describe_schedule validate_schedule);
 use Carp;
@@ -259,7 +259,7 @@ sub build_events_iam_role {
     Statement => \@statement,
   };
 
-  if ( $policy && Compare( $policy, $role_policy ) ) {
+  if ( $policy && same_policy( $policy, $role_policy ) ) {
     $self->log_info( 'iam:role-policy: policy [%s] for [%s] exists...%s',
       $policy_name, $role_name, $self->get_cache || 'skipping' );
 
@@ -357,7 +357,7 @@ sub add_events_policy {
   my ($self) = @_;
 
   my $tasks  = $self->get_config->{tasks};
-  my @events = map { $tasks->{$_}->{family} // $_ } $self->has_events;
+  my @events = map { $tasks->{$_}->{family} // $_ } $self->scheduled_tasks;
 
   my $region       = $self->get_region;
   my $account      = $self->get_account;
@@ -395,11 +395,21 @@ sub has_events {
 ########################################################################
   my ($self) = @_;
 
-  my ( $config, $tasks ) = $self->common_args(qw(config tasks));
+  my ($task_name) = $self->scheduled_tasks;
 
-  my ($schedule) = grep { $tasks->{$_}->{schedule} } keys %{$tasks};
+  return $task_name;
+}
 
-  return $schedule;
+########################################################################
+# The names of all of them, always in the same order
+########################################################################
+sub scheduled_tasks {
+########################################################################
+  my ($self) = @_;
+
+  my ($tasks) = $self->common_args('tasks');
+
+  return grep { $tasks->{$_}->{schedule} } sort keys %{$tasks};
 }
 
 ########################################################################

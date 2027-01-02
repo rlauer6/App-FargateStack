@@ -47,6 +47,7 @@ our @EXPORT = qw(
   normalize_name
   normalize_time_range
   normalize_timestamp
+  same_policy
   write_json_file
   fetch_acm
   fetch_cloudtrail
@@ -386,6 +387,35 @@ sub write_json_file {
 ########################################################################
 sub section_break { return shift->get_logger->info( q{-} x 80 ) }
 ########################################################################
+
+########################################################################
+# Are these IAM policies the same? The order of actions and resources has
+# no meaning, and we have saved some in another order before.
+########################################################################
+sub same_policy {
+########################################################################
+  my @policies = map { JSON->new->canonical->encode( _sort_lists($_) ) } @_;
+
+  return $policies[0] eq $policies[1] ? 1 : 0;
+}
+
+########################################################################
+sub _sort_lists {
+########################################################################
+  my ($value) = @_;
+
+  return { map { $_ => _sort_lists( $value->{$_} ) } keys %{$value} }
+    if ref $value eq 'HASH';
+
+  return $value
+    if ref $value ne 'ARRAY';
+
+  # the statements are in our order
+  return [ map { _sort_lists($_) } @{$value} ]
+    if any {ref} @{$value};
+
+  return [ sort @{$value} ];
+}
 
 ########################################################################
 sub normalize_name {

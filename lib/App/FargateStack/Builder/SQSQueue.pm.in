@@ -331,7 +331,7 @@ sub create_iam_permissions {
   return {
     Sid      => $sid,
     Effect   => 'Allow',
-    Action   => [ keys %iam_permissions ],
+    Action   => [ sort keys %iam_permissions ],
     Resource => [ $queue->{arn} ],
   };
 }

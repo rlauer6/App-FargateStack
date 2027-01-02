@@ -5,11 +5,10 @@ use warnings;
 
 use Carp;
 use Data::Dumper;
-use Data::Compare;
 use English qw(-no_match_vars);
 
 use App::FargateStack::Constants;
-use App::FargateStack::Builder::Utils qw(log_die);
+use App::FargateStack::Builder::Utils qw(log_die same_policy);
 use CLI::Simple::Utils qw(choose);
 use Text::Diff;
 use JSON;
@@ -291,7 +290,7 @@ sub create_policy {
   my $policy_exists = $FALSE;
 
   if ($policy) {
-    $policy_exists = Compare( $policy, $role_policy ) ? 1 : -1;
+    $policy_exists = same_policy( $policy, $role_policy ) ? 1 : -1;
   }
 
   $self->log_trace(
