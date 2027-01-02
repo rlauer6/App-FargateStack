@@ -64,6 +64,8 @@ use Test::More;
 
   package Local::Builder;
 
+  sub inc_required_resources { return; }
+
   sub new {
     my ($class) = @_;
 

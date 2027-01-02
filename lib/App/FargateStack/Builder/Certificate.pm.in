@@ -40,6 +40,11 @@ sub build_certificate {
     $self->log_info( 'certificate: [%s] using certificate [%s], status: [%s]',
       $domain, $arn, $cert ? ( $cert->{Status} // 'unknown' ) : 'unknown' );
     $self->inc_existing_resources( certificate => $arn );
+
+    if ( $cert && ( $cert->{Status} // q{} ) eq 'PENDING_VALIDATION' ) {
+      $self->log_warn( 'certificate: [%s] will be validated with a DNS record...%s', $domain, $dryrun );
+      $self->inc_required_resources( 'certificate:validation' => [$domain] );
+    }
   }
   else {
     $self->log_warn( 'certificate: certificate for [%s] will be created...%s', $domain, $dryrun );

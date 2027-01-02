@@ -46,6 +46,7 @@ my $ARN = 'arn:aws:ecs:us-east-1:1:cluster/web-cluster';
   with 'App::FargateStack::Builder::Cluster';
 
   sub fetch_ecs              { return shift->{ecs}; }
+  sub get_dryrun             { return shift->{dryrun}; }
   sub get_cache              { return shift->{cache}; }
   sub get_config             { return shift->{config}; }
   sub create_default         { return 'web-cluster'; }
@@ -82,6 +83,7 @@ subtest 'new cluster' => sub {
   my $builder = build();
   is_deeply $builder->{ecs}->{calls}, [ [ create => 'web-cluster' ], ['list'], $tag ], 'created and tagged';
   is $builder->{config}->{cluster}->{arn}, $ARN, 'ARN is recorded';
+  is_deeply $builder->{required}, ['cluster'], 'counted once';
 
   $builder = build( dryrun => '(dryrun)' );
   is_deeply $builder->{ecs}->{calls}, [], 'plan does nothing';
@@ -95,12 +97,14 @@ subtest 'existing cluster' => sub {
     is_deeply $builder->{ecs}->{calls}, [ ['list'], $tag ], 'tagged';
 
     $builder = build( %{$args}, ecs => { exists => 1 }, dryrun => '(dryrun)' );
-    is_deeply $builder->{ecs}->{calls}, [], 'plan does nothing';
-    is_deeply $builder->{required},     [], 'plan does not report a change';
+    is_deeply $builder->{ecs}->{calls}, [ ['list'] ],    'plan only looks';
+    is_deeply $builder->{required},     ['cluster:tag'], 'and reports it';
+    like "@{ $builder->{warnings} }", qr/will\sbe\stagged\swith\sCreatedBy=\S+[(]dryrun[)]/xsm, 'message';
   }
 
   foreach my $owner (qw(web other)) {
     my $builder = build( ecs => { exists => 1, tags => [ { key => 'CreatedBy', value => "App::FargateStack:$owner" } ] } );
+    is_deeply $builder->{required},     [],           'no change';
     is_deeply $builder->{ecs}->{calls}, [ ['list'] ], "keep the tag of [$owner]";
   }
 

@@ -46,7 +46,7 @@ sub build_fargate_cluster {
 
     # A cluster with another name may not have been created by this stack.
     $self->tag_cluster($cluster_arn)
-      if !$dryrun && $cluster_name eq $self->create_default('cluster-name');
+      if $cluster_name eq $self->create_default('cluster-name');
 
     return;
   }
@@ -71,7 +71,7 @@ sub build_fargate_cluster {
 
   $cluster->{arn} = $result->{cluster}->{clusterArn};
 
-  $self->tag_cluster( $cluster->{arn} );
+  $self->tag_cluster( $cluster->{arn}, $TRUE );
 
   return $TRUE;
 }
@@ -82,7 +82,9 @@ sub build_fargate_cluster {
 ########################################################################
 sub tag_cluster {
 ########################################################################
-  my ( $self, $cluster_arn ) = @_;
+  my ( $self, $cluster_arn, $is_new ) = @_;
+
+  my $dryrun = $self->get_dryrun;
 
   my $ecs = $self->fetch_ecs;
 
@@ -94,6 +96,14 @@ sub tag_cluster {
 
     my $owner = owner_tag( $self->get_config );
 
+    if ( !$is_new ) {
+      $self->log_warn( 'cluster: [%s] will be tagged with CreatedBy=%s...%s', $cluster_arn, $owner, $dryrun );
+      $self->inc_required_resources( 'cluster:tag' => [$owner] );
+    }
+
+    return $TRUE
+      if $dryrun;
+
     $ecs->tag_resource( $cluster_arn, CreatedBy => $owner );
 
     if ( !$ecs->get_error ) {
@@ -101,6 +111,10 @@ sub tag_cluster {
       return $TRUE;
     }
   }
+
+  # plan only looks
+  return
+    if $dryrun;
 
   $self->log_warn( "cluster: could not tag cluster, continuing without the tag\n%s", $ecs->get_error );
 

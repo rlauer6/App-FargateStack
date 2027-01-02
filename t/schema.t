@@ -30,6 +30,7 @@ my $file = tempdir( CLEANUP => 1 ) . '/stack.yml';
   sub get_config_name { return $file; }
   sub get_update      { return 1; }
   sub log_warn        { return; }
+  sub log_info        { return; }
 }
 
 ########################################################################
@@ -78,11 +79,12 @@ subtest 'save' => sub {
   is $saved->{updated_by}, $VERSION, 'version';
 
   my $id = $saved->{id};
-  $saved->{updated_by} = '9.9.9';
+  @{$saved}{qw(updated_by domain)} = ( '9.9.9', 'app.example.com' );
   YAML::DumpFile( $file, $saved );
 
   $stack = Local::Stack->new;
   $stack->_init_config;
+  $stack->{config}->{domain} = 'www.example.com';
   $stack->update_config;
   $saved = LoadFile($file);
   is $saved->{updated_by}, $VERSION, 'version is replaced';

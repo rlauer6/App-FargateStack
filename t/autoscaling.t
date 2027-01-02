@@ -142,6 +142,7 @@ sub respond {
   sub section_break { return; }
   sub dump_benchmarks { return ( elapsed_time => 0 ); }
   sub get_required_resources { return {}; }
+  sub describe_changes { return App::FargateStack::Builder::describe_changes(@_); }
   sub get_existing_resources { return {}; }
   sub get_http { return shift->{http}; }
   sub has_events { return 0; }

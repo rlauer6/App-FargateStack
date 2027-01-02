@@ -1315,6 +1315,11 @@ normally updates configuration with discovered values and defaults.
 Use no-cache to refresh supported cached resources, and no-update
 to avoid changing the YAML.
 
+The last line is the result, for example `plan: no changes` or
+`plan: 3 changes will be made`. It counts everything that `apply` would
+create, update or remove. The YAML is only saved if its content has changed,
+and then there is a message.
+
 ### redeploy
 
     redeploy [service-name]

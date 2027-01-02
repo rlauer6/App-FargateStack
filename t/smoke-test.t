@@ -67,11 +67,11 @@ case "$command" in
         echo '            dryrun: [yes]'
         if [[ "$plans" == 1 || "$plans" == "${MOCK_CHANGE_IN_PLAN:-}" ]]; then
             echo 'iam: policy: [p] will be replaced...(dryrun)'
-            echo 'builder: 1 resource will be created or updated'
+            echo 'plan: 1 change will be made'
         elif [[ "$plans" == "${MOCK_COUNT_IN_PLAN:-}" ]]; then
-            echo 'builder: 2 resources will be created or updated'
+            echo 'plan: 2 changes will be made'
         else
-            echo 'builder: 0 resources will be created or updated'
+            echo 'plan: no changes'
         fi
         ;;
     run-task*)
@@ -149,7 +149,7 @@ subtest 'no changes after apply' => sub {
 
   ( $status, $output ) = smoke_test( 'one.yml', MOCK_COUNT_IN_PLAN => 2 );
   isnt $status, 0, 'fails if only the number of resources shows it';
-  like $output, qr/should\sshow\sthat\s0\sresources/xsm, 'says why';
+  like $output, qr/should\send\swith:\sno\schanges/xsm, 'says why';
 };
 
 subtest 'upgrade' => sub {
@@ -241,7 +241,7 @@ open my $calls, '>>', "$dir/calls" or die;
 print {$calls} join( q{ }, $command, @args ), "\n";
 
 if ( $command eq 'plan' ) {
-  print "builder: 0 resources will be created or updated\n";
+  print "plan: no changes\n";
   print "NOBODY CAN USE IT.\n" if $has_key;
   print "http-service: the load balancer is still restricted\n" if !$has_key && -e "$dir/restricted";
   print "Run update-service lps-smoke-network to change them.\n" if state_file('service') ne $groups;

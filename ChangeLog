@@ -1,4 +1,43 @@
 Sat Jan  2 06:25:08 2027  Rob Lauer  <rclauer@gmail.com>
+	[1.1.4-2]:
+
+	[code]:
+	* lib/App/FargateStack/Builder.pm.in
+	(build): show the number of changes last
+	(describe_changes): new
+	(update_config): save only what has changed, new messages
+	(_config_has_changed): new
+	(authorize_managed_efs): new, check it during plan
+	(authorize_efs_ingress): count it
+	* lib/App/FargateStack/Builder/Autoscaling.pm.in
+	(_build_autoscaling): count an updated policy, and each one
+	(register_scalable_target): count a changed capacity
+	* lib/App/FargateStack/Builder/Certificate.pm.in
+	(build_certificate): show and count a pending validation
+	* lib/App/FargateStack/Builder/Cluster.pm.in
+	(tag_cluster): show and count a missing tag during plan
+	* lib/App/FargateStack/Builder/HTTPService.pm.in
+	(build_http_service): count the ingress
+	(attach_certificate): count it
+	(create_alb): count an attached security group
+	(restrict_alb): likewise
+	(_close_alb_security_group): count removed rules
+	* lib/App/FargateStack/Builder/SecurityGroup.pm.in
+	(build_allow_ports): count removed rules
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(_inc): count all of a list, not only the first
+	* lib/App/FargateStack/Pod.pm.in: the last line of plan
+
+	[tests]:
+	* t/changes.t: new
+	* t/autoscaling.t: describe_changes
+	* t/cluster-tag.t: plan reports a missing tag
+	* t/ec2-builder.t: inc_required_resources
+	* t/schema.t: save only what has changed
+	* t/smoke-test.t: the last line
+	* smoke-tests/smoke-test
+	(check_no_changes): check the last line
+
 
 	[1.1.4-1]:
 	* README-BACKLOG.md

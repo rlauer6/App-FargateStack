@@ -127,11 +127,13 @@ sub _build_autoscaling {
     $self->log_warn( 'autoscaling: policy: [%s] does not exist...will be created...%s', $policy_name, $dryrun );
 
     $self->inc_required_resources(
-      'autoscaling:scaling-policy' => sub {
-        my ($dryrun) = @_;
+      'autoscaling:scaling-policy' => [
+        sub {
+          my ($dryrun) = @_;
 
-        return $dryrun ? 'arn:???' : $autoscaling_config->get_policy_arn;
-      }
+          return $dryrun ? 'arn:???' : $autoscaling_config->get_policy_arn;
+        }
+      ]
     );
 
     if ( !$dryrun ) {
@@ -159,6 +161,7 @@ sub _build_autoscaling {
       if !$self->get_force;
 
     $self->log_warn( 'autoscaling: scaling policy: [%s] will be updated...%s', $policy_name, $dryrun );
+    $self->inc_required_resources( 'autoscaling:scaling-policy' => [$policy_name] );
 
     if ( !$dryrun ) {
       my $arn = $self->create_autoscaling_policy(
@@ -173,7 +176,7 @@ sub _build_autoscaling {
   }
   else {
     $self->log_info( 'autoscaling: scaling policy: [%s] has not changed...skipping', $policy_name );
-    $self->inc_existing_resources( autoscaling => $autoscaling_config->get_policy_arn );
+    $self->inc_existing_resources( autoscaling => [ $autoscaling_config->get_policy_arn ] );
   }
 
   return $TRUE;
@@ -294,6 +297,7 @@ sub register_scalable_target {
       $target->{MaxCapacity},
       $min_capacity, $max_capacity, $dryrun
     );
+    $self->inc_required_resources( 'autoscaling:scalable-target' => [$resource_id] );
 
     log_die( $self, 'autoscaling: aborting capacity update...use --force to force update' )
       if !$self->get_force && !$dryrun;

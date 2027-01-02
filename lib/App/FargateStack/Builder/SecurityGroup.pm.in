@@ -305,6 +305,7 @@ sub build_allow_ports {
 
   foreach my $rule (@remove) {
     $self->log_warn( 'security-group: port [%s] will be closed for [%s]...%s', @{$rule}{qw(FromPort CidrIpv4)}, $dryrun );
+    $self->inc_required_resources( 'security_group_rules:removed' => [ join q{ }, @{$rule}{qw(FromPort CidrIpv4)} ] );
   }
 
   return

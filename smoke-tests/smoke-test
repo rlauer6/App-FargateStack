@@ -98,7 +98,7 @@ run() {
     fi
 }
 
-# Everything that would be changed ends in (dryrun), and is counted at the end
+# Everything that would be changed ends in (dryrun), and is counted in the last line
 last_plan=
 check_no_changes() {
     local output changes
@@ -106,8 +106,7 @@ check_no_changes() {
     printf '%s\n' "$output"
     changes=$(grep -E '[(]dryrun[)][[:space:]]*$' <<< "$output" || true)
     [[ -z "$changes" ]] || fail "plan should not show any changes:"$'\n'"$changes"
-    grep -qE 'builder: 0 resources will be created or updated' <<< "$output" ||
-        fail 'plan should show that 0 resources will be created or updated'
+    grep -qE 'plan: no changes$' <<< "$output" || fail 'plan should end with: no changes'
     echo 'Verified: no changes' | tee -a "$log"
     last_plan=$output
 }

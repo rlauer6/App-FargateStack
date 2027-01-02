@@ -21,7 +21,7 @@ use JSON qw(decode_json);
 use List::Util qw(pairs any none uniq);
 use Scalar::Util qw(reftype);
 use Text::ASCIITable::EasyTable;
-use YAML qw(DumpFile);
+use YAML qw(Dump DumpFile Load LoadFile);
 use Term::ANSIColor;
 
 use Role::Tiny;
@@ -355,18 +355,7 @@ sub build {
 
   # -- EFS ingress
   if ( $config->{efs} ) {
-    if ($dryrun) {
-      $self->log_info('efs: task security group ingress will be authorized for the managed filesystem');
-    }
-    else {
-      my $group = $self->find_efs_group;
-
-      croak 'ERROR: missing managed EFS security group'
-        if !$group;
-
-      $self->authorize_efs_ingress( $config->{security_groups}->{fargate}->{group_id},
-        { id => $config->{efs}->{id}, security_groups => [$group] } );
-    }
+    $self->authorize_managed_efs;
   }
 
   foreach my $task_name ( keys %{$tasks} ) {
@@ -422,15 +411,6 @@ sub build {
   # -- finished --
   $self->log_info( 'builder: build completed in %ds', $self->benchmark('elapsed_time') );
 
-  my $count = count_resources( $self->get_required_resources );
-
-  $self->log_info(
-    'builder: %d %s created or updated',
-    $count, join q{ },
-    $count == 1 ? 'resource' : 'resources',
-    $dryrun ? 'will be' : $count == 1 ? 'was' : 'were'
-  );
-
   $self->log_info( 'builder: %d resources already exist', count_resources( $self->get_existing_resources ) );
 
   $self->section_break;
@@ -480,7 +460,25 @@ sub build {
 
   $self->update_config;
 
+  # the last line is the result
+  $self->log_warn( '%s: %s', $dryrun ? 'plan' : 'apply', $self->describe_changes );
+
   return $SUCCESS;
+}
+
+########################################################################
+sub describe_changes {
+########################################################################
+  my ($self) = @_;
+
+  my $count = count_resources( $self->get_required_resources );
+
+  return 'no changes'
+    if !$count;
+
+  my $verb = $self->get_dryrun ? 'will be' : $count == 1 ? 'was' : 'were';
+
+  return sprintf '%d %s %s made', $count, $count == 1 ? 'change' : 'changes', $verb;
 }
 
 ########################################################################
@@ -567,14 +565,44 @@ sub update_config {
 ########################################################################
   my ($self) = @_;
 
-  $self->log_warn( 'builder: config file %s %s be updated', $self->get_config_name, $self->get_update ? 'will' : 'will not' );
+  my $file   = $self->get_config_name;
+  my $config = stamp_config( $self->update_config_id );
 
   return
-    if !$self->get_update;
+    if !_config_has_changed( $file, $config );
 
-  $self->save_config_file( $self->get_config_name, $self->update_config_id );
+  if ( !$self->get_update ) {
+    $self->log_warn( 'config: changes to [%s] are not saved (--no-update)', $file );
+    return;
+  }
+
+  $self->save_config_file( $file, $config );
+  $self->log_info( 'config: saved [%s]', $file );
 
   return;
+}
+
+########################################################################
+# Compares what is in the file with what would be. Both are read by YAML,
+# because a number may be a text in one of them.
+########################################################################
+sub _config_has_changed {
+########################################################################
+  my ( $file, $config ) = @_;
+
+  my $saved = -s $file ? eval { LoadFile($file); } : undef;
+
+  # without last_updated the next command does not use what is cached
+  return $TRUE
+    if !ref $saved || reftype($saved) ne 'HASH' || !$saved->{last_updated};
+
+  my ( $before, $after ) = map {
+    my %content = %{$_};
+    delete @content{qw(id last_updated updated_by)};
+    Dump( \%content );
+  } ( $saved, Load( Dump($config) ) );
+
+  return $before ne $after ? $TRUE : $FALSE;
 }
 
 ########################################################################
@@ -2831,6 +2859,33 @@ sub is_efs_ingress_authorized {
 }
 
 ########################################################################
+# The filesystem of the stack. During plan it may not exist yet, or not
+# all of it.
+########################################################################
+sub authorize_managed_efs {
+########################################################################
+  my ($self) = @_;
+
+  my ( $config, $dryrun ) = $self->common_args(qw(config dryrun));
+
+  my $efs     = $config->{efs};
+  my $group   = $self->find_efs_group;
+  my $task_sg = ( ( $config->{security_groups} // {} )->{fargate} // {} )->{group_id};
+
+  croak 'ERROR: missing managed EFS security group'
+    if !$group && !$dryrun;
+
+  if ( $dryrun && ( !$group || !$efs->{id} || !$task_sg || !@{ $self->get_efs_sgs($efs) } ) ) {
+    $self->log_warn( 'efs: authorizing ingress to the managed filesystem...%s', $dryrun );
+    $self->inc_required_resources( security_group_rules => ["$DEFAULT_EFS_PORT for the managed filesystem"] );
+
+    return;
+  }
+
+  return $self->authorize_efs_ingress( $task_sg, { id => $efs->{id}, security_groups => [$group] } );
+}
+
+########################################################################
 sub authorize_efs_ingress {
 ########################################################################
   my ( $self, $task_sg, $efs_config ) = @_;
@@ -2861,6 +2916,7 @@ sub authorize_efs_ingress {
   }
 
   $self->log_warn( 'efs: authorizing ingress to [%s]...%s', $efs_id, $dryrun ? '(dryrun)' : q{} );
+  $self->inc_required_resources( security_group_rules => ["$DEFAULT_EFS_PORT for $efs_id"] );
 
   return
     if $dryrun;

@@ -51,6 +51,7 @@ sub build_http_service {
       $fargate_sg // '???',
       $port, $dryrun
     );
+    $self->inc_required_resources( security_group_rules => ["$port from the load balancer"] );
 
     if ( !$dryrun ) {
       $ec2->authorize_security_group_ingress( group_id => $fargate_sg, source_group => $alb_sg, port => $port );
@@ -118,6 +119,7 @@ sub attach_certificate {
   }
 
   $self->log_warn( 'http-service: certificate for [%s] will be added to listener...%s', $domain, $dryrun );
+  $self->inc_required_resources( 'certificate:listener' => [$domain] );
 
   return
     if $dryrun;
@@ -565,6 +567,7 @@ sub create_alb {
         $self->_check_allow_ports_of_alb($alb_arn);
 
         $self->log_warn( 'http-service: will add security group %s to load balancer...%s', $fargate_sg, $dryrun );
+        $self->inc_required_resources( 'alb:security_groups' => [$fargate_sg] );
 
         if ( !$dryrun ) {
           $elb->set_security_groups( $alb_arn, @{$alb_security_groups}, $fargate_sg );
@@ -913,6 +916,7 @@ sub restrict_alb {
       join( q{,}, @current ),
       join( q{,}, @expected ), $dryrun
     );
+    $self->inc_required_resources( 'alb:security_groups' => [ join q{,}, @expected ] );
 
     my $target_group_arn = $tasks->{ $self->get_http }->{target_group_arn};
 
@@ -1001,6 +1005,7 @@ sub _close_alb_security_group {
   foreach my $rule (@rules) {
     $self->log_warn( 'http-service: port [%s] of the load balancer will be closed for [%s]...%s',
       @{$rule}{qw(FromPort CidrIpv4)}, $dryrun );
+    $self->inc_required_resources( 'security_group_rules:removed' => [ join q{ }, @{$rule}{qw(FromPort CidrIpv4)} ] );
   }
 
   return

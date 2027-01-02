@@ -342,9 +342,8 @@ sub _inc {
   my $resources = $self->get($what) // {};
 
   if ( ref $value && reftype($value) eq 'ARRAY' ) {
-    ($value) = @{$value};
     $resources->{$key} //= [];
-    push @{ $resources->{$key} }, $value;
+    push @{ $resources->{$key} }, @{$value};
   }
   else {
     $resources->{$key} = $value;
