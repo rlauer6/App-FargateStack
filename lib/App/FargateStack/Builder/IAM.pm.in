@@ -22,6 +22,8 @@ use Role::Tiny;
 Readonly::Scalar our $MANAGED_POLICY_QUOTA     => 20;
 Readonly::Scalar our $MAX_MANAGED_POLICY_QUOTA => 25;
 
+Readonly::Scalar our $MAX_ROLE_NAME_LENGTH => 64;
+
 ########################################################################
 sub build_iam_role {
 ########################################################################
@@ -69,7 +71,153 @@ sub build_iam_role {
   ######################################################################
   $self->create_policy( $iam, 'task' );
 
+  ######################################################################
+  # tasks with a role of their own
+  ######################################################################
+  foreach my $task_name ( sort grep { exists $tasks->{$_}->{policies} } keys %{$tasks} ) {
+    $self->build_own_task_role( $iam, $task_name );
+  }
+
   return;
+}
+
+########################################################################
+# A task with policies has a role with exactly these, and not the shared
+# task role.
+########################################################################
+sub build_own_task_role {
+########################################################################
+  my ( $self, $iam, $task_name ) = @_;
+
+  my $task = $self->get_config->{tasks}->{$task_name};
+  my $role = $task->{task_role} //= {};
+
+  my ( $name, $arn ) = $self->create_role( 'task', $task_name );
+  @{$role}{qw(name arn)} = ( $name, $arn );
+  $role->{policy_name} //= $self->create_default( 'policy-name', 'task', $task_name );
+
+  $self->create_policy( $iam, 'task', $role, $self->create_own_task_policy($task_name) );
+
+  my ( undef, $arns ) = split_policies( $task->{policies} );
+
+  $self->attach_managed_policies( $role, @{$arns} );
+
+  return;
+}
+
+########################################################################
+sub own_task_role_name {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my $role = $self->get_config->{tasks}->{$task_name}->{task_role} // {};
+
+  return $role->{name} // $self->create_default( 'role-name', 'task', $task_name );
+}
+
+########################################################################
+# bucket, queue and secrets are ours, the others are ARNs
+########################################################################
+sub split_policies {
+########################################################################
+  my ($policies) = @_;
+
+  my ( %ours, @arns );
+
+  foreach my $policy ( map { $_ // $EMPTY } @{$policies} ) {
+    if ( $policy =~ /\A(?:bucket|queue|secrets)\z/xsm ) {
+      $ours{$policy} = $TRUE;
+    }
+    else {
+      push @arns, $policy;
+    }
+  }
+
+  return ( \%ours, \@arns );
+}
+
+########################################################################
+# The policy that we create for bucket, queue and secrets
+########################################################################
+sub create_own_task_policy {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my $config = $self->get_config;
+  my ($ours) = split_policies( $config->{tasks}->{$task_name}->{policies} );
+
+  my @statement;
+
+  if ( $ours->{bucket} ) {
+    push @statement, @{ $self->add_bucket_policy };
+  }
+
+  if ( $ours->{queue} ) {
+    push @statement, $self->add_queue_policy;
+  }
+
+  if ( $ours->{secrets} ) {
+    push @statement, $self->add_secrets_policy( $self->get_task_secrets->{$task_name} );
+  }
+
+  return $EMPTY
+    if !@statement;
+
+  return { Version => $IAM_POLICY_VERSION, Statement => \@statement };
+}
+
+########################################################################
+# Before anything is created
+########################################################################
+sub check_task_policies {
+########################################################################
+  my ($self) = @_;
+
+  my $config = $self->get_config;
+  my $tasks  = $config->{tasks} // {};
+
+  my %roles;
+
+  foreach my $task_name ( sort grep { exists $tasks->{$_}->{policies} } keys %{$tasks} ) {
+    my $task     = $tasks->{$task_name};
+    my $policies = $task->{policies};
+    my $what     = "policies of task [$task_name]";
+
+    die "ERROR: $what must be a list. Use [] for a task without any permissions.\n"
+      if !ref $policies || reftype($policies) ne 'ARRAY';
+
+    my ( $ours, $arns ) = split_policies($policies);
+
+    foreach my $policy ( grep { !/\Aarn:/xsm } @{$arns} ) {
+      die "ERROR: [$policy] in $what is not valid. Use bucket, queue, secrets or the ARN of a managed policy.\n";
+    }
+
+    foreach my $section (qw(bucket queue)) {
+      die
+        "ERROR: $what has [$section], but the stack has no $section. Add a $section section, or use the ARN of a managed policy.\n"
+        if $ours->{$section} && !( $config->{$section} // {} )->{name};
+    }
+
+    die "ERROR: $what has [secrets], but the task has no secrets.\n"
+      if $ours->{secrets} && !@{ $task->{secrets} // [] };
+
+    $self->check_managed_policies( $what => $arns );
+
+    my $role_name = $self->own_task_role_name($task_name);
+
+    die sprintf "ERROR: the name of the role [%s] has more than %d characters. Set task_role.name of task [%s].\n",
+      $role_name, $MAX_ROLE_NAME_LENGTH, $task_name
+      if length $role_name > $MAX_ROLE_NAME_LENGTH;
+
+    my $other = $roles{ lc $role_name };
+
+    die "ERROR: tasks [$other] and [$task_name] have the same role name [$role_name]. Set task_role.name of one of them.\n"
+      if $other;
+
+    $roles{ lc $role_name } = $task_name;
+  }
+
+  return $TRUE;
 }
 
 ########################################################################
@@ -226,11 +374,11 @@ sub detach_managed_policy {
 ########################################################################
 sub create_policy {
 ########################################################################
-  my ( $self, $iam, $type ) = @_;
+  my ( $self, $iam, $type, $role, @policy ) = @_;
 
   my ( $config, $dryrun ) = $self->common_args(qw(config dryrun));
 
-  my $role = $type eq 'ecs' ? $config->{role} : $config->{task_role};
+  $role //= $type eq 'ecs' ? $config->{role} : $config->{task_role};
 
   my ( $policy_name, $role_name ) = @{$role}{qw(policy_name name)};
 
@@ -259,6 +407,9 @@ sub create_policy {
   );
 
   my $role_policy = choose {
+    return $policy[0]
+      if @policy;
+
     return $self->create_fargate_policy
       if $type eq 'ecs';
 
@@ -421,7 +572,18 @@ sub create_fargate_task_policy {
     push @statement, $self->add_queue_policy();
   }
 
-  if ( my $statement = $self->add_secrets_policy( $self->get_secrets ) ) {
+  # not the secrets of tasks that have their own role
+  my $tasks   = $config->{tasks} // {};
+  my @own     = grep { exists $tasks->{$_}->{policies} } keys %{$tasks};
+  my $secrets = $self->get_secrets;
+
+  if (@own) {
+    my %task_secrets = %{ $self->get_task_secrets // {} };
+    delete @task_secrets{@own};
+    $secrets = [ map { @{$_} } values %task_secrets ];
+  }
+
+  if ( my $statement = $self->add_secrets_policy($secrets) ) {
     push @statement, $statement;
   }
 
@@ -437,7 +599,7 @@ sub create_fargate_task_role { return shift->create_role( @_, 'task' ); }
 ########################################################################
 sub create_role {
 ########################################################################
-  my ( $self, $type ) = @_;
+  my ( $self, $type, $task_name ) = @_;
 
   my $config = $self->get_config;
 
@@ -469,6 +631,10 @@ sub create_role {
       $config->{role} //= {};
       return $config->{role};
     }
+    elsif ( defined $task_name ) {
+      $config->{tasks}->{$task_name}->{task_role} //= {};
+      return $config->{tasks}->{$task_name}->{task_role};
+    }
     elsif ( $type eq 'task' ) {
       $config->{task_role} //= {};
       return $config->{task_role};
@@ -476,7 +642,7 @@ sub create_role {
     }
   };
 
-  my $role_name = $role_config->{name} // $self->create_default( 'role-name', $type );
+  my $role_name = $role_config->{name} // $self->create_default( 'role-name', $type, $task_name );
 
   my $role = choose {
     return { Role => { Arn => $role_config->{arn} } }

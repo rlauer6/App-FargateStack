@@ -259,6 +259,7 @@ sub create_taskdef_files {
   my ( $config, $services ) = $self->common_args(qw(config tasks));
 
   my @resolved_secrets;
+  my %task_secrets;
 
   foreach my $task_name ( keys %{$services} ) {
     my $task = $services->{$task_name};
@@ -304,6 +305,7 @@ sub create_taskdef_files {
     # -- secrets (from App::Fargate::Builder::Secrets)
     my $secrets = $self->add_secrets($task) // [];
     push @resolved_secrets, @{$secrets};
+    $task_secrets{$task_name} = $secrets;
 
     # A planned filesystem has no ID until apply. Do not emit an invalid
     # task definition or lose this task's resolved secrets.
@@ -322,8 +324,13 @@ sub create_taskdef_files {
     # -- efs mounts --
     my ( $volumes, $mount_points ) = $self->add_volumes($task);
 
-    my $role_name      = $config->{role}->{name}      // $self->create_default( 'role-name', 'ecs' );
-    my $task_role_name = $config->{task_role}->{name} // $self->create_default( 'role-name', 'task' );
+    my $role_name      = $config->{role}->{name} // $self->create_default( 'role-name', 'ecs' );
+    my $task_role_name = choose {
+      return $self->own_task_role_name($task_name)
+        if exists $task->{policies};
+
+      return $config->{task_role}->{name} // $self->create_default( 'role-name', 'task' );
+    };
 
     # Note that we create the role ARNs rather than taking them from
     # the config. This is because we create the task definition before
@@ -370,6 +377,10 @@ sub create_taskdef_files {
 
   # Rebuild the shared IAM input from all task definitions on every pass.
   $self->set_secrets( \@resolved_secrets );
+
+  # Only needed to keep the secrets of tasks apart
+  $self->set_task_secrets( \%task_secrets )
+    if any { exists $_->{policies} } values %{ $config->{tasks} };
 
   return $TRUE;
 }

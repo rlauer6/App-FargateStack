@@ -1494,17 +1494,43 @@ names in different stacks. Plan reports a name that is in use by another
 stack and apply stops before creating resources, unless force is
 supplied. A different family can be specified for a task definition.
 
-## Single IAM Task Role
+## A Role for One Task
 
-All tasks in a stack share the same task role and the same execution
-role. This simplifies resource provisioning and suits closely related
-workloads in a common trust boundary. However, a task that does not
-need access to a configured bucket or queue can still receive the
-same access as the task that does.
+Tasks share one task role by default. It may use the bucket, the queue and the
+secrets of the stack, also for a task that does not need them.
 
-Separate stacks are appropriate when workloads should have independent
-permissions. The shared roles do not provide least privilege for each individual
-task.
+To give a task only what it needs, add `policies`. It then has a role of its
+own, with exactly what is in the list and **nothing else**:
+
+    tasks:
+      backend:
+        type: daemon
+        image: backend:latest
+        secrets:
+          - /prod/api-key:API_KEY
+        policies:
+          - queue
+          - secrets
+          - arn:aws:iam::123456789012:policy/CustomerDataAccess
+
+An entry is one of these:
+
+    bucket    the bucket of the stack, as in the bucket section
+    queue     the queue of the stack, and its dead-letter queue
+    secrets   the secrets of this task, to read them while it runs
+    ARN       a managed policy that already exists, yours or one of AWS
+
+`policies: []` is a task without any permissions.
+
+You do not need `secrets` for secrets in environment variables. ECS reads
+those with the execution role, before the container starts.
+
+The shared role no longer has the secrets of a task with its own role. The
+bucket and the queue remain in the shared role.
+
+The name of the role is `FargateAPP-TASK-TaskRole`. Set `task_role.name` of
+the task for another one. `destroy` and the `delete-*` commands delete the
+role. Managed policies are detached and never changed or deleted.
 
 ## Policy Management
 
@@ -2050,6 +2076,7 @@ and deployment sections of this manual.
         command:
         environment: {}
         secrets: []
+        policies: []         # a role with only these: bucket, queue, secrets or ARNs
         efs:
           id:
           path:
@@ -2214,8 +2241,8 @@ execution role. The generated task policy also grants access to
 resolved secret ARNs for programmatic retrieval. Both shared IAM
 policies include the distinct secret ARNs resolved across all tasks
 in the stack. Each task definition contains only its configured
-secret environment variables. Use separate stacks when workloads
-require independent secret permissions.
+secret environment variables. Use `policies` if a task should not
+read the secrets of other tasks, see ["A Role for One Task"](#a-role-for-one-task).
 
 ## Environment Variable Best Practices
 
@@ -2228,7 +2255,8 @@ update inside an already running container.
 # SQS QUEUES
 
 The framework supports one stack-level SQS queue and an optional
-dead-letter queue (DLQ). Both are shared by the stack's task role.
+dead-letter queue (DLQ). The shared task role may use both, see
+["A Role for One Task"](#a-role-for-one-task).
 
 ## Basic Queue Configuration
 
@@ -3063,7 +3091,7 @@ and tasks, rather than as a general-purpose orchestration framework.
 - Each task definition contains one container. Separate tasks do not share a network namespace or communicate over localhost.
 - Each task supports one EFS filesystem and mount configuration.
 - Generated task definitions use Fargate's default Linux/x86-64 runtime; other operating systems and CPU architectures are not configurable.
-- All workloads in a stack share the ECS execution role and task role. Separate stacks are appropriate for workloads requiring independent permissions.
+- All workloads in a stack share the ECS execution role. They also share the task role, unless a task has `policies`.
 - Load balancer routing, WAF rules, health checks and autoscaling expose a limited set of configuration options. Not all settings on reused AWS resources are reconciled in place.
 - Out-of-band changes may require manual reconciliation. The tool is not a continuous infrastructure controller.
 

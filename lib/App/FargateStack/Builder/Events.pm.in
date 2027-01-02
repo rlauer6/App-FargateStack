@@ -363,6 +363,10 @@ sub add_events_policy {
   my $account      = $self->get_account;
   my $cluster_name = $self->get_config->{cluster}->{name};
 
+  # a task with its own role
+  my @task_roles = sort map { $tasks->{$_}->{task_role}->{arn} // $self->create_role_arn( $self->own_task_role_name($_) ) }
+    grep { exists $tasks->{$_}->{policies} } $self->scheduled_tasks;
+
   my @policy_statement = (
 
     { Effect    => 'Allow',
@@ -377,7 +381,7 @@ sub add_events_policy {
     },
     { Effect   => 'Allow',
       Action   => 'iam:PassRole',
-      Resource => [ $self->get_config->{role}->{arn}, $self->get_config->{task_role}->{arn}, ],
+      Resource => [ $self->get_config->{role}->{arn}, $self->get_config->{task_role}->{arn}, @task_roles ],
     },
     { 'Sid'      => 'TagLaunchedTasks',
       'Effect'   => 'Allow',

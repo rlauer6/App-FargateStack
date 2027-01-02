@@ -13,48 +13,14 @@ Checked against 1.1.3 on January 2, 2027.
 
 # 1.1.4: IAM policies
 
-* [ ] **Policies for a task:** a task with `policies` gets a role of its own,
-      with exactly what is in the list and nothing else. A task without it
-      uses the shared role, as it does now.
-  * An entry is the ARN of a managed policy, or `bucket`, `queue` or
-    `secrets`.
-  * `bucket` and `queue` are the ones of the stack. `secrets` are only the
-    secrets of this task, so that it can read them while it runs. We create
-    the policy for these.
-  * `bucket`, `queue` and `secrets` are an error if the stack or the task has
-    none.
-  * The shared role no longer has the secrets of a task with its own role.
-  * `policies: []` is a role without any permissions.
-  * Secrets in environment variables don't need an entry. ECS gets those with
-    the execution role.
 * [ ] **`plan` shows what a task loses.** If you add `policies` to a task that
       exists, it no longer has the permissions of the shared role.
-
-```yaml
-tasks:
-  backend:
-    policies:
-      - queue
-      - secrets
-      - arn:aws:iam::123456789012:policy/CustomerDataAccess
-```
-
-* We attach and detach managed policies, but never change or delete them.
-* Running it again changes nothing.
-
-What else has to change:
-
-* `iam:PassRole` for scheduled tasks has to include the new roles.
-* `destroy` and the `delete-*` commands have to delete them, and detach the
-  managed policies first.
-* If `policies` is removed from a task, the role stays until then, because a
-  service uses it until `update-service`. `plan` says so.
-* "Single IAM Task Role" and the limitations in the documentation.
-
-How we know what is ours:
-
-* `attached_policies` of the role is what we attached, as for the execution
-  role.
+* [ ] **Say when a change takes effect.** A changed list takes effect at once,
+      also for containers that run. If `policies` is added or removed, a
+      service has the other role after `update-service`.
+* [ ] **Say that a role is left over.** If `policies` is removed from a task,
+      its role stays until `destroy` or `delete-*`, because a service uses it
+      until `update-service`.
 
 Not planned: policy documents in the configuration file, or your own roles.
 

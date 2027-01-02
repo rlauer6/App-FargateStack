@@ -1,5 +1,41 @@
 Sat Jan  2 06:25:08 2027  Rob Lauer  <rclauer@gmail.com>
 
+	[1.1.4-5]:
+	* README-BACKLOG.md: remove what is done
+
+	[code]:
+	* lib/App/FargateStack.pm.in
+	- new accessor task_secrets
+	* lib/App/FargateStack/Builder.pm.in
+	(build): check_task_policies
+	(_delete_role): new, from _delete_roles
+	(_delete_roles): use it
+	(_delete_own_task_role): new
+	(_delete_workload): delete the role of the task
+	(_teardown_inventory): show it
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(add_events_policy): pass the roles of scheduled tasks
+	* lib/App/FargateStack/Builder/IAM.pm.in
+	(build_iam_role): build the roles of tasks
+	(build_own_task_role): new
+	(own_task_role_name): new
+	(split_policies): new
+	(create_own_task_policy): new
+	(check_task_policies): new
+	(create_policy): +role and policy
+	(create_role): +task name
+	(create_fargate_task_policy): not the secrets of tasks with their own role
+	* lib/App/FargateStack/Builder/TaskDefinition.pm.in
+	(create_taskdef_files): use the role of the task, set_task_secrets
+	* lib/App/FargateStack/Constants.pm.in
+	(DEFAULT_NAMES): names for the role and policy of a task
+	* lib/App/FargateStack/Pod.pm.in: a role for one task
+
+	[tests]:
+	* t/task-role.t: new
+	* t/autoscaling.t: check_task_policies
+
+
 	[1.1.4-4]:
 
 	[code]:

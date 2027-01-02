@@ -264,9 +264,13 @@ Readonly::Hash our %DEFAULT_NAMES => (
     return sprintf '/ecs/app-fargatestack/%s', $self->get_config->{app}->{name};
   },
   'role-name' => sub {
-    my ( $self, $type ) = @_;
+    my ( $self, $type, $task_name ) = @_;
 
     my $app_name = $self->normalize_name( $self->get_config->{app}->{name} );
+
+    # the role of one task, with its exact name so that it is unique
+    return sprintf 'Fargate%s-%s-TaskRole', $app_name, $task_name
+      if defined $task_name;
 
     my @args = choose {
       return ( 'Events', $app_name, $EMPTY )
@@ -283,9 +287,12 @@ Readonly::Hash our %DEFAULT_NAMES => (
     return sprintf '%s%s%sRole', @args;
   },
   'policy-name' => sub {
-    my ( $self, $type ) = @_;
+    my ( $self, $type, $task_name ) = @_;
 
     my $app_name = $self->normalize_name( $self->get_config->{app}->{name} );
+
+    return sprintf 'Fargate%s-%s-TaskPolicy', $app_name, $task_name
+      if defined $task_name;
 
     my @args = choose {
       return ( 'Events', $app_name, $EMPTY )

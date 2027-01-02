@@ -137,6 +137,16 @@ sub _teardown_inventory {
 
     _teardown_record( 'Task definition family', $task->{family} // $name, $status, $why );
 
+    my $role = $task->{task_role} // {};
+
+    if ( $role->{name} ) {
+      _teardown_record( 'IAM role',          $role->{name},                        $status, $why );
+      _teardown_record( 'IAM inline policy', "$role->{name}/$role->{policy_name}", $status, $why )
+        if $role->{policy_name};
+      _teardown_record( 'IAM policy attachment', "$role->{name}/$_", $status, $why )
+        foreach @{ $role->{attached_policies} // [] };
+    }
+
     if ( defined $task->{schedule} ) {
       my $bus    = $task->{event_bus_name} // 'default';
       my $rule   = $self->create_default( 'rule-name', $name );
@@ -283,6 +293,7 @@ sub build {
   $self->check_name_conflicts;
   $self->check_security_groups;
   $self->check_execution_policies;
+  $self->check_task_policies;
 
   $self->check_alb_access
     if $self->get_http;
@@ -1205,6 +1216,7 @@ sub _delete_workload {
 
       $self->_delete_target_group( $confirm_all, $task_name );
       $self->_delete_task_definitions( $confirm_all, $task_name );
+      $self->_delete_own_task_role( $confirm_all, $task_name );
 
       $self->_purge_task_config($task_name)
         if !$dryrun && !$destroy && $self->get_purge_config;
@@ -2125,6 +2137,103 @@ sub _delete_scheduled_task {
 }
 
 ########################################################################
+# The role of one task. Its tasks are stopped, and its service and schedule
+# are deleted.
+########################################################################
+sub _delete_own_task_role {
+########################################################################
+  my ( $self, $confirm_all, $task_name ) = @_;
+
+  my $task = $self->get_config->{tasks}->{$task_name};
+
+  return
+    if !$task->{task_role} || !$task->{task_role}->{name};
+
+  if ( $confirm_all && !confirm_teardown( 'iam: delete the role of task: [%s]?', $task_name ) ) {
+    $self->log_warn( 'iam: role deletion skipped...%s', $self->get_dryrun );
+    return;
+  }
+
+  $self->_delete_role( $task->{task_role} );
+
+  if ( !$self->get_dryrun ) {
+    delete $task->{task_role};
+  }
+
+  return;
+}
+
+########################################################################
+sub _delete_role {
+########################################################################
+  my ( $self, $role ) = @_;
+
+  my $iam    = $self->fetch_iam;
+  my $dryrun = $self->get_dryrun;
+
+  my ( $role_arn, $role_name, $policy_name ) = @{$role}{qw(arn name policy_name)};
+
+  if ( !defined $role_name && !defined $role_arn ) {
+    $self->log_warn('iam: role not defined in configuration...skipping deletion');
+    delete $role->{arn};
+    return;
+  }
+
+  ####################################################################
+  # -- delete role policy
+  ####################################################################
+  $self->log_warn( 'iam: role: [%s] and policy: [%s] will be deleted...%s', $role_name, $policy_name, $dryrun );
+
+  my $role_key   = $role_name // $role_arn;
+  my $policy_key = sprintf '%s/%s', $role_key, $policy_name // q{};
+
+  if ( !$dryrun ) {
+    if ($policy_name) {
+      $iam->delete_role_policy( $role_name, $policy_name );
+      my $deleted = $iam->check_result(
+        message => 'ERROR: could not delete role policy: [%s]',
+        params  => [$policy_name],
+        regexp  => qr/nosuchentity/xsmi
+      );
+      _teardown_result( 'IAM inline policy', $policy_key, $dryrun, $deleted );
+    }
+
+    delete $role->{policy_name};
+
+    # AWS does not delete a role that still has policies
+    foreach my $arn ( @{ $role->{attached_policies} // [] } ) {
+      $self->log_warn( 'iam: detaching policy [%s] from role [%s]...', $arn, $role_name );
+      my $detached = $self->detach_managed_policy( $role_name, $arn );
+      _teardown_result( 'IAM policy attachment', "$role_key/$arn", $dryrun, $detached );
+    }
+
+    delete $role->{attached_policies};
+
+    ####################################################################
+    # -- delete role
+    ####################################################################
+    $iam->delete_role($role_name);
+    my $deleted = $iam->check_result(
+      message => 'ERROR: could not delete role: [%s]',
+      params  => [$role_name],
+      regexp  => qr/nosuchentity/xsmi
+    );
+
+    _teardown_result( 'IAM role', $role_key, $dryrun, $deleted );
+    delete $role->{name};
+    delete $role->{arn};
+  }
+  else {
+    _teardown_result( 'IAM role',          $role_key,   $dryrun );
+    _teardown_result( 'IAM inline policy', $policy_key, $dryrun )
+      if $policy_name;
+    _teardown_result( 'IAM policy attachment', "$role_key/$_", $dryrun ) foreach @{ $role->{attached_policies} // [] };
+  }
+
+  return;
+}
+
+########################################################################
 sub _delete_roles {
 ########################################################################
   my ( $self, $confirm_all ) = @_;
@@ -2139,70 +2248,11 @@ sub _delete_roles {
   ######################################################################
   if ($confirmed) {
 
-    my $iam = $self->fetch_iam();
-
     my @roles = ( 'role', 'task_role', defined $config->{events_role} ? 'events_role' : () );
 
     foreach my $r (@roles) {
       my $role = $config->{$r};
-      my ( $role_arn, $role_name, $policy_name ) = @{$role}{qw(arn name policy_name)};
-
-      if ( !defined $role_name && !defined $role_arn ) {
-        $self->log_warn('iam: role not defined in configuration...skipping deletion');
-        delete $role->{arn};
-        next;
-      }
-
-      ####################################################################
-      # -- delete role policy
-      ####################################################################
-      $self->log_warn( 'iam: role: [%s] and policy: [%s] will be deleted...%s', $role_name, $policy_name, $dryrun );
-
-      my $role_key   = $role_name // $role_arn;
-      my $policy_key = sprintf '%s/%s', $role_key, $policy_name // q{};
-
-      if ( !$dryrun ) {
-        if ($policy_name) {
-          $iam->delete_role_policy( $role_name, $policy_name );
-          my $deleted = $iam->check_result(
-            message => 'ERROR: could not delete role policy: [%s]',
-            params  => [$policy_name],
-            regexp  => qr/nosuchentity/xsmi
-          );
-          _teardown_result( 'IAM inline policy', $policy_key, $dryrun, $deleted );
-        }
-
-        delete $role->{policy_name};
-
-        # AWS does not delete a role that still has policies
-        foreach my $arn ( @{ $role->{attached_policies} // [] } ) {
-          $self->log_warn( 'iam: detaching policy [%s] from role [%s]...', $arn, $role_name );
-          my $detached = $self->detach_managed_policy( $role_name, $arn );
-          _teardown_result( 'IAM policy attachment', "$role_key/$arn", $dryrun, $detached );
-        }
-
-        delete $role->{attached_policies};
-
-        ####################################################################
-        # -- delete role
-        ####################################################################
-        $iam->delete_role($role_name);
-        my $deleted = $iam->check_result(
-          message => 'ERROR: could not delete role: [%s]',
-          params  => [$role_name],
-          regexp  => qr/nosuchentity/xsmi
-        );
-
-        _teardown_result( 'IAM role', $role_key, $dryrun, $deleted );
-        delete $role->{name};
-        delete $role->{arn};
-      }
-      else {
-        _teardown_result( 'IAM role',          $role_key,   $dryrun );
-        _teardown_result( 'IAM inline policy', $policy_key, $dryrun )
-          if $policy_name;
-        _teardown_result( 'IAM policy attachment', "$role_key/$_", $dryrun ) foreach @{ $role->{attached_policies} // [] };
-      }
+      $self->_delete_role($role);
     }
   }
   else {
