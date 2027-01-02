@@ -7,6 +7,7 @@ use App::FargateStack::Constants;
 use App::S3Api;
 use App::FargateStack::Ownership
   qw(owner_tag has_owner_tag resource_boolean retain_resource certificate_arn arn_in_scope external_dns);
+use App::FargateStack::Schema qw(stamp_config);
 use App::FargateStack::Builder::Utils qw(log_die confirm backend_ingress_ports);
 
 use CLI::Simple::Constants qw(:booleans);
@@ -550,8 +551,7 @@ sub update_config_id {
 
   my $config = $self->get_config;
 
-  delete $config->{id};
-  delete $config->{last_updated};
+  delete @{$config}{qw(id last_updated updated_by)};
 
   my $md5_hex = md5_hex( Dumper( $self->get_config ) );
 
@@ -589,7 +589,7 @@ sub save_config_file {
   my $backup = "${config_name}.bak";
 
   my $saved = eval {
-    DumpFile( $filename, $config );
+    DumpFile( $filename, stamp_config($config) );
 
     croak sprintf 'ERROR: could not back up [%s]: %s', $config_name, $OS_ERROR
       if -e $config_name && !rename $config_name, $backup;

@@ -117,6 +117,7 @@
 ./lib/App/FargateStack/Builder.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Schema.pm \
     ./lib/App/S3Api.pm
 
 # ./lib/App/FargateStack/Builder/Autoscaling.pm.in
@@ -227,7 +228,8 @@
 ./lib/App/FargateStack/Init.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
     ./lib/App/FargateStack/Constants.pm \
-    ./lib/App/FargateStack/Ownership.pm
+    ./lib/App/FargateStack/Ownership.pm \
+    ./lib/App/FargateStack/Schema.pm
 
 # ./lib/App/FargateStack/Logs.pm.in
 ./lib/App/FargateStack/Logs.pm: \

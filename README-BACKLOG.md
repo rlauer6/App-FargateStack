@@ -3,25 +3,20 @@
 Work that is planned or being considered. Items move to the `ChangeLog` when
 they are done. Nothing here is a promise or a release date.
 
-Checked against 1.1.2 on January 1, 2027.
+Checked against 1.1.3 on January 2, 2027.
 
 | Release | Theme |
 |---|---|
-| 1.1.3 | fixes, schedules in plain words, work with an existing network |
 | 1.1.4 | IAM policies |
-| 1.1.5 | time zones |
-| 1.1.6 | discovery |
-
-# 1.1.3
-
-Done. What is left is a test on AWS and the release.
+| 1.2.0 | EventBridge Scheduler and time zones |
+| 1.2.1 | discovery |
 
 # 1.1.4: IAM policies
 
-* [ ] **Policies for the execution role:** `policies` at the top level is a
-      list of managed policies that already exist. They are added to the
-      permissions that we create, because ECS can't start a container without
-      those.
+* [ ] **Policies for the execution role:** `execution_policies` at the top
+      level is a list of managed policies that already exist. They are added
+      to the permissions that we create, because ECS can't start a container
+      without those.
 * [ ] **Policies for a task:** a task with `policies` gets a role of its own,
       with exactly what is in the list and nothing else. A task without it
       uses the shared role, as it does now.
@@ -30,6 +25,9 @@ Done. What is left is a test on AWS and the release.
   * `bucket` and `queue` are the ones of the stack. `secrets` are only the
     secrets of this task, so that it can read them while it runs. We create
     the policy for these.
+  * `bucket`, `queue` and `secrets` are an error if the stack or the task has
+    none.
+  * The shared role no longer has the secrets of a task with its own role.
   * `policies: []` is a role without any permissions.
   * Secrets in environment variables don't need an entry. ECS gets those with
     the execution role.
@@ -37,7 +35,7 @@ Done. What is left is a test on AWS and the release.
       exists, it no longer has the permissions of the shared role.
 
 ```yaml
-policies:
+execution_policies:
   - arn:aws:iam::123456789012:policy/ContainerSecrets
 
 tasks:
@@ -56,8 +54,10 @@ For both:
 What else has to change:
 
 * `iam:PassRole` for scheduled tasks has to include the new roles.
-* Deleting a stack has to delete them. So does removing `policies` from a
-  task, or the task itself.
+* `destroy` and the `delete-*` commands have to delete them, and detach the
+  managed policies first.
+* If `policies` is removed from a task, the role stays until then, because a
+  service uses it until `update-service`. `plan` says so.
 * "Single IAM Task Role" and the limitations in the documentation.
 
 How we know what is ours:
@@ -68,13 +68,28 @@ How we know what is ours:
 
 Not planned: policy documents in the configuration file, or your own roles.
 
-# 1.1.5: time zones
+# 1.2.0: EventBridge Scheduler and time zones
 
 Schedules and the windows for autoscaling are in UTC, so a job at 7:00 runs an
-hour earlier or later for a part of the year.
+hour earlier or later for a part of the year. The EventBridge rules that we use
+only have UTC, and AWS calls them a legacy feature.
 
+* [ ] **Use EventBridge Scheduler** for all scheduled tasks, with or without a
+      time zone.
+  * Needs an `Amazon::API::Scheduler` class.
+  * Needs a role that trusts `scheduler.amazonaws.com`.
+  * One group of schedules for each stack, with the tag of its owner.
+* [ ] **Tasks that still have a rule** are not moved automatically.
+  * The rule keeps running.
+  * `plan` shows the commands: `disable-scheduled-task`, `delete-schedule` and
+    `apply`.
+  * `apply` stops before it changes anything, until the rule is gone. So a job
+    never runs twice.
+  * We only keep the code to find, disable and delete a rule.
+* [ ] **Raise `schema`**, so that an older version does not create the rule
+      again.
 * [ ] **`timezone`** for the stack, such as `America/New_York`. A task can have
-      a different one. Without it, everything stays as it is now.
+      a different one. Without it, times are in UTC as they are now.
 
 ```yaml
 timezone: America/New_York
@@ -84,20 +99,16 @@ tasks:
     schedule: weekdays at 07:00
 ```
 
-* [ ] **Use EventBridge Scheduler** for a task that has a time zone. The rules
-      that we use now only have UTC, and AWS calls them a legacy feature.
-  * Needs an `Amazon::API::Scheduler` class.
-  * The events role has to trust `scheduler.amazonaws.com` too.
-  * `update-target`, enabling, disabling, deleting and `destroy` have to
-    support both.
-* [ ] **Change from a rule to a schedule** without running the job twice. A
-      schedule that is disabled stays disabled.
 * [ ] **`plan` warns about the missing hour.** A job at a time that is skipped
       when the clocks change, such as 02:30 in New York, doesn't run that day.
 * [ ] **Use the time zone for autoscaling windows.** Check that
       `PutScheduledAction` accepts one.
 
-# 1.1.6: discovery
+For the release notes: nothing runs between `delete-schedule` and `apply`, and a
+task that was disabled is enabled again. Before going back to an older version,
+delete the schedule with the newer one.
+
+# 1.2.1: discovery
 
 The design is still open.
 

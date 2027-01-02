@@ -6,6 +6,7 @@ use warnings;
 use App::FargateStack::Constants;
 use App::FargateStack::Builder::Utils qw(log_die dmp backend_ingress_ports is_ecr_image);
 use App::FargateStack::Ownership qw(external_dns route53_config);
+use App::FargateStack::Schema qw(check_schema);
 
 use Carp;
 use Data::Dumper;
@@ -219,6 +220,8 @@ sub _init_config {
     if !-s $config_file || !-r $config_file;
 
   my $config = LoadFile($config_file);
+
+  check_schema( $config, $config_file );
 
   $config->{config_name} = $config_file;
 

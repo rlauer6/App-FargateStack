@@ -1,0 +1,59 @@
+package App::FargateStack::Schema;
+
+########################################################################
+# The version of the configuration file. It only changes if an older
+# version of App::FargateStack could do damage with the file, and only
+# apply may raise it, after everything was changed.
+########################################################################
+
+use strict;
+use warnings;
+
+use Exporter qw(import);
+use Readonly;
+
+our $VERSION = '@PACKAGE_VERSION@';
+
+our @EXPORT_OK = qw(check_schema stamp_config);
+
+Readonly::Scalar our $SCHEMA => 1;
+
+########################################################################
+# Stops if the file is from a newer version
+########################################################################
+sub check_schema {
+########################################################################
+  my ( $config, $file ) = @_;
+
+  return $SCHEMA
+    if !exists $config->{schema};
+
+  my $schema = $config->{schema} // q{};
+
+  die sprintf "ERROR: schema [%s] in [%s] is not valid, it is a whole number. App::FargateStack sets it.\n", $schema, $file
+    if $schema !~ /\A[1-9]\d*\z/xsm;
+
+  return $schema
+    if $schema <= $SCHEMA;
+
+  my $updated_by = $config->{updated_by} ? "App::FargateStack $config->{updated_by}" : 'a newer version';
+
+  die sprintf "ERROR: [%s] was saved by %s, and this is %s.\n"
+    . "It has changes that this version does not know (schema %s, not %s). Use the newer version.\n",
+    $file, $updated_by, $VERSION, $schema, $SCHEMA;
+}
+
+########################################################################
+# For a file that is saved. A schema that is there is not changed.
+########################################################################
+sub stamp_config {
+########################################################################
+  my ($config) = @_;
+
+  $config->{schema} //= 1;
+  $config->{updated_by} = $VERSION;
+
+  return $config;
+}
+
+1;
