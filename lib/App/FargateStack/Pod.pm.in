@@ -1671,6 +1671,31 @@ resources and permissions for the configured Secrets Manager ARNs.
 Review the generated policies rather than assuming that permissions
 have been verified for every resource and task.
 
+=head2 Policies for the Execution Role
+
+Use C<execution_policies> if the execution role needs more than the framework
+gives it, for example to decrypt secrets with a key of your own:
+
+ execution_policies:
+   - arn:aws:iam::123456789012:policy/DecryptContainerSecrets
+
+These are ARNs of managed policies that already exist, yours or those of AWS.
+They are added to the permissions that the framework creates, because ECS
+cannot start a container without those. They are for ECS, B<not for your
+application>, which uses the task role.
+
+The framework attaches and detaches these policies, but never changes or
+deletes them. If you remove one from the list, C<apply> detaches it. A policy
+that somebody else attached to the role is never detached. C<destroy> cannot
+delete the role then, until that policy is detached.
+
+C<plan> stops if a policy does not exist, or if it is in another account.
+
+You need permission for C<iam:GetPolicy>, C<iam:ListAttachedRolePolicies>,
+C<iam:AttachRolePolicy> and C<iam:DetachRolePolicy> to use this.
+
+=head2 The Role for Scheduled Tasks
+
 For a scheduled task, events_role is the role that EventBridge assumes
 to launch the task and pass the ECS roles.
 
@@ -2189,6 +2214,7 @@ and deployment sections of this manual.
    retention_days:
  cluster:
    name:
+ execution_policies: [] # ARNs of managed policies that exist
  role:
    name:
    policy_name:

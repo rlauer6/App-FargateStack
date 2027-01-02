@@ -13,10 +13,6 @@ Checked against 1.1.3 on January 2, 2027.
 
 # 1.1.4: IAM policies
 
-* [ ] **Policies for the execution role:** `execution_policies` at the top
-      level is a list of managed policies that already exist. They are added
-      to the permissions that we create, because ECS can't start a container
-      without those.
 * [ ] **Policies for a task:** a task with `policies` gets a role of its own,
       with exactly what is in the list and nothing else. A task without it
       uses the shared role, as it does now.
@@ -35,9 +31,6 @@ Checked against 1.1.3 on January 2, 2027.
       exists, it no longer has the permissions of the shared role.
 
 ```yaml
-execution_policies:
-  - arn:aws:iam::123456789012:policy/ContainerSecrets
-
 tasks:
   backend:
     policies:
@@ -45,8 +38,6 @@ tasks:
       - secrets
       - arn:aws:iam::123456789012:policy/CustomerDataAccess
 ```
-
-For both:
 
 * We attach and detach managed policies, but never change or delete them.
 * Running it again changes nothing.
@@ -62,9 +53,8 @@ What else has to change:
 
 How we know what is ours:
 
-* A role of a task has only our attachments. For the execution role, which may
-  have others, we save the list of what we attached in the configuration file.
-* AWS limits the number of managed policies for a role. Check it in `plan`.
+* `attached_policies` of the role is what we attached, as for the execution
+  role.
 
 Not planned: policy documents in the configuration file, or your own roles.
 

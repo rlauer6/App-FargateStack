@@ -153,6 +153,40 @@ sub is_policy_attached {
 }
 
 ########################################################################
+sub get_policy {
+########################################################################
+  my ( $self, $policy_arn ) = @_;
+
+  return $self->_request( 'GetPolicy', { PolicyArn => $policy_arn }, 'Policy' );
+}
+
+########################################################################
+sub attached_policies {
+########################################################################
+  my ( $self, $role_name ) = @_;
+
+  my $policies = $self->_request( 'ListAttachedRolePolicies', { RoleName => $role_name }, 'AttachedPolicies' );
+
+  return map { $_->{PolicyArn} } @{ $policies // [] };
+}
+
+########################################################################
+sub attach_role_policy {
+########################################################################
+  my ( $self, $role_name, $policy_arn ) = @_;
+
+  return $self->_request( 'AttachRolePolicy', { RoleName => $role_name, PolicyArn => $policy_arn } );
+}
+
+########################################################################
+sub detach_role_policy {
+########################################################################
+  my ( $self, $role_name, $policy_arn ) = @_;
+
+  return $self->_request( 'DetachRolePolicy', { RoleName => $role_name, PolicyArn => $policy_arn } );
+}
+
+########################################################################
 sub role_exists {
 ########################################################################
   my ( $self, $role_name, $query ) = @_;

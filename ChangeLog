@@ -1,4 +1,30 @@
 Sat Jan  2 06:25:08 2027  Rob Lauer  <rclauer@gmail.com>
+	[1.1.4-3]:
+	* README-BACKLOG.md: remove what is done
+
+	[code]:
+	* lib/App/IAM.pm.in
+	(get_policy): new
+	(attached_policies): new
+	(attach_role_policy): new
+	(detach_role_policy): new
+	* lib/App/FargateStack/Builder.pm.in
+	(build): check_execution_policies
+	(_delete_roles): detach managed policies
+	(_teardown_inventory): show them
+	* lib/App/FargateStack/Builder/IAM.pm.in
+	(build_iam_role): attach_managed_policies
+	(check_execution_policies): new
+	(check_managed_policies): new
+	(attach_managed_policies): new
+	(detach_managed_policy): new
+	* lib/App/FargateStack/Pod.pm.in: execution_policies
+
+	[tests]:
+	* t/managed-policies.t: new
+	* t/autoscaling.t: check_execution_policies
+
+
 	[1.1.4-2]:
 
 	[code]:

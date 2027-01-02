@@ -83,6 +83,8 @@ sub _teardown_inventory {
     _teardown_record( 'IAM role',          $name,                                                  $scope, $reason );
     _teardown_record( 'IAM inline policy', sprintf( '%s/%s', $name // q{}, $role->{policy_name} ), $scope, $reason )
       if $role->{policy_name};
+    _teardown_record( 'IAM policy attachment', sprintf( '%s/%s', $name // q{}, $_ ), $scope, $reason )
+      foreach @{ $role->{attached_policies} // [] };
   }
 
   my $groups = $config->{security_groups} // {};
@@ -280,6 +282,7 @@ sub build {
   # -- before creating any resources --
   $self->check_name_conflicts;
   $self->check_security_groups;
+  $self->check_execution_policies;
 
   $self->check_alb_access
     if $self->get_http;
@@ -2171,6 +2174,15 @@ sub _delete_roles {
 
         delete $role->{policy_name};
 
+        # AWS does not delete a role that still has policies
+        foreach my $arn ( @{ $role->{attached_policies} // [] } ) {
+          $self->log_warn( 'iam: detaching policy [%s] from role [%s]...', $arn, $role_name );
+          my $detached = $self->detach_managed_policy( $role_name, $arn );
+          _teardown_result( 'IAM policy attachment', "$role_key/$arn", $dryrun, $detached );
+        }
+
+        delete $role->{attached_policies};
+
         ####################################################################
         # -- delete role
         ####################################################################
@@ -2189,6 +2201,7 @@ sub _delete_roles {
         _teardown_result( 'IAM role',          $role_key,   $dryrun );
         _teardown_result( 'IAM inline policy', $policy_key, $dryrun )
           if $policy_name;
+        _teardown_result( 'IAM policy attachment', "$role_key/$_", $dryrun ) foreach @{ $role->{attached_policies} // [] };
       }
     }
   }

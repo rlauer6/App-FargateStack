@@ -13,8 +13,15 @@ use App::FargateStack::Builder::Utils qw(log_die);
 use CLI::Simple::Utils qw(choose);
 use Text::Diff;
 use JSON;
+use List::Util qw(uniq);
+use Readonly;
+use Scalar::Util qw(reftype);
 
 use Role::Tiny;
+
+# managed policies of a role, the default and the highest quota
+Readonly::Scalar our $MANAGED_POLICY_QUOTA     => 20;
+Readonly::Scalar our $MAX_MANAGED_POLICY_QUOTA => 25;
 
 ########################################################################
 sub build_iam_role {
@@ -43,6 +50,8 @@ sub build_iam_role {
   ######################################################################
   $self->create_policy( $iam, 'ecs' );
 
+  $self->attach_managed_policies( $role, @{ $config->{execution_policies} // [] } );
+
   ######################################################################
   # create task role
   ######################################################################
@@ -62,6 +71,157 @@ sub build_iam_role {
   $self->create_policy( $iam, 'task' );
 
   return;
+}
+
+########################################################################
+# Before anything is created
+########################################################################
+sub check_execution_policies {
+########################################################################
+  my ($self) = @_;
+
+  my $config = $self->get_config;
+
+  return $TRUE
+    if !exists $config->{execution_policies};
+
+  return $self->check_managed_policies( execution_policies => $config->{execution_policies} );
+}
+
+########################################################################
+# A list of managed policies that already exist
+########################################################################
+sub check_managed_policies {
+########################################################################
+  my ( $self, $what, $policies ) = @_;
+
+  die "ERROR: $what must be a list of ARNs of managed policies\n"
+    if !ref $policies || reftype($policies) ne 'ARRAY';
+
+  my $iam     = $self->fetch_iam;
+  my $account = $self->get_account;
+
+  foreach my $arn ( uniq map { $_ // $EMPTY } @{$policies} ) {
+    my ($owner) = $arn =~ m{\Aarn:aws[\w-]*:iam::(aws|\d{12}):policy/\S+\z}xsm;
+
+    die sprintf "ERROR: [%s] in %s is not the ARN of a managed policy\n", $arn, $what
+      if !$owner;
+
+    die sprintf "ERROR: policy [%s] in %s is in another account than the stack [%s]\n", $arn, $what, $account
+      if $owner ne 'aws' && $owner ne $account;
+
+    my $policy = $iam->get_policy($arn);
+
+    my $found = $iam->check_result(
+      message => 'ERROR: could not get policy [%s]',
+      params  => [$arn],
+      regexp  => qr/\bNoSuchEntity\b/xsmi
+    );
+
+    die sprintf "ERROR: policy [%s] in %s does not exist\n", $arn, $what
+      if !$found || !$policy;
+  }
+
+  return $TRUE;
+}
+
+########################################################################
+# Attach the policies to a role, and detach those that we attached before
+# and that are no longer wanted. attached_policies in the configuration of
+# the role is what we attached. Others are never detached.
+########################################################################
+sub attach_managed_policies {
+########################################################################
+  my ( $self, $role, @policies ) = @_;
+
+  my @wanted = uniq @policies;
+  my @ours   = @{ $role->{attached_policies} // [] };
+
+  return
+    if !@wanted && !@ours;
+
+  my ( $dryrun, $iam ) = ( $self->get_dryrun, $self->fetch_iam );
+  my $role_name = $role->{name};
+
+  # during plan the role may not exist yet
+  my %attached = map { $_ => $TRUE } $iam->attached_policies($role_name);
+  $iam->check_result(
+    message => 'ERROR: could not list the policies of role [%s]',
+    params  => [$role_name],
+    regexp  => qr/\bNoSuchEntity\b/xsmi
+  );
+
+  my %is_wanted = map  { $_ => $TRUE } @wanted;
+  my @attach    = grep { !$attached{$_} } @wanted;
+  my @detach    = grep { $attached{$_} && !$is_wanted{$_} } @ours;
+
+  my $count = @attach + ( keys %attached ) - @detach;
+
+  die sprintf "ERROR: role [%s] would have %d managed policies, AWS allows %d\n", $role_name, $count, $MAX_MANAGED_POLICY_QUOTA
+    if $count > $MAX_MANAGED_POLICY_QUOTA;
+
+  $self->log_warn( 'iam: role [%s] would have %d managed policies, AWS allows %d unless you request more',
+    $role_name, $count, $MANAGED_POLICY_QUOTA )
+    if $count > $MANAGED_POLICY_QUOTA;
+
+  foreach my $arn ( grep { $attached{$_} } @wanted ) {
+    $self->log_info( 'iam: policy [%s] is attached to role [%s]...skipping', $arn, $role_name );
+    $self->inc_existing_resources( 'iam:attached-policy' => [$arn] );
+  }
+
+  foreach my $arn (@attach) {
+    $self->log_warn( 'iam: policy [%s] will be attached to role [%s]...%s', $arn, $role_name, $dryrun );
+    $self->inc_required_resources( 'iam:attached-policy' => [$arn] );
+
+    next
+      if $dryrun;
+
+    # remember it first, in case something fails
+    $role->{attached_policies} = [ uniq sort @{ $role->{attached_policies} // [] }, $arn ];
+
+    $iam->attach_role_policy( $role_name, $arn );
+    $iam->check_result( message => 'ERROR: could not attach policy [%s] to role [%s]', $arn, $role_name );
+  }
+
+  foreach my $arn (@detach) {
+    $self->log_warn( 'iam: policy [%s] will be detached from role [%s]...%s', $arn, $role_name, $dryrun );
+    $self->inc_required_resources( 'iam:detached-policy' => [$arn] );
+
+    next
+      if $dryrun;
+
+    $self->detach_managed_policy( $role_name, $arn );
+  }
+
+  return
+    if $dryrun;
+
+  my @remaining = sort grep { $is_wanted{$_} } @{ $role->{attached_policies} // [] };
+
+  if (@remaining) {
+    $role->{attached_policies} = \@remaining;
+  }
+  else {
+    delete $role->{attached_policies};
+  }
+
+  return;
+}
+
+########################################################################
+sub detach_managed_policy {
+########################################################################
+  my ( $self, $role_name, $arn ) = @_;
+
+  my $iam = $self->fetch_iam;
+
+  $iam->detach_role_policy( $role_name, $arn );
+
+  return $iam->check_result(
+    message => 'ERROR: could not detach policy [%s] from role [%s]',
+    params  => [ $arn, $role_name ],
+    regexp  => qr/\bNoSuchEntity\b/xsmi
+  );
 }
 
 ########################################################################

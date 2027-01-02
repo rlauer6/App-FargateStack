@@ -83,6 +83,8 @@
   * [Log Group Notes](#log-group-notes)
 * [IAM PERMISSIONS](#iam-permissions)
   * [Task Execution Role vs. Task Role](#task-execution-role-vs-task-role)
+  * [Policies for the Execution Role](#policies-for-the-execution-role)
+  * [The Role for Scheduled Tasks](#the-role-for-scheduled-tasks)
   * [Task Names](#task-names)
   * [Single IAM Task Role](#single-iam-task-role)
   * [Policy Management](#policy-management)
@@ -1649,6 +1651,31 @@ resources and permissions for the configured Secrets Manager ARNs.
 Review the generated policies rather than assuming that permissions
 have been verified for every resource and task.
 
+## Policies for the Execution Role
+
+Use `execution_policies` if the execution role needs more than the framework
+gives it, for example to decrypt secrets with a key of your own:
+
+    execution_policies:
+      - arn:aws:iam::123456789012:policy/DecryptContainerSecrets
+
+These are ARNs of managed policies that already exist, yours or those of AWS.
+They are added to the permissions that the framework creates, because ECS
+cannot start a container without those. They are for ECS, **not for your
+application**, which uses the task role.
+
+The framework attaches and detaches these policies, but never changes or
+deletes them. If you remove one from the list, `apply` detaches it. A policy
+that somebody else attached to the role is never detached. `destroy` cannot
+delete the role then, until that policy is detached.
+
+`plan` stops if a policy does not exist, or if it is in another account.
+
+You need permission for `iam:GetPolicy`, `iam:ListAttachedRolePolicies`,
+`iam:AttachRolePolicy` and `iam:DetachRolePolicy` to use this.
+
+## The Role for Scheduled Tasks
+
 For a scheduled task, events\_role is the role that EventBridge assumes
 to launch the task and pass the ECS roles.
 
@@ -2147,6 +2174,7 @@ and deployment sections of this manual.
       retention_days:
     cluster:
       name:
+    execution_policies: [] # ARNs of managed policies that exist
     role:
       name:
       policy_name:
