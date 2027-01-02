@@ -795,15 +795,16 @@ sub create_role {
     Statement => [
       { Effect    => 'Allow',
         Principal => { Service => $service_domain },
-        Action    => 'sts:AssumeRole'
+        Action    => 'sts:AssumeRole',
+        $type eq 'scheduler' ? ( Condition => $self->schedule_group_condition ) : (),
       }
     ]
   };
 
   my $role_config = choose {
-    if ( $type eq 'events' ) {
-      $config->{events_role} //= {};
-      return $config->{events_role};
+    if ( $type eq 'scheduler' ) {
+      $config->{scheduler_role} //= {};
+      return $config->{scheduler_role};
     }
     elsif ( $type eq 'ecs' ) {
       $config->{role} //= {};

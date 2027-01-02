@@ -7,7 +7,7 @@ use App::FargateStack::Constants;
 use App::S3Api;
 use App::FargateStack::Ownership
   qw(owner_tag has_owner_tag resource_boolean retain_resource certificate_arn arn_in_scope external_dns);
-use App::FargateStack::Schema qw(stamp_config);
+use App::FargateStack::Schema qw(raise_schema stamp_config);
 use App::FargateStack::Builder::Utils qw(log_die confirm backend_ingress_ports);
 
 use CLI::Simple::Constants qw(:booleans);
@@ -295,6 +295,9 @@ sub build {
   $self->check_execution_policies;
   $self->check_task_policies;
 
+  $self->check_schedules
+    if $self->has_events;
+
   $self->check_alb_access
     if $self->get_http;
 
@@ -388,8 +391,8 @@ sub build {
 
   ## -- events --
   if ( $self->has_events ) {
-    $self->build_events;
-    $self->benchmark('events');
+    $self->build_schedules;
+    $self->benchmark('schedules');
     $self->section_break;
   }
 
@@ -471,6 +474,10 @@ sub build {
       $self->log_warn( 'builder: no %s resources', lc $p->[0] );
     }
   }
+
+  # an older version would create a rule, and the task would run twice
+  raise_schema($config)
+    if !$dryrun && $self->has_events;
 
   $self->update_config;
 

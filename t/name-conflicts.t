@@ -23,7 +23,6 @@ my $arn = 'arn:aws:ecs:us-east-1:123456789012';
         tasks => { report => { type => 'task', schedule => 'rate(5 minutes)' } },
       },
       families => {},
-      puts     => [],
       errors   => [],
       %options,
     }, $class;
@@ -44,15 +43,6 @@ my $arn = 'arn:aws:ecs:us-east-1:123456789012';
   sub describe_task_definition { return $_[0]->{families}->{ $_[1] }; }
   sub set_event_bus_name       { return; }
   sub target_exists            { return $_[0]->{target}; }
-  sub validate_schedule        { return $_[1]; }
-  sub rule_exists              { return $_[0]->{exists}; }
-  sub describe_rule            { return { State => $_[0]->{state} }; }
-  sub put_rule                 { my ( $self, %args ) = @_; push @{ $self->{puts} }, \%args; return {}; }
-  sub taskdef_has_changed      { return 0; }
-  sub build_events_iam_role    { return; }
-  sub create_event_target      { return; }
-  sub inc_required_resources   { return; }
-  sub inc_existing_resources   { return; }
 }
 
 ########################################################################
@@ -122,30 +112,6 @@ subtest 'conflicts' => sub {
   local *Local::Stack::check_domain_conflict = sub { die 'domain in use'; };
   ok !eval { $stack->build; 1; }, 'build stops';
   like $EVAL_ERROR, qr/domain\sin\suse/xsm, 'domain checked before creating resources';
-};
-
-subtest 'schedule state' => sub {
-  my @cases = (
-    [ 0,  undef,      1, 'new rule is enabled' ],
-    [ -1, 'ENABLED',  1, 'changed rule stays enabled' ],
-    [ -1, 'DISABLED', 0, 'changed rule stays disabled' ],
-  );
-
-  foreach my $case (@cases) {
-    my ( $exists, $state, $expected, $name ) = @{$case};
-    my $stack = Local::Stack->new( exists => $exists, state => $state );
-    $stack->build_events;
-    is $stack->{puts}->[0]->{state} ? 1 : 0, $expected, $name;
-  }
-
-  my $stack = Local::Stack->new( exists => 1, state => 'DISABLED' );
-  $stack->build_events;
-  is_deeply $stack->{puts}, [], 'unchanged rule not written';
-
-  $stack = Local::Stack->new( exists => 0, dryrun => '(dryrun)' );
-  $stack->build_events;
-  is_deeply $stack->{puts}, [], 'plan does not write';
-  unlike join( "\n", @{ $stack->{warnings} } ), qr/successfully/xsm, 'plan does not report success';
 };
 
 done_testing;

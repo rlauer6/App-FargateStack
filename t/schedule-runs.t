@@ -97,8 +97,8 @@ subtest 'time zones' => sub {
 };
 
 subtest 'description' => sub {
-  is describe_schedule('rate(15 minutes)'), 'every 15 minutes, starting when the rule is created', 'rate';
-  is describe_schedule('rate(1 hour)'),     'every hour, starting when the rule is created',       'rate of 1';
+  is describe_schedule('rate(15 minutes)'), 'every 15 minutes, starting when the schedule is created', 'rate';
+  is describe_schedule('rate(1 hour)'),     'every hour, starting when the schedule is created',       'rate of 1';
   like describe_schedule('cron(0 2 * * ? *)'), qr/\Anext\srun:\s\w{3}\s\w{3}\s[\s\d]\d\s(?:\d{4}\s)?02:00\sUTC/xsm, 'cron';
   is describe_schedule('cron(0 2 31 2 ? *)'), 'this schedule never runs', 'February 31';
 };

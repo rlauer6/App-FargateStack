@@ -58,6 +58,7 @@ our @EXPORT = qw(
   fetch_ecr
   fetch_elbv2
   fetch_events
+  fetch_scheduler
   fetch_efs
   fetch_iam
   fetch_logs
@@ -130,6 +131,7 @@ sub fetch_ecs                     { return shift->fetch_api( 'ECS',             
 sub fetch_ec2                     { return shift->fetch_api( 'EC2',                     @_ ); }
 sub fetch_ecr                     { return shift->fetch_api( 'ECR',                     @_ ); }
 sub fetch_events                  { return shift->fetch_api( 'Events',                  @_ ); }
+sub fetch_scheduler               { return shift->fetch_api( 'Scheduler',               @_ ); }
 sub fetch_sts                     { return shift->fetch_api( 'STS',                     @_ ); }
 sub fetch_sqs                     { return shift->fetch_api( 'SQS',                     @_ ); }
 sub fetch_secrets                 { return shift->fetch_api( 'SecretsManager',          @_ ); }

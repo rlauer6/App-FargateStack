@@ -83,6 +83,7 @@
     ./lib/App/FargateStack/Builder/LogGroup.pm \
     ./lib/App/FargateStack/Builder/S3Bucket.pm \
     ./lib/App/FargateStack/Builder/SQSQueue.pm \
+    ./lib/App/FargateStack/Builder/Scheduler.pm \
     ./lib/App/FargateStack/Builder/Secrets.pm \
     ./lib/App/FargateStack/Builder/SecurityGroup.pm \
     ./lib/App/FargateStack/Builder/Service.pm \
@@ -145,8 +146,7 @@
 # ./lib/App/FargateStack/Builder/Events.pm.in
 ./lib/App/FargateStack/Builder/Events.pm: \
     ./lib/App/FargateStack/Builder/Utils.pm \
-    ./lib/App/FargateStack/Constants.pm \
-    ./lib/App/FargateStack/Schedule.pm
+    ./lib/App/FargateStack/Constants.pm
 
 # ./lib/App/FargateStack/Builder/HTTPService.pm.in
 ./lib/App/FargateStack/Builder/HTTPService.pm: \
@@ -175,6 +175,13 @@
     ./lib/App/FargateStack/Constants.pm \
     ./lib/App/FargateStack/Ownership.pm \
     ./lib/App/SQS.pm
+
+# ./lib/App/FargateStack/Builder/Scheduler.pm.in
+./lib/App/FargateStack/Builder/Scheduler.pm: \
+    ./lib/App/FargateStack/Builder/Utils.pm \
+    ./lib/App/FargateStack/Constants.pm \
+    ./lib/App/FargateStack/Ownership.pm \
+    ./lib/App/FargateStack/Schedule.pm
 
 # ./lib/App/FargateStack/Builder/Secrets.pm.in
 ./lib/App/FargateStack/Builder/Secrets.pm: \

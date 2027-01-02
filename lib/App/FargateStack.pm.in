@@ -56,6 +56,7 @@ with 'App::FargateStack::Builder::Autoscaling';
 with 'App::FargateStack::Builder::IAM';
 with 'App::FargateStack::Builder::Certificate';
 with 'App::FargateStack::Builder::Events';
+with 'App::FargateStack::Builder::Scheduler';
 with 'App::FargateStack::Builder::EFS';
 with 'App::FargateStack::Builder::HTTPService';
 with 'App::FargateStack::Builder::Cluster';

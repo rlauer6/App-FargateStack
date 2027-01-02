@@ -14,9 +14,10 @@ use Readonly;
 
 our $VERSION = '@PACKAGE_VERSION@';
 
-our @EXPORT_OK = qw(check_schema stamp_config);
+our @EXPORT_OK = qw(check_schema raise_schema stamp_config);
 
-Readonly::Scalar our $SCHEMA => 1;
+# 2: scheduled tasks use EventBridge Scheduler
+Readonly::Scalar our $SCHEMA => 2;
 
 ########################################################################
 # Stops if the file is from a newer version
@@ -52,6 +53,18 @@ sub stamp_config {
 
   $config->{schema} //= 1;
   $config->{updated_by} = $VERSION;
+
+  return $config;
+}
+
+########################################################################
+# After apply has used something that older versions do not know
+########################################################################
+sub raise_schema {
+########################################################################
+  my ($config) = @_;
+
+  $config->{schema} = $SCHEMA;
 
   return $config;
 }

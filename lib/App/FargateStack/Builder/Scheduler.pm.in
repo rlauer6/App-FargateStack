@@ -1,0 +1,568 @@
+package App::FargateStack::Builder::Scheduler;
+
+########################################################################
+# Scheduled tasks are started by EventBridge Scheduler. A stack has a
+# group for its schedules, because only groups have tags. Before 1.2.0
+# there was a rule for each task, which we only find and delete.
+########################################################################
+
+use strict;
+use warnings;
+
+use App::FargateStack::Builder::Utils qw(log_die same_policy);
+use App::FargateStack::Constants;
+use App::FargateStack::Ownership qw(owner_tag);
+use App::FargateStack::Schedule qw(describe_schedule validate_schedule);
+use English qw(-no_match_vars);
+use JSON;
+use List::Util qw(any);
+use Readonly;
+
+use Role::Tiny;
+
+Readonly::Scalar my $VALID_NAME => qr/\A[[:alnum:]_.-]{1,64}\z/xsm;
+
+Readonly::Scalar our $GROUP_ATTEMPTS => 30;
+Readonly::Scalar our $GROUP_INTERVAL => 10;
+
+########################################################################
+# Before anything is changed
+########################################################################
+sub check_schedules {
+########################################################################
+  my ($self) = @_;
+
+  my ( $config, $dryrun ) = ( $self->get_config, $self->get_dryrun );
+
+  my $group = $self->schedule_group_name;
+
+  die "ERROR: [$group] is not a valid name for a group of schedules. Set schedule_group.name to one with letters, digits, "
+    . "'-', '_' and '.', and 64 characters at most.\n"
+    if $group !~ $VALID_NAME;
+
+  my @tasks = $self->scheduled_tasks;
+
+  foreach my $task_name (@tasks) {
+    die "ERROR: [$task_name] is not a valid name for a scheduled task, AWS allows letters, digits, '-', '_' and '.', "
+      . "and 64 characters at most\n"
+      if $task_name !~ $VALID_NAME;
+
+    validate_schedule( $config->{tasks}->{$task_name}->{schedule} );
+  }
+
+  $self->find_schedule_group;
+
+  my @with_rule = grep { $self->has_old_rule($_) } @tasks;
+
+  return
+    if !@with_rule;
+
+  my $message = sprintf "The rule of %s must be deleted first, because this version uses EventBridge Scheduler.\n"
+    . "Nothing runs from then until apply has finished:\n\n",
+    join q{, }, map {"[$_]"} @with_rule;
+
+  foreach my $task_name (@with_rule) {
+    $message .= " app-fargatestack disable-scheduled-task $task_name\n app-fargatestack delete-schedule $task_name\n";
+  }
+
+  $message .= " app-fargatestack apply\n";
+
+  die "ERROR: $message"
+    if !$dryrun;
+
+  $self->log_error($message);
+
+  return;
+}
+
+########################################################################
+# Is there a rule for a task, which is not one of another stack?
+########################################################################
+sub has_old_rule {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my $events = $self->fetch_events;
+  $events->set_event_bus_name( $self->get_config->{tasks}->{$task_name}->{event_bus_name} // 'default' );
+
+  my $rule_name = $self->create_default( 'rule-name', $task_name );
+
+  $events->describe_rule($rule_name);
+
+  my $found = $events->check_result(
+    message => 'ERROR: could not describe rule [%s]',
+    params  => [$rule_name],
+    regexp  => qr/\bResourceNotFoundException\b/xsm,
+  );
+
+  return $found && !$self->rule_cluster_conflict($task_name);
+}
+
+########################################################################
+sub schedule_group_name {
+########################################################################
+  my ($self) = @_;
+
+  return ( $self->get_config->{schedule_group} // {} )->{name} // $self->create_default('schedule-group');
+}
+
+########################################################################
+sub schedule_group_arn {
+########################################################################
+  my ($self) = @_;
+
+  return sprintf $SCHEDULE_GROUP_ARN_TEMPLATE, $self->get_region, $self->get_account, $self->schedule_group_name;
+}
+
+########################################################################
+# Only schedules of this stack may use the role
+########################################################################
+sub schedule_group_condition {
+########################################################################
+  my ($self) = @_;
+
+  return { StringEquals => { 'aws:SourceAccount' => $self->get_account, 'aws:SourceArn' => $self->schedule_group_arn } };
+}
+
+########################################################################
+# Returns the state of the group, or nothing if there is none. Stops if
+# it is not ours.
+########################################################################
+sub find_schedule_group {
+########################################################################
+  my ($self) = @_;
+
+  my $name      = $self->schedule_group_name;
+  my $scheduler = $self->fetch_scheduler;
+
+  my $group = $scheduler->get_schedule_group($name);
+  my $found = $scheduler->check_result(
+    message => 'ERROR: could not find schedule group [%s]',
+    params  => [$name],
+    regexp  => $scheduler->not_found,
+  );
+
+  return
+    if !$found;
+
+  # its tags may be gone already
+  return $group->{State}
+    if $group->{State} eq 'DELETING';
+
+  my $tags = $scheduler->get_schedule_group_tags( $group->{Arn} );
+  $scheduler->check_result( message => 'ERROR: could not list the tags of schedule group [%s]', $name );
+
+  die "ERROR: schedule group [$name] was not created by this stack. Set schedule_group.name to use another one.\n"
+    if ( $tags->{CreatedBy} // $EMPTY ) ne owner_tag( $self->get_config );
+
+  return $group->{State};
+}
+
+########################################################################
+sub build_schedules {
+########################################################################
+  my ($self) = @_;
+
+  $self->build_schedule_group;
+  $self->build_scheduler_role;
+
+  foreach my $task_name ( $self->scheduled_tasks ) {
+    $self->build_schedule($task_name);
+  }
+
+  $self->delete_old_events_role;
+
+  return;
+}
+
+########################################################################
+sub build_schedule_group {
+########################################################################
+  my ($self) = @_;
+
+  my ( $config, $dryrun ) = $self->common_args(qw(config dryrun));
+
+  my $name  = $self->schedule_group_name;
+  my $arn   = $self->schedule_group_arn;
+  my $state = $self->find_schedule_group // $EMPTY;
+
+  $config->{schedule_group} = { name => $name, arn => $arn };
+
+  if ( $state eq 'ACTIVE' ) {
+    $self->log_info( 'scheduler: group [%s] exists...skipping', $name );
+    $self->inc_existing_resources( 'scheduler:group' => [$name] );
+    return;
+  }
+
+  $self->log_warn( 'scheduler: group [%s] will be created...%s', $name, $dryrun );
+  $self->inc_required_resources( 'scheduler:group' => [$name] );
+
+  return
+    if $dryrun;
+
+  if ($state) {
+    $self->_wait_for_group( $name, $EMPTY );
+  }
+
+  my $scheduler = $self->fetch_scheduler;
+  $scheduler->create_schedule_group( $name, { CreatedBy => owner_tag($config) } );
+  $scheduler->check_result( message => 'ERROR: could not create schedule group [%s]', $name );
+
+  $self->_wait_for_group( $name, 'ACTIVE' );
+
+  return;
+}
+
+########################################################################
+# AWS deletes a group in the background
+########################################################################
+sub _wait_for_group {
+########################################################################
+  my ( $self, $name, $expected ) = @_;
+
+  foreach my $attempt ( 1 .. $GROUP_ATTEMPTS ) {
+    return
+      if ( $self->find_schedule_group // $EMPTY ) eq $expected;
+
+    $self->log_warn( 'scheduler: waiting until group [%s] is %s...', $name, $expected ? 'created' : 'deleted' );
+    $self->_group_wait;
+  }
+
+  die sprintf "ERROR: group [%s] is still not %s. Use apply again later.\n", $name, $expected ? 'created' : 'deleted';
+}
+
+########################################################################
+sub _group_wait { return sleep $GROUP_INTERVAL; }
+########################################################################
+
+########################################################################
+sub build_scheduler_role {
+########################################################################
+  my ($self) = @_;
+
+  my ( $config, $dryrun ) = $self->common_args(qw(config dryrun));
+
+  my $iam = $self->fetch_iam;
+
+  # needed for the schedules, also if plan was not used before
+  my $role_config = $config->{scheduler_role} //= {};
+
+  my ( $role_name, $role_arn ) = $self->create_role('scheduler');
+
+  my $policy_name = $self->create_default( 'policy-name', 'scheduler' );
+  @{$role_config}{qw(name arn policy_name)} = ( $role_name, $role_arn, $policy_name );
+
+  my $policy = $iam->get_role_policy( $role_name, $policy_name );
+
+  $iam->check_result(
+    message => 'ERROR: could not get role policy [%s] for [%s]',
+    params  => [ $policy_name, $role_name ],
+    regexp  => qr/\bNoSuchEntity\b/xsmi
+  );
+
+  my $role_policy = {
+    Version   => $IAM_POLICY_VERSION,
+    Statement => [ $self->add_events_policy ],
+  };
+
+  if ( $policy && same_policy( $policy, $role_policy ) ) {
+    $self->log_info( 'iam:role-policy: policy [%s] for [%s] exists...skipping', $policy_name, $role_name );
+    $self->inc_existing_resources( 'iam:role-policy' => [$policy_name] );
+    return;
+  }
+
+  if ($policy) {
+    $self->display_diffs( $policy, $role_policy, { title => 'scheduler policy has changed' } );
+  }
+
+  $self->log_warn(
+    'iam:role-policy: policy [%s] will be %s for [%s]...%s',
+    $policy_name, ( $policy ? 'updated' : 'created' ),
+    $role_name, $dryrun
+  );
+
+  $self->inc_required_resources( 'iam:policy' => [$policy_name] );
+
+  return
+    if $dryrun;
+
+  $iam->put_role_policy(
+    role_name   => $role_name,
+    policy_name => $policy_name,
+    policy      => $role_policy
+  );
+
+  $iam->check_result(
+    message => 'ERROR: could not %s policy [%s] for [%s]',
+    params  => [ ( $policy ? 'update' : 'create' ), $policy_name, $role_name ]
+  );
+
+  return;
+}
+
+########################################################################
+sub build_schedule {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my ( $tasks, $dryrun ) = $self->common_args(qw(tasks dryrun));
+
+  my $task = $tasks->{$task_name};
+
+  # what you wrote stays in the configuration file
+  my $configured = $task->{schedule};
+  my $expression = validate_schedule($configured);
+
+  $self->log_warn(
+    'scheduler: [%s] schedule [%s]%s, %s',
+    $task_name, $configured,
+    $expression ne $configured ? " is [$expression]" : $EMPTY,
+    describe_schedule($expression)
+  );
+
+  # it was for the rule
+  $self->log_warn( 'scheduler: [%s] event_bus_name is not used any more, you can remove it', $task_name )
+    if defined $task->{event_bus_name};
+
+  my $group     = $self->schedule_group_name;
+  my $scheduler = $self->fetch_scheduler;
+
+  my $current = $scheduler->get_schedule( $group, $task_name );
+  my $exists  = $scheduler->check_result(
+    message => 'ERROR: could not find schedule [%s]',
+    params  => [$task_name],
+    regexp  => $scheduler->not_found,
+  );
+
+  my $target = $self->schedule_target($task_name);
+
+  my %schedule = (
+    ScheduleExpression         => $expression,
+    ScheduleExpressionTimezone => 'UTC',
+    Target                     => $target,
+  );
+
+  if ( $exists && $current->{State} eq 'DISABLED' ) {
+    $self->log_warn( 'scheduler: [%s] is disabled, use enable-scheduled-task to resume', $task_name );
+  }
+
+  my @changes = $exists ? changed_settings( $current, \%schedule ) : ();
+
+  # in plan we do not know the number of the new task definition
+  if ( $exists && $dryrun && $self->taskdef_has_changed($task_name) ) {
+    push @changes, 'Target.EcsParameters.TaskDefinitionArn';
+  }
+
+  if ( $exists && !@changes ) {
+    $self->log_info( 'scheduler: schedule [%s] exists...skipping', $task_name );
+    $self->inc_existing_resources( 'scheduler:schedule' => [$task_name] );
+    return;
+  }
+
+  $self->log_warn( 'scheduler: [%s] has changed: %s', $task_name, join q{, }, @changes )
+    if $exists;
+
+  $self->log_warn( 'scheduler: schedule [%s] will be %s...%s', $task_name, $exists ? 'updated' : 'created', $dryrun );
+  $self->inc_required_resources( 'scheduler:schedule' => [$task_name] );
+
+  # AWS does not wait for the first interval
+  $self->log_warn( 'scheduler: [%s] runs for the first time as soon as its schedule is created', $task_name )
+    if !$exists && $expression =~ /\Arate/xsm;
+
+  return
+    if $dryrun;
+
+  my %args = ( group_name => $group, name => $task_name, schedule => $expression, timezone => 'UTC' );
+
+  if ($exists) {
+    # keep what we do not set, such as a retry policy
+    my %ecs = ( %{ $current->{Target}->{EcsParameters} // {} }, %{ $target->{EcsParameters} } );
+    $scheduler->update_schedule( %args, target => { %{ $current->{Target} }, %{$target}, EcsParameters => \%ecs } );
+  }
+  else {
+    $scheduler->create_schedule( %args, target => $target, state => $TRUE );
+  }
+
+  $scheduler->check_result( message => 'ERROR: could not save schedule [%s]', $task_name );
+
+  return;
+}
+
+########################################################################
+sub schedule_target {
+########################################################################
+  my ( $self, $task_name ) = @_;
+
+  my ( $config, $tasks ) = $self->common_args(qw(config tasks));
+
+  my @subnets = @{ $self->get_subnets->{private} // [] };
+
+  die "ERROR: scheduled tasks require at least one private subnet\n"
+    if !@subnets;
+
+  # RunTask has other names for these than most of AWS
+  my @tags
+    = map { { key => $_->{Key}, value => $_->{Value} } } @{ $self->build_run_tags( $task_name => $tasks->{$task_name} ) };
+
+  return {
+    Arn           => $config->{cluster}->{arn},
+    RoleArn       => $config->{scheduler_role}->{arn},
+    EcsParameters => {
+      Tags                 => \@tags,
+      TaskDefinitionArn    => $tasks->{$task_name}->{arn},
+      TaskCount            => 1,
+      LaunchType           => 'FARGATE',
+      Group                => 'schedule:' . $task_name,
+      EnableECSManagedTags => JSON::true,
+      EnableExecuteCommand => JSON::false,
+      PropagateTags        => 'TASK_DEFINITION',
+      NetworkConfiguration => {
+        awsvpcConfiguration => {
+          Subnets        => [ $subnets[0] ],
+          SecurityGroups => [ $self->task_security_groups($task_name) ],
+          AssignPublicIp => 'DISABLED'
+        }
+      }
+    }
+  };
+}
+
+########################################################################
+# The names of our settings that are different. AWS returns more than we
+# have sent, which is not a change.
+########################################################################
+sub changed_settings {
+########################################################################
+  my ( $current, $expected, $path ) = @_;
+
+  my @changes;
+
+  foreach my $key ( sort keys %{$expected} ) {
+    my ( $is, $should ) = ( $current->{$key}, $expected->{$key} );
+    my $name = defined $path ? "$path.$key" : $key;
+
+    if ( ref $should eq 'HASH' ) {
+      push @changes, changed_settings( ref $is eq 'HASH' ? $is : {}, $should, $name );
+    }
+    elsif ( _comparable($is) ne _comparable($should) ) {
+      push @changes, $name;
+    }
+  }
+
+  return @changes;
+}
+
+########################################################################
+# The order of a list has no meaning in a schedule. AWS may leave out
+# what is false.
+########################################################################
+sub _comparable {
+########################################################################
+  my ($value) = @_;
+
+  return join q{,}, sort map { _comparable($_) } @{$value}
+    if ref $value eq 'ARRAY';
+
+  return join q{;}, map { "$_=" . _comparable( $value->{$_} ) } sort keys %{$value}
+    if ref $value eq 'HASH';
+
+  return $value ? 'true' : $EMPTY
+    if JSON::is_bool($value);
+
+  return $value // $EMPTY;
+}
+
+########################################################################
+# The role of the rules, when there are none. Not if it is one of yours,
+# or if a rule for a task that is not in the configuration uses it.
+########################################################################
+sub delete_old_events_role {
+########################################################################
+  my ($self) = @_;
+
+  my ( $config, $dryrun ) = $self->common_args(qw(config dryrun));
+
+  my $role = $config->{events_role} // {};
+  my $name = $role->{name};
+
+  return
+    if !$name;
+
+  if ( $name ne $self->create_default( 'role-name', 'events' ) ) {
+    $self->log_warn( 'iam: role [%s] in events_role is not used any more, you can remove events_role', $name );
+    return;
+  }
+
+  my @rules = $self->rules_with_role( $role->{arn} );
+
+  if (@rules) {
+    $self->log_warn( 'iam: role [%s] is not deleted, because it is used by: %s', $name, join q{, }, @rules );
+    return;
+  }
+
+  $self->log_warn( 'iam: role [%s] is not used any more and will be deleted...%s', $name, $dryrun );
+  $self->inc_required_resources( 'iam:deleted-role' => [$name] );
+
+  return
+    if $dryrun;
+
+  my $iam = $self->fetch_iam;
+
+  if ( $role->{policy_name} ) {
+    $iam->delete_role_policy( $name, $role->{policy_name} );
+    $iam->check_result(
+      message => 'ERROR: could not delete role policy [%s]',
+      params  => [ $role->{policy_name} ],
+      regexp  => qr/\bNoSuchEntity\b/xsmi
+    );
+  }
+
+  $iam->delete_role($name);
+  $iam->check_result(
+    message => 'ERROR: could not delete role [%s]',
+    params  => [$name],
+    regexp  => qr/\bNoSuchEntity\b/xsmi
+  );
+
+  delete $config->{events_role};
+
+  return;
+}
+
+########################################################################
+# Rules that start tasks in our cluster with this role. In plan these
+# may be our own, which are deleted before apply.
+########################################################################
+sub rules_with_role {
+########################################################################
+  my ( $self, $role_arn ) = @_;
+
+  my ( $config, $tasks ) = $self->common_args(qw(config tasks));
+
+  my $cluster_arn = $config->{cluster}->{arn};
+
+  return
+    if !$cluster_arn || !$role_arn;
+
+  my %ours = map { $self->create_default( 'rule-name', $_ ) => $TRUE } $self->scheduled_tasks;
+
+  my $events = $self->fetch_events;
+  $events->set_event_bus_name('default');
+
+  my $names = $events->list_rules_by_target($cluster_arn);
+  $events->check_result( message => 'ERROR: could not list the rules of cluster [%s]', $cluster_arn );
+
+  my @rules;
+
+  foreach my $name ( grep { !$ours{$_} } @{ $names // [] } ) {
+    my $targets = $events->list_targets_by_rule( $name, 'Targets' );
+    $events->check_result( message => 'ERROR: could not list targets of rule [%s]', $name );
+
+    push @rules, $name
+      if any { ( $_->{RoleArn} // $EMPTY ) eq $role_arn } @{ $targets // [] };
+  }
+
+  return @rules;
+}
+
+1;

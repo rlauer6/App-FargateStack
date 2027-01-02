@@ -1,5 +1,37 @@
 Sat Jan  2 10:40:41 2027  Rob Lauer  <rclauer@gmail.com>
 
+	[1.2.0-2]:
+	* README-HACKING.md.in: added Builder/Scheduler.pm.in
+
+	[code]:
+	* lib/App/FargateStack/Builder/Scheduler.pm.in: new
+	* lib/App/FargateStack/Builder/Events.pm.in
+	(build_events): removed
+	(build_events_iam_role): removed
+	(create_events_role): removed
+	(scheduled_tasks): only tasks of type task
+	* lib/App/FargateStack/Builder/IAM.pm.in
+	(create_role): role for the schedules, only for our group
+	* lib/App/FargateStack/Builder/Utils.pm.in
+	(fetch_scheduler): new
+	* lib/App/FargateStack/Builder.pm.in
+	(build): check and build schedules, raise the schema
+	* lib/App/FargateStack/Checker.pm.in: PassRole for the scheduler
+	* lib/App/FargateStack/Constants.pm.in: names for the group and the role
+	* lib/App/FargateStack/Schedule.pm.in
+	(describe_schedule): text
+	* lib/App/FargateStack/Schema.pm.in: schema is 2
+	(raise_schema): new
+	* lib/App/FargateStack.pm.in: added role
+	* lib/App/Events.pm.in
+	(list_rules_by_target): new
+
+	[tests]:
+	* t/schedules.t: new
+	* t/name-conflicts.t, t/schedule.t: removed tests for building rules
+	* t/schedule-runs.t, t/schema.t: updated
+
+
 	[1.2.0-1]:
 	* README-BACKLOG.md: remove what is done
 	* README-HACKING.md.in: added App::Scheduler

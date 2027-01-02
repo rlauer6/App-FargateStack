@@ -79,6 +79,17 @@ sub list_targets_by_rule {
 }
 
 ########################################################################
+# The names of the rules that start something in a cluster
+########################################################################
+sub list_rules_by_target {
+########################################################################
+  my ( $self, $target_arn ) = @_;
+
+  return $self->_request( 'ListRuleNamesByTarget', { TargetArn => $target_arn, EventBusName => $self->get_event_bus_name },
+    'RuleNames' );
+}
+
+########################################################################
 sub list_event_buses {
 ########################################################################
   my ($self) = @_;

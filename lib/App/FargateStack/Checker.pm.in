@@ -633,7 +633,7 @@ sub check_passrole {
     return row_warn( 'iam:PassRole', 'No target roles specified; skipping simulation' );
   }
 
-  my @services = qw(ecs-tasks.amazonaws.com events.amazonaws.com);
+  my @services = qw(ecs-tasks.amazonaws.com scheduler.amazonaws.com);
 
   my %decisions_by_service;
 

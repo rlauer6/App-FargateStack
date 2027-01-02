@@ -541,7 +541,7 @@ sub describe_schedule {
 ########################################################################
   my ($expression) = @_;
 
-  return sprintf 'every %s, starting when the rule is created', $1
+  return sprintf 'every %s, starting when the schedule is created', $1
     if $expression =~ /\Arate[(](?:1\s)?(.+)[)]\z/xsm;
 
   my ($run) = next_runs( $expression, count => 1 );

@@ -6,7 +6,7 @@ use strict;
 use warnings;
 
 use App::FargateStack;
-use App::FargateStack::Schema qw(check_schema stamp_config);
+use App::FargateStack::Schema qw(check_schema raise_schema stamp_config);
 use English qw(-no_match_vars);
 use File::Temp qw(tempdir);
 use Test::More;
@@ -94,6 +94,7 @@ subtest 'save' => sub {
   is LoadFile($file)->{id}, $saved->{id}, 'id does not depend on the version or the time';
 
   is stamp_config( { schema => 7 } )->{schema}, 7, 'saving does not change a schema';
+  is stamp_config( raise_schema( {} ) )->{schema}, $SCHEMA, 'after apply has raised it';
 };
 
 done_testing;

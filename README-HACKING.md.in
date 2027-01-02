@@ -439,6 +439,7 @@ with the AWS API and the module that is essentially the
   lib/App/FargateStack/Builder/IAM.pm.in
   lib/App/FargateStack/Builder/LogGroup.pm.in
   lib/App/FargateStack/Builder/S3Bucket.pm.in
+  lib/App/FargateStack/Builder/Scheduler.pm.in
   lib/App/FargateStack/Builder/Secrets.pm.in
   lib/App/FargateStack/Builder/SecurityGroup.pm.in
   lib/App/FargateStack/Builder/Service.pm.in
