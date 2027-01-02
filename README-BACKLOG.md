@@ -23,7 +23,6 @@ only have UTC, and AWS calls them a legacy feature.
 
 * [ ] **Use EventBridge Scheduler** for all scheduled tasks, with or without a
       time zone.
-  * Needs an `Amazon::API::Scheduler` class.
   * Needs a role that trusts `scheduler.amazonaws.com`.
   * One group of schedules for each stack, with the tag of its owner.
 * [ ] **Tasks that still have a rule** are not moved automatically.

@@ -13,6 +13,7 @@ Amazon::API::IAM 1.43.103
 Amazon::API::Route53 1.43.103
 Amazon::API::SQS 1.43.103
 Amazon::API::STS 1.43.90
+Amazon::API::Scheduler 1.43.103
 Amazon::API::SecretsManager 1.43.103
 Amazon::API::WAFV2 1.43.103
 Amazon::Credentials 2.1.0

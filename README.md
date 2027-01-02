@@ -272,7 +272,7 @@ CloudFormation, or the AWS Console.
 
 # VERSION
 
-This documentation corresponds to version 1.1.4.
+This documentation corresponds to version 1.2.0.
 
 # CURRENT STATUS OF `App::FargateStack`
 

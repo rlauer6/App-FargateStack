@@ -1,0 +1,218 @@
+package App::Scheduler;
+
+########################################################################
+# EventBridge Scheduler. A schedule is in a group and has one target.
+# Only groups have tags.
+########################################################################
+
+use strict;
+use warnings;
+
+use Amazon::API::Scheduler;
+use Carp;
+use JSON;
+use Readonly;
+
+use parent qw(App::Command);
+
+use Role::Tiny::With;
+with 'App::AWS';
+with 'App::AWS::Native';
+
+# The type of an error may only be in a header, which we do not see
+Readonly::Scalar our $NOT_FOUND => qr/\bResourceNotFoundException\b|\bAPI[ ]ERROR[(]404[)]/xsm;
+
+Readonly::Scalar my $ROLE_NOT_READY => qr/must[ ]allow[ ]AWS[ ]EventBridge[ ]Scheduler[ ]to[ ]assume[ ]the[ ]role/xsm;
+
+# What UpdateSchedule takes. It replaces a schedule, so what is not sent
+# has its default value again.
+Readonly::Array my @SETTINGS => qw(
+  ActionAfterCompletion
+  Description
+  EndDate
+  FlexibleTimeWindow
+  GroupName
+  KmsKeyArn
+  Name
+  ScheduleExpression
+  ScheduleExpressionTimezone
+  StartDate
+  State
+  Target
+);
+
+########################################################################
+sub _api_class { return 'Amazon::API::Scheduler'; }
+########################################################################
+
+########################################################################
+# For check_result( regexp => ... )
+########################################################################
+sub not_found { return $NOT_FOUND; }
+########################################################################
+
+########################################################################
+sub create_schedule_group {
+########################################################################
+  my ( $self, $group_name, $tags ) = @_;
+
+  my @tags = map { { Key => $_, Value => $tags->{$_} } } sort keys %{ $tags // {} };
+
+  return $self->_request( 'CreateScheduleGroup', { Name => $group_name, @tags ? ( Tags => \@tags ) : () }, 'ScheduleGroupArn' );
+}
+
+########################################################################
+# State is ACTIVE or DELETING
+########################################################################
+sub get_schedule_group {
+########################################################################
+  my ( $self, $group_name, $query ) = @_;
+
+  return $self->_request( 'GetScheduleGroup', { Name => $group_name }, $query );
+}
+
+########################################################################
+# This also deletes all schedules in the group, and it takes some time
+########################################################################
+sub delete_schedule_group {
+########################################################################
+  my ( $self, $group_name ) = @_;
+
+  return $self->_request( 'DeleteScheduleGroup', { Name => $group_name } );
+}
+
+########################################################################
+sub get_schedule_group_tags {
+########################################################################
+  my ( $self, $group_arn ) = @_;
+
+  my $tags = $self->_request( 'ListTagsForResource', { ResourceArn => $group_arn }, 'Tags' );
+
+  return
+    if $self->get_error;
+
+  $tags = { map { $_->{Key} => $_->{Value} } @{ $tags // [] } };
+
+  $self->set_last_result( JSON->new->canonical->utf8->encode($tags) );
+
+  return $tags;
+}
+
+########################################################################
+sub list_schedules {
+########################################################################
+  my ( $self, $group_name ) = @_;
+
+  return $self->_request( 'ListSchedules', { GroupName => $group_name }, 'Schedules' );
+}
+
+########################################################################
+sub get_schedule {
+########################################################################
+  my ( $self, $group_name, $schedule_name ) = @_;
+
+  return $self->_request( 'GetSchedule', { GroupName => $group_name, Name => $schedule_name } );
+}
+
+########################################################################
+sub create_schedule {
+########################################################################
+  my ( $self, %args ) = @_;
+
+  return $self->_put_schedule( 'CreateSchedule', _settings(%args) );
+}
+
+########################################################################
+# Keeps what we do not know, such as a description that somebody added.
+# The state does not change unless it is in the arguments.
+########################################################################
+sub update_schedule {
+########################################################################
+  my ( $self, %args ) = @_;
+
+  my $changes = _settings(%args);
+  my $current = $self->get_schedule( @{$changes}{qw(GroupName Name)} );
+
+  return
+    if !$current;
+
+  my %schedule = map { $_ => $current->{$_} } grep { defined $current->{$_} } @SETTINGS;
+
+  return $self->_put_schedule( 'UpdateSchedule', { %schedule, %{$changes} } );
+}
+
+########################################################################
+sub enable_schedule {
+########################################################################
+  my ( $self, $group_name, $schedule_name ) = @_;
+
+  return $self->update_schedule( group_name => $group_name, name => $schedule_name, state => 1 );
+}
+
+########################################################################
+sub disable_schedule {
+########################################################################
+  my ( $self, $group_name, $schedule_name ) = @_;
+
+  return $self->update_schedule( group_name => $group_name, name => $schedule_name, state => 0 );
+}
+
+########################################################################
+sub delete_schedule {
+########################################################################
+  my ( $self, $group_name, $schedule_name ) = @_;
+
+  return $self->_request( 'DeleteSchedule', { GroupName => $group_name, Name => $schedule_name } );
+}
+
+########################################################################
+# Only what is defined, so that an update does not change the rest
+########################################################################
+sub _settings {
+########################################################################
+  my (%args) = @_;
+
+  croak 'usage: group_name => name, name => name, ...'
+    if !$args{group_name} || !$args{name};
+
+  return {
+    GroupName => $args{group_name},
+    Name      => $args{name},
+    defined $args{schedule} ? ( ScheduleExpression         => $args{schedule} )                       : (),
+    defined $args{timezone} ? ( ScheduleExpressionTimezone => $args{timezone} )                       : (),
+    defined $args{target}   ? ( Target                     => $args{target} )                         : (),
+    defined $args{state}    ? ( State                      => $args{state} ? 'ENABLED' : 'DISABLED' ) : (),
+  };
+}
+
+########################################################################
+# A new role cannot be used at once
+########################################################################
+sub _put_schedule {
+########################################################################
+  my ( $self, $operation, $parameters ) = @_;
+
+  # run at the time of the schedule, and not some time after that
+  $parameters->{FlexibleTimeWindow} //= { Mode => 'OFF' };
+
+  my $arn = $self->_request( $operation, $parameters, 'ScheduleArn' );
+
+  foreach my $delay ( 5, 10, 20, 40 ) {
+    return $arn
+      if defined $arn || ( $self->get_error // q{} ) !~ $ROLE_NOT_READY;
+
+    $self->get_logger->warn( sprintf 'scheduler: %s could not use the role yet, retrying in %d seconds', $operation, $delay );
+
+    $self->_role_retry_wait($delay);
+
+    $arn = $self->_request( $operation, $parameters, 'ScheduleArn' );
+  }
+
+  return $arn;
+}
+
+########################################################################
+sub _role_retry_wait { my ( $self, $delay ) = @_; return sleep $delay; }
+########################################################################
+
+1;

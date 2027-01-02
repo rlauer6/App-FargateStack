@@ -13,6 +13,7 @@ requires "Amazon::API::IAM", "1.43.103";
 requires "Amazon::API::Route53", "1.43.103";
 requires "Amazon::API::SQS", "1.43.103";
 requires "Amazon::API::STS", "1.43.90";
+requires "Amazon::API::Scheduler", "1.43.103";
 requires "Amazon::API::SecretsManager", "1.43.103";
 requires "Amazon::API::WAFV2", "1.43.103";
 requires "Amazon::Credentials", "2.1.0";

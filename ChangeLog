@@ -1,5 +1,17 @@
 Sat Jan  2 10:40:41 2027  Rob Lauer  <rclauer@gmail.com>
 
+	[1.2.0-1]:
+	* README-BACKLOG.md: remove what is done
+	* README-HACKING.md.in: added App::Scheduler
+	* requires: added Amazon::API::Scheduler
+
+	[code]:
+	* lib/App/Scheduler.pm.in: new
+
+	[tests]:
+	* t/scheduler.t: new
+
+
 	[1.2.0]:
 	* VERSION: bump
 

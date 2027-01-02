@@ -284,6 +284,12 @@
     ./lib/App/AWS/Native.pm \
     ./lib/App/Command.pm
 
+# ./lib/App/Scheduler.pm.in
+./lib/App/Scheduler.pm: \
+    ./lib/App/AWS.pm \
+    ./lib/App/AWS/Native.pm \
+    ./lib/App/Command.pm
+
 # ./lib/App/SecretsManager.pm.in
 ./lib/App/SecretsManager.pm: \
     ./lib/App/AWS.pm \

@@ -81,7 +81,7 @@ CloudFormation, or the AWS Console.
 
 =head1 VERSION
 
-This documentation corresponds to version 1.1.4.
+This documentation corresponds to version 1.2.0.
 
 =head1 CURRENT STATUS OF C<App::FargateStack>
 

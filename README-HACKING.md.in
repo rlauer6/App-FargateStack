@@ -347,6 +347,7 @@ with the AWS API and the module that is essentially the
   lib/App/IAM.pm.in
   lib/App/Logs.pm.in
   lib/App/Route53.pm.in
+  lib/App/Scheduler.pm.in
   lib/App/SecretsManager.pm.in
   lib/App/SQS.pm.in
   lib/App/STS.pm.in
